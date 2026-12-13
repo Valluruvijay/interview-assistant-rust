@@ -12,9 +12,10 @@ use crate::ai_stream::{
     resolve_provider_key, strip_unsupported_param, supports_openai_temperature,
 };
 use crate::audio_stt::{
-    build_gemini_live_setup_payload, clean_question_for_ai, deepgram_ws_url,
-    extract_gemini_transcript_events, gemini_live_model_candidates, is_valid_question,
-    list_audio_devices, merge_overlapping_phrases, select_capture_channels, AudioSttEngine,
+    build_gemini_live_setup_payload, build_gemini_live_setup_payload_ext, clean_question_for_ai,
+    deepgram_ws_url, extract_gemini_transcript_events, gemini_live_model_candidates,
+    is_valid_question, list_audio_devices, merge_overlapping_phrases, resolve_stt_api_key,
+    select_capture_channels, AudioSttEngine,
 };
 use crate::docs_parser::{build_resume_context, parse_reference_bytes};
 use crate::export::{build_session_export_filename, export_session_to_path};
@@ -478,6 +479,12 @@ fn contract_ui_commands_args_events_and_mobile_actions_match_rust() {
     }
     assert!(md_js.contains("function renderMarkdown(") && md_js.contains("function escapeHtml("));
 
+    // Keep overlay header minimal: no settings gear / control-panel opener button in overlay panel
+    assert!(
+        !overlay_html.contains("openControlPanel") && !overlay_html.contains("⚙"),
+        "overlay.html must not contain settings gear or openControlPanel control"
+    );
+
     // Keep Interview tab focused: never regress removed clutter buttons/drawers back into control.html
     for unwanted in [
         "pauseBtn",
@@ -602,15 +609,20 @@ fn feature_stt_instant_dispatch_no_lag_and_clean_header() {
 fn feature_stt_english_lock_and_fast_vad_configs() {
     let dg = deepgram_ws_url();
     for needle in [
-        "language=en-US",
-        "endpointing=150",
-        "utterance_end_ms=700",
+        "language=en",
+        "endpointing=250",
+        "utterance_end_ms=1000",
         "interim_results=true",
         "encoding=linear16",
         "sample_rate=16000",
     ] {
         assert!(dg.contains(needle), "Deepgram URL missing {needle}");
     }
+
+    // Resolving STT key falls back to gemini2 key as well as gemini / geminiSttApiKey
+    let mut s = AppSettings::default();
+    s.api_keys.insert("gemini2".into(), "AIzaGemini2OnlyKey".into());
+    assert_eq!(resolve_stt_api_key(&s, true), "AIzaGemini2OnlyKey");
 
     let cands = gemini_live_model_candidates("gemini-transcribe-live-1");
     assert_eq!(cands[0], "models/gemini-transcribe-live-1");
@@ -632,6 +644,21 @@ fn feature_stt_english_lock_and_fast_vad_configs() {
         setup.pointer("/setup/realtimeInputConfig/automaticActivityDetection/silenceDurationMs").and_then(|v| v.as_u64()),
         Some(250)
     );
+    assert!(setup.pointer("/setup/sessionResumption").is_some());
+
+    // Resumption handle and minimal fallback payload when a server rejects extended fields
+    let resumed = build_gemini_live_setup_payload_ext(
+        "models/gemini-transcribe-live-1",
+        false,
+        Some("resume-tok-123"),
+    );
+    assert_eq!(
+        resumed.pointer("/setup/sessionResumption/handle").and_then(|v| v.as_str()),
+        Some("resume-tok-123")
+    );
+    let minimal = build_gemini_live_setup_payload_ext("models/gemini-transcribe-live-1", true, None);
+    assert!(minimal.pointer("/setup/realtimeInputConfig").is_none());
+    assert_eq!(minimal.pointer("/setup/inputAudioTranscription"), Some(&json!({})));
 
     let fallback = build_gemini_live_setup_payload("models/gemini-2.5-flash-native-audio-preview-12-2025");
     let sys_txt = fallback

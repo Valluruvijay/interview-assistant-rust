@@ -224,6 +224,50 @@ fn rms_to_db(rms: f32) -> f64 {
     }
 }
 
+fn build_typed_input_stream<T, F>(
+    device: &cpal::Device,
+    config: &StreamConfig,
+    channels: usize,
+    resampler: Arc<Mutex<LinearResampler>>,
+    tx: mpsc::Sender<Vec<u8>>,
+    rms_bits: Arc<AtomicU32>,
+    cb_ms: Arc<AtomicU64>,
+    paused: Arc<AtomicBool>,
+    apply_paused: bool,
+    broken: Arc<AtomicBool>,
+    to_f32: F,
+) -> Result<cpal::Stream, String>
+where
+    T: cpal::SizedSample,
+    F: Fn(&T) -> f32 + Send + 'static,
+{
+    let mut mono_buf = Vec::with_capacity(2048);
+    let broken_err = Arc::clone(&broken);
+    device
+        .build_input_stream(
+            config,
+            move |data: &[T], _| {
+                cb_ms.store(now_ms(), Ordering::Relaxed);
+                if apply_paused && paused.load(Ordering::Relaxed) {
+                    rms_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+                    return;
+                }
+                let rms = downmix_and_rms(data, channels, &to_f32, &mut mono_buf);
+                rms_bits.store(rms.to_bits(), Ordering::Relaxed);
+                if let Ok(mut rs) = resampler.lock() {
+                    rs.process_mono(&mono_buf, &tx);
+                }
+            },
+            move |err| {
+                eprintln!("[Audio cpal] Stream error: {}", err);
+                broken_err.store(true, Ordering::Relaxed);
+            },
+            None,
+        )
+        .map_err(|e| format!("Failed building audio stream: {}", e))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn build_cpal_capture_stream(
     device: &cpal::Device,
     config: &StreamConfig,
@@ -231,88 +275,39 @@ fn build_cpal_capture_stream(
     resampler_rate: u32,
     tx: mpsc::Sender<Vec<u8>>,
     rms_bits: Arc<AtomicU32>,
+    cb_ms: Arc<AtomicU64>,
     paused: Arc<AtomicBool>,
     apply_paused: bool,
+    broken: Arc<AtomicBool>,
 ) -> Result<cpal::Stream, String> {
     let channels = config.channels as usize;
     let resampler = Arc::new(Mutex::new(LinearResampler::new(resampler_rate, TARGET_SAMPLE_RATE)));
-    let err_fn = |err| {
-        eprintln!("[Audio cpal] Stream error: {}", err);
-    };
 
     let stream = match format {
-        SampleFormat::F32 => {
-            let mut mono_buf = Vec::with_capacity(2048);
-            device.build_input_stream(
-                config,
-                move |data: &[f32], _| {
-                    if apply_paused && paused.load(Ordering::Relaxed) {
-                        rms_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
-                        return;
-                    }
-                    let rms = downmix_and_rms(data, channels, |&s| s, &mut mono_buf);
-                    rms_bits.store(rms.to_bits(), Ordering::Relaxed);
-                    if let Ok(mut rs) = resampler.lock() {
-                        rs.process_mono(&mono_buf, &tx);
-                    }
-                },
-                err_fn,
-                None,
-            )
-        }
-        SampleFormat::I16 => {
-            let mut mono_buf = Vec::with_capacity(2048);
-            device.build_input_stream(
-                config,
-                move |data: &[i16], _| {
-                    if apply_paused && paused.load(Ordering::Relaxed) {
-                        rms_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
-                        return;
-                    }
-                    let rms = downmix_and_rms(
-                        data,
-                        channels,
-                        |&s| (s as f32) / 32768.0,
-                        &mut mono_buf,
-                    );
-                    rms_bits.store(rms.to_bits(), Ordering::Relaxed);
-                    if let Ok(mut rs) = resampler.lock() {
-                        rs.process_mono(&mono_buf, &tx);
-                    }
-                },
-                err_fn,
-                None,
-            )
-        }
-        SampleFormat::U16 => {
-            let mut mono_buf = Vec::with_capacity(2048);
-            device.build_input_stream(
-                config,
-                move |data: &[u16], _| {
-                    if apply_paused && paused.load(Ordering::Relaxed) {
-                        rms_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
-                        return;
-                    }
-                    let rms = downmix_and_rms(
-                        data,
-                        channels,
-                        |&s| ((s as f32) - 32768.0) / 32768.0,
-                        &mut mono_buf,
-                    );
-                    rms_bits.store(rms.to_bits(), Ordering::Relaxed);
-                    if let Ok(mut rs) = resampler.lock() {
-                        rs.process_mono(&mono_buf, &tx);
-                    }
-                },
-                err_fn,
-                None,
-            )
-        }
+        SampleFormat::F32 => build_typed_input_stream::<f32, _>(
+            device, config, channels, resampler, tx, rms_bits, cb_ms, paused, apply_paused, broken,
+            |&s| s,
+        )?,
+        SampleFormat::F64 => build_typed_input_stream::<f64, _>(
+            device, config, channels, resampler, tx, rms_bits, cb_ms, paused, apply_paused, broken,
+            |&s| s as f32,
+        )?,
+        SampleFormat::I16 => build_typed_input_stream::<i16, _>(
+            device, config, channels, resampler, tx, rms_bits, cb_ms, paused, apply_paused, broken,
+            |&s| (s as f32) / 32768.0,
+        )?,
+        SampleFormat::I32 => build_typed_input_stream::<i32, _>(
+            device, config, channels, resampler, tx, rms_bits, cb_ms, paused, apply_paused, broken,
+            |&s| ((s as f64) / 2_147_483_648.0) as f32,
+        )?,
+        SampleFormat::U16 => build_typed_input_stream::<u16, _>(
+            device, config, channels, resampler, tx, rms_bits, cb_ms, paused, apply_paused, broken,
+            |&s| ((s as f32) - 32768.0) / 32768.0,
+        )?,
         other => {
             return Err(format!("Unsupported sample format: {:?}", other));
         }
-    }
-    .map_err(|e| format!("Failed building audio stream: {}", e))?;
+    };
 
     stream
         .play()
@@ -472,6 +467,8 @@ pub struct AudioSttEngine {
     paused: Arc<AtomicBool>,
     mic_rms_bits: Arc<AtomicU32>,
     sys_rms_bits: Arc<AtomicU32>,
+    last_mic_cb_ms: Arc<AtomicU64>,
+    last_sys_cb_ms: Arc<AtomicU64>,
     last_loud_ms: Arc<AtomicU64>,
     interviewer_speaking: Arc<AtomicBool>,
     long_q_mode: AtomicBool,
@@ -495,6 +492,32 @@ pub(crate) fn select_capture_channels(practice_mode: bool) -> (bool, bool) {
     }
 }
 
+pub(crate) fn resolve_stt_api_key(settings: &AppSettings, is_gemini_stt: bool) -> String {
+    if is_gemini_stt {
+        if !settings.gemini_stt_api_key.trim().is_empty() {
+            return settings.gemini_stt_api_key.trim().to_string();
+        }
+        for k_name in ["gemini2", "gemini"] {
+            if let Some(k) = settings.api_keys.get(k_name).filter(|k| !k.trim().is_empty()) {
+                return k.trim().to_string();
+            }
+        }
+        let prov = settings.provider.trim().to_lowercase();
+        if prov.starts_with("gemini") && !settings.api_key.trim().is_empty() {
+            return settings.api_key.trim().to_string();
+        }
+        String::new()
+    } else if !settings.deepgram_api_key.trim().is_empty() {
+        settings.deepgram_api_key.trim().to_string()
+    } else {
+        settings
+            .api_keys
+            .get("deepgram")
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    }
+}
+
 impl AudioSttEngine {
     pub fn new() -> Self {
         Self {
@@ -502,6 +525,8 @@ impl AudioSttEngine {
             paused: Arc::new(AtomicBool::new(false)),
             mic_rms_bits: Arc::new(AtomicU32::new(0.0f32.to_bits())),
             sys_rms_bits: Arc::new(AtomicU32::new(0.0f32.to_bits())),
+            last_mic_cb_ms: Arc::new(AtomicU64::new(0)),
+            last_sys_cb_ms: Arc::new(AtomicU64::new(0)),
             last_loud_ms: Arc::new(AtomicU64::new(0)),
             interviewer_speaking: Arc::new(AtomicBool::new(false)),
             long_q_mode: AtomicBool::new(false),
@@ -715,23 +740,7 @@ impl AudioSttEngine {
         let engine_id = settings.stt_engine.trim().to_lowercase();
         let is_gemini_stt = engine_id.contains("gemini");
 
-        let api_key = if is_gemini_stt {
-            if !settings.gemini_stt_api_key.trim().is_empty() {
-                settings.gemini_stt_api_key.trim().to_string()
-            } else if let Some(k) = settings.api_keys.get("gemini").filter(|k| !k.trim().is_empty()) {
-                k.trim().to_string()
-            } else {
-                String::new()
-            }
-        } else if !settings.deepgram_api_key.trim().is_empty() {
-            settings.deepgram_api_key.trim().to_string()
-        } else {
-            settings
-                .api_keys
-                .get("deepgram")
-                .map(|s| s.trim().to_string())
-                .unwrap_or_default()
-        };
+        let api_key = resolve_stt_api_key(&settings, is_gemini_stt);
 
         if api_key.is_empty() {
             let msg = if is_gemini_stt {
@@ -761,28 +770,26 @@ impl AudioSttEngine {
         let selected_sys = settings.selected_sys_device_id.clone();
         let mic_rms_bits = self.mic_rms_bits.clone();
         let sys_rms_bits = self.sys_rms_bits.clone();
+        let last_mic_cb_ms = self.last_mic_cb_ms.clone();
+        let last_sys_cb_ms = self.last_sys_cb_ms.clone();
         mic_rms_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
         sys_rms_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+        last_mic_cb_ms.store(0, Ordering::Relaxed);
+        last_sys_cb_ms.store(0, Ordering::Relaxed);
         let paused_flag = Arc::clone(&self.paused);
 
         let (init_tx, init_rx) = std::sync::mpsc::channel::<Result<(String, String), String>>();
 
         // Dedicated OS thread owns cpal::Stream handles (!Send on some targets & COM clean)
+        // and automatically re-acquires streams on hardware disconnect/sample-rate changes.
         std::thread::Builder::new()
             .name("wasapi-capture-thread".to_string())
             .spawn(move || {
                 let host = cpal::default_host();
+                let mic_broken = Arc::new(AtomicBool::new(false));
+                let sys_broken = Arc::new(AtomicBool::new(false));
 
-                let mut mic_label = "Off (System Audio Only)".to_string();
-                let mut _mic_stream: Option<cpal::Stream> = None;
-                let mut sys_label = if practice_mode {
-                    "Off (Practice Mic Only)".to_string()
-                } else {
-                    "System Audio Unavailable".to_string()
-                };
-                let mut _sys_stream: Option<cpal::Stream> = None;
-
-                if capture_mic {
+                let open_mic = || -> Result<(cpal::Stream, String), String> {
                     let mic_dev = if selected_mic.is_empty() || selected_mic == "default" {
                         host.default_input_device()
                     } else {
@@ -791,45 +798,30 @@ impl AudioSttEngine {
                             .and_then(|mut it| it.find(|d| d.name().ok().as_deref() == Some(&selected_mic)))
                             .or_else(|| host.default_input_device())
                     };
+                    let mic_dev = mic_dev.ok_or_else(|| "No microphone input device found for Practice Mode.".to_string())?;
+                    let label = mic_dev.name().unwrap_or_else(|_| "Microphone".to_string());
+                    let supported = mic_dev
+                        .default_input_config()
+                        .map_err(|e| format!("Mic config error: {}", e))?;
+                    let format = supported.sample_format();
+                    let rate = supported.sample_rate().0;
+                    let cfg: StreamConfig = supported.into();
+                    let stream = build_cpal_capture_stream(
+                        &mic_dev,
+                        &cfg,
+                        format,
+                        rate,
+                        mic_tx.clone(),
+                        mic_rms_bits.clone(),
+                        last_mic_cb_ms.clone(),
+                        paused_flag.clone(),
+                        true,
+                        mic_broken.clone(),
+                    )?;
+                    Ok((stream, label))
+                };
 
-                    let Some(mic_dev) = mic_dev else {
-                        let _ = init_tx.send(Err("No microphone input device found for Practice Mode.".to_string()));
-                        return;
-                    };
-                    mic_label = mic_dev.name().unwrap_or_else(|_| "Microphone".to_string());
-
-                    match mic_dev.default_input_config() {
-                        Ok(supported) => {
-                            let format = supported.sample_format();
-                            let rate = supported.sample_rate().0;
-                            let cfg: StreamConfig = supported.into();
-                            match build_cpal_capture_stream(
-                                &mic_dev,
-                                &cfg,
-                                format,
-                                rate,
-                                mic_tx,
-                                mic_rms_bits,
-                                paused_flag.clone(),
-                                true,
-                            ) {
-                                Ok(stream) => {
-                                    _mic_stream = Some(stream);
-                                }
-                                Err(e) => {
-                                    let _ = init_tx.send(Err(e));
-                                    return;
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            let _ = init_tx.send(Err(format!("Mic config error: {}", e)));
-                            return;
-                        }
-                    }
-                }
-
-                if capture_sys {
+                let open_sys = || -> Result<(cpal::Stream, String), String> {
                     let preferred_out = if selected_sys.is_empty() || selected_sys == "desktop" {
                         None
                     } else {
@@ -865,13 +857,13 @@ impl AudioSttEngine {
                                     rate,
                                     sys_tx.clone(),
                                     sys_rms_bits.clone(),
+                                    last_sys_cb_ms.clone(),
                                     paused_flag.clone(),
                                     true,
+                                    sys_broken.clone(),
                                 ) {
                                     Ok(stream) => {
-                                        _sys_stream = Some(stream);
-                                        sys_label = format!("System Audio — {}", dev_name);
-                                        break;
+                                        return Ok((stream, format!("System Audio — {}", dev_name)));
                                     }
                                     Err(err) => {
                                         last_err = format!("System loopback capture error on {}: {}", dev_name, err);
@@ -883,10 +875,41 @@ impl AudioSttEngine {
                             }
                         }
                     }
+                    Err(last_err)
+                };
 
-                    if _sys_stream.is_none() {
-                        let _ = init_tx.send(Err(last_err));
-                        return;
+                let mut mic_label = "Off (System Audio Only)".to_string();
+                let mut mic_stream: Option<cpal::Stream> = None;
+                let mut sys_label = if practice_mode {
+                    "Off (Practice Mic Only)".to_string()
+                } else {
+                    "System Audio Unavailable".to_string()
+                };
+                let mut sys_stream: Option<cpal::Stream> = None;
+
+                if capture_mic {
+                    match open_mic() {
+                        Ok((stream, label)) => {
+                            mic_stream = Some(stream);
+                            mic_label = label;
+                        }
+                        Err(e) => {
+                            let _ = init_tx.send(Err(e));
+                            return;
+                        }
+                    }
+                }
+
+                if capture_sys {
+                    match open_sys() {
+                        Ok((stream, label)) => {
+                            sys_stream = Some(stream);
+                            sys_label = label;
+                        }
+                        Err(e) => {
+                            let _ = init_tx.send(Err(e));
+                            return;
+                        }
                     }
                 }
 
@@ -897,6 +920,26 @@ impl AudioSttEngine {
                         Ok(AudioThreadCmd::Stop)
                         | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    }
+
+                    // Transparently recover if Windows audio device changes, sleeps, or resets mid-call
+                    if capture_mic && mic_broken.swap(false, Ordering::Relaxed) {
+                        drop(mic_stream.take());
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                        if let Ok((stream, _)) = open_mic() {
+                            mic_stream = Some(stream);
+                        } else {
+                            mic_broken.store(true, Ordering::Relaxed);
+                        }
+                    }
+                    if capture_sys && sys_broken.swap(false, Ordering::Relaxed) {
+                        drop(sys_stream.take());
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                        if let Ok((stream, _)) = open_sys() {
+                            sys_stream = Some(stream);
+                        } else {
+                            sys_broken.store(true, Ordering::Relaxed);
+                        }
                     }
                 }
             })
@@ -985,13 +1028,27 @@ impl AudioSttEngine {
                 }
 
                 let settings = storage.get_settings();
-                let mic_rms = f32::from_bits(engine.mic_rms_bits.load(Ordering::Relaxed));
-                let sys_rms = f32::from_bits(engine.sys_rms_bits.load(Ordering::Relaxed));
+                let now = now_ms();
+                // Windows WASAPI loopback pauses invoking data callbacks during total silence;
+                // decay stale RMS after 150ms without callbacks so meters and silence triggers stay accurate.
+                let mic_cb_age = now.saturating_sub(engine.last_mic_cb_ms.load(Ordering::Relaxed));
+                let sys_cb_age = now.saturating_sub(engine.last_sys_cb_ms.load(Ordering::Relaxed));
+                let mic_rms = if mic_cb_age > 150 {
+                    engine.mic_rms_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+                    0.0
+                } else {
+                    f32::from_bits(engine.mic_rms_bits.load(Ordering::Relaxed))
+                };
+                let sys_rms = if sys_cb_age > 150 {
+                    engine.sys_rms_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+                    0.0
+                } else {
+                    f32::from_bits(engine.sys_rms_bits.load(Ordering::Relaxed))
+                };
                 let mic_db = rms_to_db(mic_rms);
                 let sys_db = rms_to_db(sys_rms);
 
                 let active_db = if settings.practice_mode { mic_db } else { sys_db };
-                let now = now_ms();
                 let speaking_now = active_db > settings.silence_threshold_db;
                 if speaking_now {
                     engine.last_loud_ms.store(now, Ordering::Relaxed);
@@ -1269,13 +1326,17 @@ impl AudioSttEngine {
         tauri::async_runtime::spawn(async move {
             let is_gemini = engine_id.contains("gemini");
             let mut backoff_secs = 1u64;
-            let mut consecutive_failures = 0u32;
+            let mut consecutive_unhealthy_failures = 0u32;
             let mut candidate_idx = 0usize;
+            let mut use_minimal_setup = false;
+            let mut resume_handle: Option<String> = None;
 
             while engine.listening.load(Ordering::Relaxed) {
                 if *stop_rx.borrow() {
                     break;
                 }
+                flush_stale_audio(&mut audio_rx);
+
                 let res = if is_gemini {
                     run_gemini_live_session(
                         &engine,
@@ -1285,6 +1346,8 @@ impl AudioSttEngine {
                         &role,
                         &engine_id,
                         candidate_idx,
+                        use_minimal_setup,
+                        &mut resume_handle,
                         &api_key,
                         &mut audio_rx,
                         &mut stop_rx,
@@ -1310,15 +1373,54 @@ impl AudioSttEngine {
                         engine.emit_status(&app, &storage, &msg);
                         break;
                     }
-                    Err(SessionErr::Transient(msg)) => {
-                        consecutive_failures += 1;
-                        if is_gemini && (msg.contains("not found") || msg.contains("supported") || msg.contains("closed")) {
-                            candidate_idx = candidate_idx.wrapping_add(1);
-                        }
+                    Err(SessionErr::SeamlessReconnect(_reason)) => {
+                        // Normal server rotation (e.g. Gemini goAway): reset counters and reconnect immediately.
+                        consecutive_unhealthy_failures = 0;
+                        backoff_secs = 1;
                         if !engine.listening.load(Ordering::Relaxed) || *stop_rx.borrow() {
                             break;
                         }
-                        if consecutive_failures >= 6 {
+                        if wait_or_stop(&mut stop_rx, std::time::Duration::from_millis(120)).await {
+                            break;
+                        }
+                    }
+                    Err(SessionErr::Transient {
+                        msg,
+                        was_healthy,
+                        setup_rejected,
+                    }) => {
+                        if !engine.listening.load(Ordering::Relaxed) || *stop_rx.borrow() {
+                            break;
+                        }
+
+                        if was_healthy {
+                            // Session worked normally before dropping: preserve model and reset backoff
+                            consecutive_unhealthy_failures = 0;
+                            backoff_secs = 1;
+                            if wait_or_stop(&mut stop_rx, std::time::Duration::from_millis(250)).await {
+                                break;
+                            }
+                            continue;
+                        }
+
+                        consecutive_unhealthy_failures += 1;
+                        if is_gemini {
+                            if setup_rejected && !use_minimal_setup {
+                                use_minimal_setup = true;
+                                resume_handle = None;
+                            } else if msg.contains("not found")
+                                || msg.contains("supported")
+                                || msg.contains("closed")
+                                || setup_rejected
+                                || consecutive_unhealthy_failures % 2 == 0
+                            {
+                                candidate_idx = candidate_idx.wrapping_add(1);
+                                use_minimal_setup = false;
+                                resume_handle = None;
+                            }
+                        }
+
+                        if consecutive_unhealthy_failures >= 12 {
                             engine.emit_status(
                                 &app,
                                 &storage,
@@ -1326,13 +1428,17 @@ impl AudioSttEngine {
                             );
                             break;
                         }
+                        if consecutive_unhealthy_failures >= 2 {
+                            engine.emit_status(
+                                &app,
+                                &storage,
+                                &format!("STT reconnecting ({}/12): {}", consecutive_unhealthy_failures, msg),
+                            );
+                        }
                         let wait = std::time::Duration::from_secs(backoff_secs);
                         backoff_secs = (backoff_secs * 2).min(8);
-                        tokio::select! {
-                            _ = tokio::time::sleep(wait) => {}
-                            _ = stop_rx.changed() => {
-                                if *stop_rx.borrow() { break; }
-                            }
+                        if wait_or_stop(&mut stop_rx, wait).await {
+                            break;
                         }
                     }
                 }
@@ -1341,13 +1447,84 @@ impl AudioSttEngine {
     }
 }
 
+async fn wait_or_stop(stop_rx: &mut watch::Receiver<bool>, wait: std::time::Duration) -> bool {
+    tokio::select! {
+        _ = tokio::time::sleep(wait) => *stop_rx.borrow(),
+        _ = stop_rx.changed() => *stop_rx.borrow(),
+    }
+}
+
+fn flush_stale_audio(rx: &mut mpsc::Receiver<Vec<u8>>) {
+    while rx.try_recv().is_ok() {}
+}
+
+fn parse_ws_json_frame(msg: Message) -> Option<Value> {
+    match msg {
+        Message::Text(txt) => serde_json::from_str::<Value>(&txt).ok(),
+        Message::Binary(bin) => serde_json::from_slice::<Value>(&bin).ok(),
+        _ => None,
+    }
+}
+
 enum SessionErr {
     Fatal(String),
-    Transient(String),
+    SeamlessReconnect(String),
+    Transient {
+        msg: String,
+        was_healthy: bool,
+        setup_rejected: bool,
+    },
 }
 
 pub(crate) fn deepgram_ws_url() -> &'static str {
-    "wss://api.deepgram.com/v1/listen?model=nova-3&language=en-US&smart_format=true&interim_results=true&endpointing=150&utterance_end_ms=700&encoding=linear16&sample_rate=16000&channels=1"
+    "wss://api.deepgram.com/v1/listen?model=nova-3&language=en&smart_format=true&punctuate=true&interim_results=true&endpointing=250&utterance_end_ms=1000&encoding=linear16&sample_rate=16000&channels=1"
+}
+
+fn ws_handshake_error(err: tokio_tungstenite::tungstenite::Error, provider: &str) -> SessionErr {
+    if let tokio_tungstenite::tungstenite::Error::Http(resp) = &err {
+        let status = resp.status().as_u16();
+        let dg_err = resp
+            .headers()
+            .get("dg-error")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if status == 401 || status == 403 {
+            return SessionErr::Fatal(format!(
+                "{} authentication rejected (HTTP {}). Check your API key.",
+                provider, status
+            ));
+        }
+        if status == 400 {
+            return SessionErr::Fatal(format!(
+                "{} rejected handshake (HTTP 400{}).",
+                provider,
+                if dg_err.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", dg_err)
+                }
+            ));
+        }
+    }
+    SessionErr::Transient {
+        msg: err.to_string(),
+        was_healthy: false,
+        setup_rejected: false,
+    }
+}
+
+async fn send_ws_timeout<S>(
+    write: &mut S,
+    msg: Message,
+) -> Result<(), String>
+where
+    S: futures_util::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
+{
+    match tokio::time::timeout(std::time::Duration::from_secs(6), write.send(msg)).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err("WebSocket write timed out (stalled connection)".to_string()),
+    }
 }
 
 async fn run_deepgram_session(
@@ -1370,34 +1547,32 @@ async fn run_deepgram_session(
 
     let (ws, _) = tokio_tungstenite::connect_async(req)
         .await
-        .map_err(|e| match &e {
-            tokio_tungstenite::tungstenite::Error::Http(resp)
-                if resp.status().as_u16() == 401 || resp.status().as_u16() == 403 =>
-            {
-                SessionErr::Fatal(format!(
-                    "Deepgram authentication rejected (HTTP {}). Check your Deepgram API key.",
-                    resp.status().as_u16()
-                ))
-            }
-            _ => SessionErr::Transient(e.to_string()),
-        })?;
+        .map_err(|e| ws_handshake_error(e, "Deepgram"))?;
+
+    let started_at = std::time::Instant::now();
+    let mut got_transcript = false;
+    engine.emit_status(app, storage, "");
 
     let (mut write, mut read) = ws.split();
-    let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(6));
+    let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(4));
     keepalive.tick().await;
 
     loop {
         tokio::select! {
             _ = stop_rx.changed() => {
                 if *stop_rx.borrow() {
-                    let _ = write.send(Message::Text(r#"{"type":"CloseStream"}"#.into())).await;
+                    let _ = send_ws_timeout(&mut write, Message::Text(r#"{"type":"CloseStream"}"#.into())).await;
                     let _ = write.close().await;
                     return Ok(());
                 }
             }
             _ = keepalive.tick() => {
-                if write.send(Message::Text(r#"{"type":"KeepAlive"}"#.into())).await.is_err() {
-                    return Err(SessionErr::Transient("Deepgram keepalive send failed".to_string()));
+                if let Err(e) = send_ws_timeout(&mut write, Message::Text(r#"{"type":"KeepAlive"}"#.into())).await {
+                    return Err(SessionErr::Transient {
+                        msg: format!("Deepgram keepalive failed: {}", e),
+                        was_healthy: started_at.elapsed().as_secs() >= 10 || got_transcript,
+                        setup_rejected: false,
+                    });
                 }
             }
             chunk = audio_rx.recv() => {
@@ -1409,8 +1584,12 @@ async fn run_deepgram_session(
                                 break;
                             }
                         }
-                        if write.send(Message::Binary(pcm.into())).await.is_err() {
-                            return Err(SessionErr::Transient("Deepgram audio send failed".to_string()));
+                        if let Err(e) = send_ws_timeout(&mut write, Message::Binary(pcm.into())).await {
+                            return Err(SessionErr::Transient {
+                                msg: format!("Deepgram audio send failed: {}", e),
+                                was_healthy: started_at.elapsed().as_secs() >= 10 || got_transcript,
+                                setup_rejected: false,
+                            });
                         }
                     }
                     None => return Ok(()),
@@ -1418,6 +1597,9 @@ async fn run_deepgram_session(
             }
             msg = read.next() => {
                 match msg {
+                    Some(Ok(Message::Ping(p))) => {
+                        let _ = send_ws_timeout(&mut write, Message::Pong(p)).await;
+                    }
                     Some(Ok(Message::Text(txt))) => {
                         if let Ok(v) = serde_json::from_str::<Value>(&txt) {
                             if let Some(t) = v.get("type").and_then(|x| x.as_str()) {
@@ -1427,6 +1609,9 @@ async fn run_deepgram_session(
                                         .unwrap_or("");
                                     let is_final = v.get("is_final").and_then(|x| x.as_bool()).unwrap_or(false);
                                     let speech_final = v.get("speech_final").and_then(|x| x.as_bool()).unwrap_or(false);
+                                    if !transcript.trim().is_empty() {
+                                        got_transcript = true;
+                                    }
                                     if !transcript.trim().is_empty() || is_final || speech_final {
                                         engine.handle_transcript_chunk(app, storage, mobile, role, transcript, is_final || speech_final);
                                     }
@@ -1437,15 +1622,47 @@ async fn run_deepgram_session(
                                     }
                                 } else if t == "UtteranceEnd" {
                                     engine.handle_transcript_chunk(app, storage, mobile, role, "", true);
+                                } else if t == "Error" {
+                                    let err_msg = v
+                                        .get("description")
+                                        .or_else(|| v.get("message"))
+                                        .and_then(|x| x.as_str())
+                                        .unwrap_or("Deepgram socket error")
+                                        .to_string();
+                                    return Err(SessionErr::Transient {
+                                        msg: err_msg,
+                                        was_healthy: started_at.elapsed().as_secs() >= 10 || got_transcript,
+                                        setup_rejected: !got_transcript && started_at.elapsed().as_secs() < 5,
+                                    });
                                 }
                             }
                         }
                     }
-                    Some(Ok(Message::Close(_))) | None => {
-                        return Err(SessionErr::Transient("Deepgram socket closed".to_string()));
+                    Some(Ok(Message::Close(frame))) => {
+                        let reason = frame.as_ref().map(|f| f.reason.to_string()).unwrap_or_default();
+                        return Err(SessionErr::Transient {
+                            msg: if reason.is_empty() {
+                                "Deepgram socket closed".to_string()
+                            } else {
+                                format!("Deepgram socket closed: {}", reason)
+                            },
+                            was_healthy: started_at.elapsed().as_secs() >= 10 || got_transcript,
+                            setup_rejected: false,
+                        });
+                    }
+                    None => {
+                        return Err(SessionErr::Transient {
+                            msg: "Deepgram socket closed".to_string(),
+                            was_healthy: started_at.elapsed().as_secs() >= 10 || got_transcript,
+                            setup_rejected: false,
+                        });
                     }
                     Some(Err(e)) => {
-                        return Err(SessionErr::Transient(e.to_string()));
+                        return Err(SessionErr::Transient {
+                            msg: e.to_string(),
+                            was_healthy: started_at.elapsed().as_secs() >= 10 || got_transcript,
+                            setup_rejected: false,
+                        });
                     }
                     _ => {}
                 }
@@ -1460,12 +1677,14 @@ pub(crate) fn gemini_live_model_candidates(engine_id: &str) -> Vec<&'static str>
             "models/gemini-3.8-live",
             "models/gemini-transcribe-live-1",
             "models/gemini-2.5-flash-native-audio-preview-12-2025",
+            "models/gemini-live-2.5-flash-preview",
         ]
     } else if engine_id.contains("3.5") {
         vec![
             "models/gemini-3.5-transcribe-live",
             "models/gemini-transcribe-live-1",
             "models/gemini-2.5-flash-native-audio-preview-12-2025",
+            "models/gemini-live-2.5-flash-preview",
         ]
     } else {
         vec![
@@ -1477,7 +1696,38 @@ pub(crate) fn gemini_live_model_candidates(engine_id: &str) -> Vec<&'static str>
 }
 
 pub(crate) fn build_gemini_live_setup_payload(model: &str) -> Value {
+    build_gemini_live_setup_payload_ext(model, false, None)
+}
+
+pub(crate) fn build_gemini_live_setup_payload_ext(
+    model: &str,
+    minimal: bool,
+    resume_handle: Option<&str>,
+) -> Value {
     let is_transcribe_dedicated = model.contains("transcribe-live");
+    if minimal {
+        return json!({
+            "setup": {
+                "model": model,
+                "generationConfig": {
+                    "responseModalities": [if is_transcribe_dedicated { "TEXT" } else { "AUDIO" }],
+                    "temperature": 0
+                },
+                "inputAudioTranscription": {},
+                "systemInstruction": {
+                    "parts": [{
+                        "text": "You are a speech-to-text engine. Transcribe only spoken English verbatim into English text. Never add conversational replies."
+                    }]
+                }
+            }
+        });
+    }
+
+    let resumption = match resume_handle {
+        Some(h) if !h.trim().is_empty() => json!({ "handle": h }),
+        _ => json!({}),
+    };
+
     if is_transcribe_dedicated {
         json!({
             "setup": {
@@ -1497,7 +1747,8 @@ pub(crate) fn build_gemini_live_setup_payload(model: &str) -> Value {
                         "prefixPaddingMs": 80,
                         "silenceDurationMs": 250
                     }
-                }
+                },
+                "sessionResumption": resumption
             }
         })
     } else {
@@ -1512,7 +1763,8 @@ pub(crate) fn build_gemini_live_setup_payload(model: &str) -> Value {
                     "parts": [{
                         "text": "Transcribe only spoken English into English text. Never translate to other languages or output non-English scripts. Never generate conversational advice."
                     }]
-                }
+                },
+                "sessionResumption": resumption
             }
         })
     }
@@ -1527,6 +1779,8 @@ async fn run_gemini_live_session(
     role: &str,
     engine_id: &str,
     candidate_idx: usize,
+    minimal_setup: bool,
+    resume_handle: &mut Option<String>,
     api_key: &str,
     audio_rx: &mut mpsc::Receiver<Vec<u8>>,
     stop_rx: &mut watch::Receiver<bool>,
@@ -1539,39 +1793,38 @@ async fn run_gemini_live_session(
 
     let (ws, _) = tokio_tungstenite::connect_async(&url)
         .await
-        .map_err(|e| match &e {
-            tokio_tungstenite::tungstenite::Error::Http(resp)
-                if resp.status().as_u16() == 400
-                    || resp.status().as_u16() == 401
-                    || resp.status().as_u16() == 403 =>
-            {
-                SessionErr::Fatal(format!(
-                    "Gemini Live STT authentication failed (HTTP {}). Check your Gemini API key.",
-                    resp.status().as_u16()
-                ))
-            }
-            _ => SessionErr::Transient(e.to_string()),
-        })?;
+        .map_err(|e| ws_handshake_error(e, "Gemini Live STT"))?;
 
     let (mut write, mut read) = ws.split();
 
     let model = candidates[candidate_idx % candidates.len()];
     let is_transcribe_dedicated = model.contains("transcribe-live");
-    let setup_payload = build_gemini_live_setup_payload(model);
+    let setup_payload = build_gemini_live_setup_payload_ext(model, minimal_setup, resume_handle.as_deref());
 
-    if write
-        .send(Message::Text(setup_payload.to_string().into()))
-        .await
-        .is_err()
-    {
-        return Err(SessionErr::Transient("Gemini Live setup send failed".to_string()));
+    if let Err(e) = send_ws_timeout(&mut write, Message::Text(setup_payload.to_string().into())).await {
+        return Err(SessionErr::Transient {
+            msg: format!("Gemini Live setup send failed: {}", e),
+            was_healthy: false,
+            setup_rejected: false,
+        });
     }
 
+    let started_at = std::time::Instant::now();
+    let mut last_audio_sent_at = std::time::Instant::now();
     let mut pending_pcm: Vec<u8> = Vec::with_capacity(4096);
     let mut setup_done = false;
-    let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(6));
+    let mut got_transcript = false;
+    let mut setup_deadline = tokio::time::interval(std::time::Duration::from_secs(10));
+    setup_deadline.tick().await;
+    let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(3));
     keepalive.tick().await;
-    let silent_b64 = B64.encode(vec![0u8; 320]); // 10ms silent 16kHz PCM keepalive
+    let silent_b64 = B64.encode(vec![0u8; 1600]); // 50ms silent 16kHz PCM keepalive prevents server idle drops
+
+    let make_transient = |msg: String, setup_done: bool, got_transcript: bool| SessionErr::Transient {
+        msg,
+        was_healthy: setup_done && (started_at.elapsed().as_secs() >= 10 || got_transcript),
+        setup_rejected: !setup_done,
+    };
 
     loop {
         tokio::select! {
@@ -1581,8 +1834,17 @@ async fn run_gemini_live_session(
                     return Ok(());
                 }
             }
+            _ = setup_deadline.tick() => {
+                if !setup_done {
+                    return Err(SessionErr::Transient {
+                        msg: format!("Gemini Live setup timed out waiting for {} handshake", model),
+                        was_healthy: false,
+                        setup_rejected: true,
+                    });
+                }
+            }
             _ = keepalive.tick() => {
-                if setup_done {
+                if setup_done && last_audio_sent_at.elapsed() >= std::time::Duration::from_secs(2) {
                     let frame = json!({
                         "realtimeInput": {
                             "audio": {
@@ -1591,16 +1853,16 @@ async fn run_gemini_live_session(
                             }
                         }
                     });
-                    if write.send(Message::Text(frame.to_string().into())).await.is_err() {
-                        return Err(SessionErr::Transient("Gemini Live keepalive send failed".to_string()));
+                    if let Err(e) = send_ws_timeout(&mut write, Message::Text(frame.to_string().into())).await {
+                        return Err(make_transient(format!("Gemini Live keepalive send failed: {}", e), setup_done, got_transcript));
                     }
+                    last_audio_sent_at = std::time::Instant::now();
                 }
             }
             chunk = audio_rx.recv() => {
                 match chunk {
                     Some(pcm) => {
                         pending_pcm.extend_from_slice(&pcm);
-                        // Drain any queued packets immediately with zero artificial batch wait
                         while let Ok(more) = audio_rx.try_recv() {
                             pending_pcm.extend_from_slice(&more);
                             if pending_pcm.len() >= 8192 {
@@ -1618,9 +1880,10 @@ async fn run_gemini_live_session(
                                     }
                                 }
                             });
-                            if write.send(Message::Text(frame.to_string().into())).await.is_err() {
-                                return Err(SessionErr::Transient("Gemini Live audio send failed".to_string()));
+                            if let Err(e) = send_ws_timeout(&mut write, Message::Text(frame.to_string().into())).await {
+                                return Err(make_transient(format!("Gemini Live audio send failed: {}", e), setup_done, got_transcript));
                             }
+                            last_audio_sent_at = std::time::Instant::now();
                         } else if pending_pcm.len() > 64_000 {
                             let drain = pending_pcm.len() - 32_000;
                             pending_pcm.drain(..drain);
@@ -1631,30 +1894,71 @@ async fn run_gemini_live_session(
             }
             msg = read.next() => {
                 match msg {
-                    Some(Ok(Message::Text(txt))) => {
-                        if let Ok(v) = serde_json::from_str::<Value>(&txt) {
-                            handle_gemini_ws_json(engine, app, storage, mobile, role, &v, is_transcribe_dedicated, &mut setup_done);
-                        }
+                    Some(Ok(Message::Ping(p))) => {
+                        let _ = send_ws_timeout(&mut write, Message::Pong(p)).await;
                     }
-                    Some(Ok(Message::Binary(bin))) => {
-                        if let Ok(v) = serde_json::from_slice::<Value>(&bin) {
-                            handle_gemini_ws_json(engine, app, storage, mobile, role, &v, is_transcribe_dedicated, &mut setup_done);
+                    Some(Ok(frame @ (Message::Text(_) | Message::Binary(_)))) => {
+                        if let Some(v) = parse_ws_json_frame(frame) {
+                            match handle_gemini_ws_json(
+                                engine,
+                                app,
+                                storage,
+                                mobile,
+                                role,
+                                &v,
+                                is_transcribe_dedicated,
+                                &mut setup_done,
+                                &mut got_transcript,
+                                resume_handle,
+                            ) {
+                                GeminiFrameAction::Continue => {}
+                                GeminiFrameAction::ClearErrorBanner => {
+                                    engine.emit_status(app, storage, "");
+                                }
+                                GeminiFrameAction::Fatal(err) => {
+                                    return Err(SessionErr::Fatal(err));
+                                }
+                                GeminiFrameAction::SeamlessRotate => {
+                                    return Err(SessionErr::SeamlessReconnect("Gemini Live goAway rotation".to_string()));
+                                }
+                                GeminiFrameAction::Transient(err) => {
+                                    return Err(make_transient(err, setup_done, got_transcript));
+                                }
+                            }
                         }
                     }
                     Some(Ok(Message::Close(frame))) => {
+                        let code = frame.as_ref().map(|f| u16::from(f.code)).unwrap_or(0);
                         let reason = frame.as_ref().map(|f| f.reason.to_string()).unwrap_or_default();
-                        if reason.contains("API key") || reason.contains("permission") || reason.contains("UNAUTHENTICATED") {
+                        let lower = reason.to_lowercase();
+                        if lower.contains("api key") || lower.contains("permission") || lower.contains("unauthenticated") {
                             return Err(SessionErr::Fatal(format!("Gemini Live rejected connection: {}", reason)));
                         }
-                        return Err(SessionErr::Transient(format!("Gemini Live closed: {}", reason)));
+                        return Err(SessionErr::Transient {
+                            msg: format!("Gemini Live closed ({}): {}", code, reason),
+                            was_healthy: setup_done && (started_at.elapsed().as_secs() >= 10 || got_transcript),
+                            setup_rejected: !setup_done || code == 1007,
+                        });
                     }
-                    None => return Err(SessionErr::Transient("Gemini Live socket ended".to_string())),
-                    Some(Err(e)) => return Err(SessionErr::Transient(e.to_string())),
+                    None => {
+                        return Err(make_transient("Gemini Live socket ended".to_string(), setup_done, got_transcript));
+                    }
+                    Some(Err(e)) => {
+                        return Err(make_transient(e.to_string(), setup_done, got_transcript));
+                    }
                     _ => {}
                 }
             }
         }
     }
+}
+
+enum GeminiFrameAction {
+    Continue,
+    ClearErrorBanner,
+    SeamlessRotate,
+    Transient(String),
+    Fatal(String),
 }
 
 pub(crate) fn extract_gemini_transcript_events(v: &Value, is_transcribe_dedicated: bool) -> Vec<(String, bool)> {
@@ -1714,14 +2018,58 @@ fn handle_gemini_ws_json(
     v: &Value,
     is_transcribe_dedicated: bool,
     setup_done: &mut bool,
-) {
-    if v.get("setupComplete").is_some() {
+    got_transcript: &mut bool,
+    resume_handle: &mut Option<String>,
+) -> GeminiFrameAction {
+    if let Some(err) = v.get("error") {
+        let msg = err
+            .get("message")
+            .and_then(|x| x.as_str())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| err.to_string());
+        let lower = msg.to_lowercase();
+        if lower.contains("api key")
+            || lower.contains("unauthorized")
+            || lower.contains("permission")
+            || lower.contains("unauthenticated")
+            || lower.contains("quota")
+        {
+            return GeminiFrameAction::Fatal(format!("Gemini Live STT error: {}", msg));
+        }
+        return GeminiFrameAction::Transient(format!("Gemini Live STT error: {}", msg));
+    }
+
+    let mut action = GeminiFrameAction::Continue;
+    if v.get("setupComplete").is_some() && !*setup_done {
         *setup_done = true;
+        action = GeminiFrameAction::ClearErrorBanner;
+    }
+
+    if let Some(handle) = v
+        .pointer("/sessionResumptionUpdate/newHandle")
+        .and_then(|x| x.as_str())
+    {
+        let resumable = v
+            .pointer("/sessionResumptionUpdate/resumable")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(true);
+        if resumable && !handle.trim().is_empty() {
+            *resume_handle = Some(handle.to_string());
+        }
     }
 
     for (text, is_final) in extract_gemini_transcript_events(v, is_transcribe_dedicated) {
+        if !text.trim().is_empty() {
+            *got_transcript = true;
+        }
         engine.handle_transcript_chunk(app, storage, mobile, role, &text, is_final);
     }
+
+    if v.get("goAway").is_some() {
+        return GeminiFrameAction::SeamlessRotate;
+    }
+
+    action
 }
 
 

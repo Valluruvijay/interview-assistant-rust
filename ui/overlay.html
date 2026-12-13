@@ -519,7 +519,6 @@
     </div>
     <div class="bar-right">
       <span class="status-pill" id="st">Screen-Share Safe</span>
-      <button class="icon-btn" onclick="openControlPanel()" title="Open Settings Console (Ctrl+Shift+M)">⚙️</button>
       <button class="icon-btn" onclick="toggleCollapse()" id="collapseBtn" title="Shrink / Expand">[-]</button>
       <button class="icon-btn" onclick="hideOverlayWindow()" title="Hide Overlay (Ctrl+Shift+H)">✕</button>
     </div>
@@ -837,10 +836,6 @@ function toggleShieldOverlay() {
 
 function clearChatOverlay() {
   invoke('clear_overlay').catch(() => {});
-}
-
-function openControlPanel() {
-  invoke('show_control').catch(() => {});
 }
 
 function endInterview() {
