@@ -495,21 +495,41 @@
   <!-- 3 CALM TABS -->
   <div class="tabs">
     <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live', this)">▶ Interview</button>
-    <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)">🧠 AI &amp; Notes</button>
+    <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)">🤖 AI Models &amp; STT</button>
     <button class="tab-btn" id="tabBtnLook" onclick="switchTab('look', this)">🎨 Look &amp; History</button>
   </div>
 
   <div class="main">
     <!-- ══════════════════════════════════════════════════════════════════ -->
-    <!-- TAB 1: ▶ INTERVIEW (Calm, Switch-Free Launchpad)                  -->
+    <!-- TAB 1: ▶ INTERVIEW (Immediate Start, Practice, Resume & Files)    -->
     <!-- ══════════════════════════════════════════════════════════════════ -->
     <div class="tab-pane active" id="tab-live">
       <div class="card">
         <div class="card-title">
-          <span>🎙️ Live Interview</span>
-          <div class="row" style="gap:6px;">
-            <span class="badge" id="liveSttBadge" style="cursor:pointer;" onclick="jumpToSetup('voice')" title="Click to change Voice Listening (STT) engine">🗣️ Gemini Live 1</span>
-            <span class="badge" id="activeModelPill" style="cursor:pointer;" onclick="jumpToSetup('ai')" title="Click to switch AI model">ChatGPT · gpt-6-luna</span>
+          <span>🎙️ Start or Practice Interview</span>
+          <span class="badge" id="liveReadySummary">Ready</span>
+        </div>
+
+        <div class="col">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <button type="button" class="choice-card active" id="modeRealBtn" onclick="setPracticeModeChoice(false)">
+              <span class="choice-title">🎙️ Real Interview</span>
+              <span class="choice-sub">Listens to interviewer &amp; mic</span>
+            </button>
+            <button type="button" class="choice-card" id="modePracticeBtn" onclick="setPracticeModeChoice(true)">
+              <span class="choice-title">🎯 Practice Mode</span>
+              <span class="choice-sub">Speak questions into your mic</span>
+            </button>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <button type="button" class="choice-card active" id="modeAutoBtn" onclick="setAnswerTriggerMode(true)">
+              <span class="choice-title">⚡ Answer Automatically</span>
+              <span class="choice-sub">Starts answering right away</span>
+            </button>
+            <button type="button" class="choice-card" id="modeReviewBtn" onclick="setAnswerTriggerMode(false)">
+              <span class="choice-title">✋ Let Me Review First</span>
+              <span class="choice-sub">Edit or approve before sending</span>
+            </button>
           </div>
         </div>
 
@@ -532,22 +552,8 @@
           </div>
         </div>
 
-        <div class="col">
-          <label class="lbl">When the Interviewer Finishes Speaking:</label>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-            <button type="button" class="choice-card" id="modeAutoBtn" onclick="setAnswerTriggerMode(true)">
-              <span class="choice-title">⚡ Answer Automatically</span>
-              <span class="choice-sub">Starts answering right away</span>
-            </button>
-            <button type="button" class="choice-card" id="modeReviewBtn" onclick="setAnswerTriggerMode(false)">
-              <span class="choice-title">✋ Let Me Review First</span>
-              <span class="choice-sub">Edit or approve before answering</span>
-            </button>
-          </div>
-        </div>
-
         <div class="transcript-box" id="transcriptBox">
-          <div style="color:var(--text3); font-size:11.5px;">Live captions will appear here as soon as you click Start Interview…</div>
+          <div style="color:var(--text3); font-size:11.5px;">Live captions appear here as soon as you click Start Interview…</div>
         </div>
 
         <div class="pending-inline" id="livePendingBox">
@@ -566,7 +572,7 @@
         </div>
 
         <details class="sub-drawer">
-          <summary>▸ More Live &amp; Practice Options</summary>
+          <summary>▸ Extra Live &amp; Demo Options</summary>
           <div class="drawer-body">
             <label class="toggle-row">
               <span>Follow-Up Mode (Keep Context of Last Answer)</span>
@@ -576,10 +582,7 @@
               <span>Wait for Multi-Part Questions (Hold Until Ready)</span>
               <label class="switch"><input type="checkbox" id="longQToggle" onchange="invoke('set_long_q_mode', { enabled: this.checked })"><span class="slider"></span></label>
             </label>
-            <label class="toggle-row">
-              <span>Practice With My Microphone (Speak Questions Yourself)</span>
-              <label class="switch"><input type="checkbox" id="practiceModeToggle" onchange="savePatch({ practiceMode: this.checked })"><span class="slider"></span></label>
-            </label>
+            <input type="checkbox" id="practiceModeToggle" style="display:none;" onchange="savePatch({ practiceMode: this.checked })">
             <input type="checkbox" id="autoSendToggle" style="display:none;" onchange="savePatch({ autoSend: this.checked })">
             <div class="row" style="padding-top:4px;">
               <button class="btn btn-sm" style="flex:1;" onclick="sendTestQuestion()">⚡ Test Sample Answer</button>
@@ -590,40 +593,77 @@
         </details>
       </div>
 
-      <!-- COLLAPSIBLE INTERVIEW CONTEXT DRAWER -->
-      <details class="drawer" id="interviewContextDrawer" open>
-        <summary>
-          <span id="contextSummaryTitle">💼 Role, Company &amp; Resume Setup</span>
+      <!-- UPLOAD RESUME & STUDY FILES IMMEDIATELY ON HOME SCREEN -->
+      <div class="card">
+        <div class="card-title">
+          <span>📁 Your Resume &amp; Study Files</span>
+          <div class="row" style="gap:6px;">
+            <span class="badge" id="ragStrategyBadge">0 files</span>
+            <button class="btn btn-danger btn-sm" id="clearRefDocsBtn" style="display:none;" onclick="clearAllRefDocs()">Clear Files</button>
+          </div>
+        </div>
+
+        <div class="col">
+          <label class="lbl">Your Resume (PDF, Word DOCX, or Text)</label>
+          <div class="drop-zone" id="resumeDropZone" onclick="pickResumeFromOs()">
+            📄 Click to upload Resume or Drag &amp; Drop here
+          </div>
+          <div id="resumeListBox"></div>
+        </div>
+
+        <div class="col" style="padding-top:4px; border-top:1px solid var(--border);">
+          <div class="row" style="justify-content:space-between;">
+            <label class="lbl">Supporting Tech / Study Notes (Upload Multiple Files)</label>
+            <button class="btn btn-sm btn-primary" onclick="pickReferenceFromOs()">+ Add Files</button>
+          </div>
+          <div class="drop-zone" id="refDropZone" onclick="pickReferenceFromOs()">
+            📚 Drop PDF, DOCX, PPTX, XLSX, CSV, TXT, MD, or Code files here (saved automatically)
+          </div>
+          <div id="refDocsListBox" class="col"></div>
+          <span class="card-sub" id="ragIndexStatusText" style="margin-top:2px;">Uploaded files help answer technical questions using your notes first.</span>
+        </div>
+      </div>
+
+      <!-- COMPANY, ROLE & JOB DESCRIPTION -->
+      <div class="card">
+        <div class="card-title">
+          <span id="contextSummaryTitle">💼 Role, Company &amp; Job Description</span>
           <span class="badge" id="sessionNamingPreview">Session Preview</span>
-        </summary>
-        <div class="drawer-body">
-          <div class="row">
-            <div class="col">
-              <label class="lbl">Company (Optional)</label>
-              <input type="text" id="companyInput" placeholder="e.g. Google, Stripe, Infosys…" oninput="debouncedSetupSave()">
-            </div>
-            <div class="col">
-              <label class="lbl">Target Job Role</label>
-              <select id="roleSelect" onchange="handleRoleChange()">
-                <option value="Software Engineer">Software Engineer</option>
-                <option value="Senior Backend Engineer">Senior Backend Engineer</option>
-                <option value="Full Stack Developer">Full Stack Developer</option>
-                <option value="Frontend / React Engineer">Frontend / React Engineer</option>
-                <option value="DevOps / SRE / Cloud Engineer">DevOps / SRE / Cloud Engineer</option>
-                <option value="Data Engineer / ML Engineer">Data Engineer / ML Engineer</option>
-                <option value="Solutions Architect">Solutions Architect</option>
-                <option value="System & Product Designer">System &amp; Product Designer</option>
-                <option value="Custom">Custom Role…</option>
-              </select>
-            </div>
+        </div>
+        <div class="row">
+          <div class="col">
+            <label class="lbl">Company (Optional)</label>
+            <input type="text" id="companyInput" placeholder="e.g. Google, Stripe, Infosys…" oninput="debouncedSetupSave()">
           </div>
-
-          <div id="customRoleWrap" style="display:none;">
-            <label class="lbl">Custom Role Title</label>
-            <input type="text" id="customRoleInput" placeholder="Type exact job title…" oninput="debouncedSetupSave()">
+          <div class="col">
+            <label class="lbl">Target Job Role</label>
+            <select id="roleSelect" onchange="handleRoleChange()">
+              <option value="Software Engineer">Software Engineer</option>
+              <option value="Senior Backend Engineer">Senior Backend Engineer</option>
+              <option value="Full Stack Developer">Full Stack Developer</option>
+              <option value="Frontend / React Engineer">Frontend / React Engineer</option>
+              <option value="DevOps / SRE / Cloud Engineer">DevOps / SRE / Cloud Engineer</option>
+              <option value="Data Engineer / ML Engineer">Data Engineer / ML Engineer</option>
+              <option value="Solutions Architect">Solutions Architect</option>
+              <option value="System & Product Designer">System &amp; Product Designer</option>
+              <option value="Custom">Custom Role…</option>
+            </select>
           </div>
+        </div>
 
-          <div class="row">
+        <div id="customRoleWrap" style="display:none;">
+          <label class="lbl">Custom Role Title</label>
+          <input type="text" id="customRoleInput" placeholder="Type exact job title…" oninput="debouncedSetupSave()">
+        </div>
+
+        <div class="col">
+          <label class="lbl">Job Description (Optional — Paste Role Requirements)</label>
+          <textarea id="jdInput" rows="2" placeholder="Paste job requirements so answers fit this role…" oninput="debouncedSetupSave()"></textarea>
+        </div>
+
+        <details class="sub-drawer">
+          <summary>▸ Speaking Tone, Skills Tags &amp; Custom Rules</summary>
+          <div class="drawer-body">
             <div class="col">
               <label class="lbl">How Should Answers Sound?</label>
               <select id="styleSelect" onchange="savePatch({ setupStyle: this.value })">
@@ -633,35 +673,15 @@
                 <option value="Conversational Collaborative">Friendly &amp; Collaborative</option>
               </select>
             </div>
-          </div>
-
-          <div class="col">
-            <label class="lbl">Your Resume (PDF, Word DOCX, or Text)</label>
-            <div class="drop-zone" id="resumeDropZone" onclick="pickResumeFromOs()">
-              📄 Click to pick Resume or Drag &amp; Drop here (saved automatically)
+            <div id="techStackContainer"></div>
+            <div class="row" style="padding-top:4px;">
+              <span class="badge" id="livePromptStatusBadge">Default Spoken Coaching Rules</span>
+              <button class="btn btn-sm" style="flex:1;" onclick="openPromptModal()">✏️ Customize Instructions</button>
+              <button class="btn btn-danger btn-sm" id="liveResetPromptBtn" style="display:none;" onclick="resetCustomPrompt()">Reset</button>
             </div>
-            <div id="resumeListBox"></div>
           </div>
-
-          <div class="col">
-            <label class="lbl">Job Description (Optional — Paste Role Requirements)</label>
-            <textarea id="jdInput" rows="2" placeholder="Paste the job description so answers match what they are hiring for…" oninput="debouncedSetupSave()"></textarea>
-          </div>
-
-          <details class="sub-drawer">
-            <summary>▸ Skills &amp; Topics Focus (Optional Tags)</summary>
-            <div class="drawer-body">
-              <div id="techStackContainer"></div>
-            </div>
-          </details>
-
-          <div class="row">
-            <span class="badge" id="livePromptStatusBadge">Default Spoken Coaching Rules</span>
-            <button class="btn btn-sm" style="flex:1;" onclick="openPromptModal()">✏️ Customize Instructions</button>
-            <button class="btn btn-danger btn-sm" id="liveResetPromptBtn" style="display:none;" onclick="resetCustomPrompt()">Reset</button>
-          </div>
-        </div>
-      </details>
+        </details>
+      </div>
     </div>
 
     <!-- ══════════════════════════════════════════════════════════════════ -->
@@ -765,37 +785,25 @@
         </div>
       </div>
 
-      <!-- YOUR STUDY NOTES (ENTERPRISE RAG) -->
+      <!-- SMART STUDY SEARCH SETTINGS & TEST (Models Tab) -->
       <div class="card">
         <div class="card-title">
-          <span>📚 Your Study Notes (Used First Before General AI)</span>
-          <div class="row" style="gap:6px;">
-            <span class="badge" id="ragStrategyBadge">0 files</span>
-            <button class="btn btn-sm btn-primary" onclick="pickReferenceFromOs()">+ Add Files</button>
-            <button class="btn btn-danger btn-sm" id="clearRefDocsBtn" style="display:none;" onclick="clearAllRefDocs()">Clear</button>
-          </div>
+          <span>📚 Smart Notes Search Settings (RAG)</span>
+          <span class="badge" id="activeModelPill">ChatGPT · gpt-6-luna</span>
         </div>
-        <div class="card-sub" id="ragIndexStatusText">Drop PDFs, Word docs, PowerPoint slides, Excel sheets, or code. Saved permanently across restarts.</div>
-
         <label class="toggle-row">
-          <span>Use My Study Notes First When Relevant</span>
+          <span>Use Uploaded Study Files First When Relevant</span>
           <label class="switch"><input type="checkbox" id="ragEnabledToggle" onchange="savePatch({ ragEnabled: this.checked })"><span class="slider"></span></label>
         </label>
         <label class="toggle-row">
-          <span>Smart Meaning Search (Understands Different Wording)</span>
+          <span>Smart Meaning Search (AI Embeddings)</span>
           <label class="switch"><input type="checkbox" id="ragVectorsToggle" onchange="onToggleRagVectors(this.checked)"><span class="slider"></span></label>
         </label>
-
-        <div class="drop-zone" id="refDropZone" onclick="pickReferenceFromOs()">
-          📎 Click or Drop Study Notes Here (PDF, DOCX, PPTX, XLSX, CSV, TXT, MD, Code)
-        </div>
-        <div id="refDocsListBox" class="col"></div>
-
         <details class="sub-drawer">
-          <summary>▸ Test What the App Finds in Your Notes (Optional Search Preview)</summary>
+          <summary>▸ Test Searching Your Uploaded Files</summary>
           <div class="drawer-body">
             <div class="row">
-              <input type="text" id="ragSearchInput" placeholder="Ask a test question to check what notes match…" onkeydown="if(event.key==='Enter') testRagSearch()">
+              <input type="text" id="ragSearchInput" placeholder="Ask a test question to see matching notes…" onkeydown="if(event.key==='Enter') testRagSearch()">
               <button class="btn btn-sm btn-primary" onclick="testRagSearch()">🔍 Search</button>
               <button class="btn btn-sm" onclick="askAiFromRagBench()">⚡ Ask AI</button>
             </div>
@@ -1255,6 +1263,10 @@ function setAnswerTriggerMode(auto) {
   savePatch({ autoSend: !!auto });
 }
 
+function setPracticeModeChoice(practice) {
+  savePatch({ practiceMode: !!practice });
+}
+
 function updateContextSummaryHeader(s) {
   const co = (s.setupCompany || '').trim();
   const role = (s.setupRole === 'Custom' ? (s.setupCustomRole || '') : (s.setupRole || 'Software Engineer')).trim();
@@ -1272,10 +1284,14 @@ function updateContextSummaryHeader(s) {
 function syncUiFromSettings(s) {
   settings = s || {};
   const isAuto = s.autoSend !== false;
+  const isPractice = !!s.practiceMode;
   $('autoSendToggle').checked = isAuto;
   $('modeAutoBtn').classList.toggle('active', isAuto);
   $('modeReviewBtn').classList.toggle('active', !isAuto);
-  $('practiceModeToggle').checked = !!s.practiceMode;
+  $('practiceModeToggle').checked = isPractice;
+  $('modeRealBtn').classList.toggle('active', !isPractice);
+  $('modePracticeBtn').classList.toggle('active', isPractice);
+  $('liveReadySummary').textContent = isPractice ? '🎯 Practice Ready' : '🎙️ Live Ready';
   $('companyInput').value = s.setupCompany || '';
   updateContextSummaryHeader(s);
 
@@ -1307,13 +1323,6 @@ function syncUiFromSettings(s) {
   const sttId = s.sttEngine || 'gemini-transcribe-live-1';
   $('sttEngineSelect').value = sttId;
   $('sttEnginePill').textContent = sttId;
-  const sttFriendly = {
-    'gemini-transcribe-live-1': '🗣️ Gemini Live 1',
-    'gemini-3.5-transcribe-live': '🗣️ Gemini 3.5',
-    'gemini-3.8-live': '🗣️ Gemini 3.8',
-    'deepgram-nova-3': '🗣️ Deepgram Nova-3'
-  }[sttId] || ('🗣️ ' + sttId);
-  $('liveSttBadge').textContent = sttFriendly;
   const isDeepgram = sttId === 'deepgram-nova-3';
   $('sttGeminiKeyRow').style.display = isDeepgram ? 'none' : 'flex';
   $('sttDeepgramKeyRow').style.display = isDeepgram ? 'flex' : 'none';
@@ -2090,9 +2099,6 @@ async function initControl() {
   refreshAudioDevices();
   await refreshDocSummaries();
   refreshDisplays();
-  if (hasResumeSaved || (s.setupCompany && s.setupCompany.trim()) || (s.setupJd && s.setupJd.trim())) {
-    $('interviewContextDrawer').open = false;
-  }
 
   await listen('settings-updated', (e) => syncUiFromSettings(e.payload));
 
