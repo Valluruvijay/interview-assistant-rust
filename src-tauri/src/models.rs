@@ -1,0 +1,311 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    #[serde(default = "default_provider")]
+    pub provider: String,
+    #[serde(default)]
+    pub api_key: String,
+    #[serde(default)]
+    pub api_keys: HashMap<String, String>,
+    #[serde(default = "default_stt_engine")]
+    pub stt_engine: String,
+    #[serde(default)]
+    pub deepgram_api_key: String,
+    #[serde(default)]
+    pub gemini_stt_api_key: String,
+    #[serde(default)]
+    pub selected_mic_device_id: String,
+    #[serde(default = "default_sys_device")]
+    pub selected_sys_device_id: String,
+    #[serde(default = "default_theme")]
+    pub theme: String,
+    #[serde(default = "default_opacity")]
+    pub opacity: f64,
+    #[serde(default = "default_font_size")]
+    pub font_size: u32,
+    #[serde(default)]
+    pub overlay_x: Option<i32>,
+    #[serde(default)]
+    pub overlay_y: Option<i32>,
+    #[serde(default)]
+    pub overlay_width: Option<u32>,
+    #[serde(default)]
+    pub overlay_height: Option<u32>,
+    #[serde(default = "default_true")]
+    pub anti_tab_switch_shield: bool,
+    #[serde(default = "default_true")]
+    pub auto_send: bool,
+    #[serde(default)]
+    pub practice_mode: bool,
+    #[serde(default = "default_silence_db")]
+    pub silence_threshold_db: f64,
+    #[serde(default = "default_silence_ms")]
+    pub silence_delay_ms: u64,
+    #[serde(default = "default_role")]
+    pub setup_role: String,
+    #[serde(default)]
+    pub setup_custom_role: String,
+    #[serde(default)]
+    pub setup_techs: Vec<String>,
+    #[serde(default)]
+    pub setup_company: String,
+    #[serde(default)]
+    pub setup_jd: String,
+    #[serde(default = "default_style")]
+    pub setup_style: String,
+    #[serde(default)]
+    pub chatgpt_prompt_override: String,
+    #[serde(default = "default_temp")]
+    pub model_temperature: f64,
+    #[serde(default = "default_effort")]
+    pub reasoning_effort: String,
+    #[serde(default = "default_effort")]
+    pub luna_reasoning_effort: String,
+    #[serde(default = "default_true")]
+    pub deepseek_web_search: bool,
+    #[serde(default = "default_true")]
+    pub chatgpt_responses: bool,
+    #[serde(default = "default_true")]
+    pub chatgpt_fast_tier: bool,
+    #[serde(default = "default_true")]
+    pub rag_enabled: bool,
+    #[serde(default = "default_true")]
+    pub rag_use_ai_embeddings: bool,
+    #[serde(default = "default_rag_top_k")]
+    pub rag_top_k: usize,
+    #[serde(flatten)]
+    pub extra: HashMap<String, Value>,
+}
+
+fn default_provider() -> String { "chatgpt".to_string() }
+fn default_stt_engine() -> String { "gemini-transcribe-live-1".to_string() }
+fn default_sys_device() -> String { "desktop".to_string() }
+fn default_theme() -> String { "dark".to_string() }
+fn default_opacity() -> f64 { 0.92 }
+fn default_font_size() -> u32 { 13 }
+fn default_true() -> bool { true }
+fn default_silence_db() -> f64 { -45.0 }
+fn default_silence_ms() -> u64 { 700 }
+fn default_role() -> String { "Software Engineer".to_string() }
+fn default_style() -> String { "Professional Indian English (Default)".to_string() }
+fn default_temp() -> f64 { 0.30 }
+fn default_effort() -> String { "none".to_string() }
+fn default_rag_top_k() -> usize { 6 }
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            provider: default_provider(),
+            api_key: String::new(),
+            api_keys: HashMap::new(),
+            stt_engine: default_stt_engine(),
+            deepgram_api_key: String::new(),
+            gemini_stt_api_key: String::new(),
+            selected_mic_device_id: String::new(),
+            selected_sys_device_id: default_sys_device(),
+            theme: default_theme(),
+            opacity: default_opacity(),
+            font_size: default_font_size(),
+            overlay_x: None,
+            overlay_y: None,
+            overlay_width: Some(460),
+            overlay_height: Some(580),
+            anti_tab_switch_shield: true,
+            auto_send: true,
+            practice_mode: false,
+            silence_threshold_db: default_silence_db(),
+            silence_delay_ms: default_silence_ms(),
+            setup_role: default_role(),
+            setup_custom_role: String::new(),
+            setup_techs: Vec::new(),
+            setup_company: String::new(),
+            setup_jd: String::new(),
+            setup_style: default_style(),
+            chatgpt_prompt_override: String::new(),
+            model_temperature: default_temp(),
+            reasoning_effort: default_effort(),
+            luna_reasoning_effort: default_effort(),
+            deepseek_web_search: true,
+            chatgpt_responses: true,
+            chatgpt_fast_tier: true,
+            rag_enabled: true,
+            rag_use_ai_embeddings: true,
+            rag_top_k: default_rag_top_k(),
+            extra: HashMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionQaItem {
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub question: Option<String>,
+    #[serde(default)]
+    pub answer: Option<String>,
+    #[serde(default)]
+    pub time: Option<String>,
+    #[serde(default)]
+    pub duration_sec: Option<f64>,
+    #[serde(default)]
+    pub screenshot: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct InterviewSession {
+    #[serde(default)]
+    pub id: u64,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub date: String,
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub company: String,
+    #[serde(default)]
+    pub qa: Vec<SessionQaItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSummary {
+    pub index: usize,
+    pub id: u64,
+    pub name: String,
+    pub date: String,
+    pub role: String,
+    pub company: String,
+    pub qa_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceDocSummary {
+    pub name: String,
+    pub size: u64,
+    pub doc_type: String,
+    pub chunk_count: usize,
+    pub preview_text: String,
+    pub warning: String,
+    #[serde(default)]
+    pub doc_id: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub embedded_chunks: usize,
+    #[serde(default)]
+    pub embedding_provider: String,
+    #[serde(default)]
+    pub indexed_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParsedReferenceDoc {
+    pub summary: ReferenceDocSummary,
+    pub chunks: Vec<String>,
+    #[serde(default)]
+    pub chunks_lower: Vec<String>,
+    #[serde(default)]
+    pub chunk_headings: Vec<String>,
+    #[serde(default)]
+    pub chunk_embeddings: Vec<Vec<f32>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedKnowledgeBase {
+    #[serde(default)]
+    pub resumes: Vec<ParsedReferenceDoc>,
+    #[serde(default)]
+    pub refs: Vec<ParsedReferenceDoc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RagHit {
+    pub doc_name: String,
+    pub heading: String,
+    pub chunk_index: usize,
+    pub chunk_count: usize,
+    pub snippet: String,
+    pub full_text: String,
+    pub score_pct: u32,
+    pub bm25_score: f32,
+    pub vector_score: f32,
+    pub match_reasons: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RagRetrievalOutcome {
+    pub context_block: String,
+    pub matched_docs: Vec<String>,
+    pub hits: Vec<RagHit>,
+    pub confidence: String,
+    pub strategy: String,
+    pub query_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedScreenshot {
+    pub id: u64,
+    pub filename: String,
+    pub file_path: String,
+    pub data_uri: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayInfo {
+    pub index: usize,
+    pub label: String,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDeviceList {
+    pub mics: Vec<AudioDeviceItem>,
+    pub outputs: Vec<AudioDeviceItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDeviceItem {
+    pub id: String,
+    pub label: String,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LanInterface {
+    pub name: String,
+    pub address: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MobileMirrorInfo {
+    pub running: bool,
+    pub port: u16,
+    pub active_ip: String,
+    pub url: String,
+    pub qr_data_url: String,
+    pub interfaces: Vec<LanInterface>,
+    pub connected_clients: usize,
+}

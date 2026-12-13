@@ -1,0 +1,1537 @@
+mod ai_stream;
+mod audio_stt;
+mod docs_parser;
+mod export;
+mod mobile_mirror;
+mod models;
+mod rag_engine;
+#[cfg(test)]
+mod regression_matrix;
+mod storage;
+mod win32_stealth;
+
+use chrono::Utc;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Position, Size, State, WindowEvent,
+};
+use tauri_plugin_dialog::{DialogExt, FilePath};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+use ai_stream::{default_model_for, AiOrchestrator, AskQuestionRequest};
+use audio_stt::{list_audio_devices, AudioSttEngine, SttStatusPayload};
+use docs_parser::{decode_base64_payload, parse_reference_bytes, parse_reference_file_path};
+use export::{build_session_export_filename, export_session_to_path};
+use mobile_mirror::{MobileAction, MobileMirror};
+use models::{
+    AppSettings, AudioDeviceList, DisplayInfo, InterviewSession, MobileMirrorInfo,
+    RagRetrievalOutcome, ReferenceDocSummary, SessionQaItem, SessionSummary, StagedScreenshot,
+};
+use storage::{build_session_name, StorageManager};
+use win32_stealth::{
+    apply_content_protection, capture_screen_to_jpeg, set_keep_awake, set_overlay_no_activate,
+    set_overlay_opacity_and_clickthrough, set_window_taskbar_hidden,
+};
+
+pub struct AppState {
+    pub storage: Arc<StorageManager>,
+    pub ai: Arc<AiOrchestrator>,
+    pub mobile: Arc<MobileMirror>,
+    pub audio: Arc<AudioSttEngine>,
+    pub screenshot_seq: AtomicU64,
+    pub session_id: Mutex<u64>,
+    pub session_date: Mutex<String>,
+    pub overlay_visible: AtomicBool,
+    pub overlay_collapsed: AtomicBool,
+    pub overlay_pre_collapse_h: Mutex<u32>,
+    pub overlay_ghost_hidden: AtomicBool,
+    pub overlay_click_through: AtomicBool,
+    pub overlay_follow_up: AtomicBool,
+    pub preferred_ip: Mutex<Option<String>>,
+}
+
+impl AppState {
+    fn current_session_meta(&self) -> (u64, String) {
+        let id = self.session_id.lock().map(|g| *g).unwrap_or(1);
+        let dt = self
+            .session_date
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| Utc::now().to_rfc3339());
+        (id, dt)
+    }
+
+    fn preferred_ip_opt(&self) -> Option<String> {
+        self.preferred_ip.lock().ok().and_then(|g| g.clone())
+    }
+}
+
+fn sync_mobile_settings(state: &AppState, s: &AppSettings) {
+    let prov = if s.provider == "zai" {
+        "cerebras"
+    } else if s.provider.is_empty() {
+        "chatgpt"
+    } else {
+        s.provider.as_str()
+    };
+    let model = default_model_for(s, prov);
+    state.mobile.update_state_patch(json!({
+        "autoSend": s.auto_send,
+        "micListening": state.audio.is_listening(),
+        "overlayVisible": state.overlay_visible.load(Ordering::Relaxed),
+        "followUp": state.overlay_follow_up.load(Ordering::Relaxed),
+        "model": {
+            "provider": prov,
+            "model": model
+        }
+    }));
+}
+
+fn apply_overlay_win32_state(app: &AppHandle, state: &AppState, s: &AppSettings) {
+    if let Some(overlay) = app.get_webview_window("overlay") {
+        apply_content_protection(&overlay);
+        set_overlay_no_activate(&overlay, s.anti_tab_switch_shield);
+        let ghost = state.overlay_ghost_hidden.load(Ordering::Relaxed);
+        let ct = state.overlay_click_through.load(Ordering::Relaxed);
+        let effective_opacity = if ghost { 0.0 } else { s.opacity };
+        let effective_ct = ghost || ct;
+        set_overlay_opacity_and_clickthrough(&overlay, effective_opacity, effective_ct);
+    }
+    if let Some(control) = app.get_webview_window("control") {
+        apply_content_protection(&control);
+    }
+}
+
+fn trigger_ai_ask(
+    app: AppHandle,
+    state_storage: Arc<StorageManager>,
+    state_ai: Arc<AiOrchestrator>,
+    state_mobile: Arc<MobileMirror>,
+    state_audio: Arc<AudioSttEngine>,
+    session_id: u64,
+    session_date: String,
+    mut req: AskQuestionRequest,
+) {
+    // Automatically attach staged screenshots if caller didn't pass explicit images
+    if req.screenshots.is_empty() && state_mobile.get_staged_count() > 0 {
+        let shots = state_mobile.consume_staged_screenshots();
+        if let Some(first) = shots.first() {
+            req.screenshot_path = Some(first.file_path.clone());
+        }
+        req.screenshots = shots.into_iter().map(|s| s.data_uri).collect();
+        let _ = app.emit("staged-screenshots-cleared", json!({}));
+    }
+
+    state_audio.clear_turn_and_pending(&app, &state_mobile);
+
+    if let Some(st) = app.try_state::<AppState>() {
+        if !st.overlay_visible.load(Ordering::Relaxed)
+            && !st.overlay_ghost_hidden.load(Ordering::Relaxed)
+        {
+            toggle_overlay_visibility_impl(&app, &st, Some(true));
+        }
+    }
+
+    tauri::async_runtime::spawn(async move {
+        state_ai
+            .ask_question(app, state_storage, state_mobile, req, session_id, session_date)
+            .await;
+    });
+}
+
+fn do_capture_and_stage(
+    app: AppHandle,
+    storage: Arc<StorageManager>,
+    mobile: Arc<MobileMirror>,
+    audio: Arc<AudioSttEngine>,
+    seq: u64,
+    open_pending: bool,
+) -> tauri::async_runtime::JoinHandle<Result<StagedScreenshot, String>> {
+    tauri::async_runtime::spawn(async move {
+        let dir = storage.screenshots_dir.clone();
+        let shot = tokio::task::spawn_blocking(move || capture_screen_to_jpeg(&dir, seq))
+            .await
+            .map_err(|e| e.to_string())??;
+
+        let list = mobile.on_staged_screenshot(shot.clone());
+        let _ = app.emit(
+            "screenshot-staged",
+            json!({ "count": list.len(), "latest": shot, "shots": list }),
+        );
+        if open_pending {
+            audio.ensure_pending_for_staged(&app, &mobile);
+            if let Some(st) = app.try_state::<AppState>() {
+                if !st.overlay_visible.load(Ordering::Relaxed)
+                    && !st.overlay_ghost_hidden.load(Ordering::Relaxed)
+                {
+                    toggle_overlay_visibility_impl(&app, &st, Some(true));
+                }
+            }
+        }
+        Ok(shot)
+    })
+}
+
+fn nudge_overlay_position(app: &AppHandle, storage: &StorageManager, dx: i32, dy: i32) {
+    let Some(overlay) = app.get_webview_window("overlay") else {
+        return;
+    };
+    if let Ok(pos) = overlay.outer_position() {
+        let nx = pos.x + dx;
+        let ny = pos.y + dy;
+        let _ = overlay.set_position(Position::Physical(PhysicalPosition::new(nx, ny)));
+        let _ = storage.update_settings_patch(json!({ "overlayX": nx, "overlayY": ny }));
+    }
+}
+
+fn hide_control_window(app: &AppHandle) {
+    if let Some(ctrl) = app.get_webview_window("control") {
+        set_window_taskbar_hidden(&ctrl, true);
+        let _ = ctrl.set_skip_taskbar(true);
+        let _ = ctrl.hide();
+        let _ = app.emit("control-visibility-changed", json!({ "visible": false }));
+    }
+}
+
+fn show_control_window(app: &AppHandle) {
+    if let Some(ctrl) = app.get_webview_window("control") {
+        let _ = ctrl.hide();
+        set_window_taskbar_hidden(&ctrl, false);
+        let _ = ctrl.set_skip_taskbar(false);
+        let _ = ctrl.unminimize();
+        let _ = ctrl.show();
+        apply_content_protection(&ctrl);
+        let _ = ctrl.set_focus();
+        let _ = app.emit("control-visibility-changed", json!({ "visible": true }));
+    }
+}
+
+fn toggle_overlay_visibility_impl(app: &AppHandle, state: &AppState, show_opt: Option<bool>) -> bool {
+    let Some(overlay) = app.get_webview_window("overlay") else {
+        return false;
+    };
+    let next = show_opt.unwrap_or_else(|| !state.overlay_visible.load(Ordering::Relaxed));
+    state.overlay_visible.store(next, Ordering::Relaxed);
+    let s = state.storage.get_settings();
+    if next {
+        let _ = overlay.set_skip_taskbar(true);
+        set_window_taskbar_hidden(&overlay, true);
+        let _ = overlay.show();
+        state.overlay_ghost_hidden.store(false, Ordering::Relaxed);
+        apply_overlay_win32_state(app, state, &s);
+    } else {
+        let _ = overlay.hide();
+    }
+    sync_mobile_settings(state, &s);
+    let _ = app.emit("overlay-visibility-changed", json!({ "visible": next }));
+    next
+}
+
+// ── Tauri Commands ─────────────────────────────────────────────────────────────
+
+#[tauri::command]
+fn get_settings(state: State<AppState>) -> AppSettings {
+    state.storage.get_settings()
+}
+
+#[tauri::command]
+fn import_electron_api_keys(app: AppHandle, state: State<AppState>) -> Result<Value, String> {
+    let (updated, imported) = state.storage.import_api_keys_from_electron()?;
+    state.ai.warm_provider(&updated.provider);
+    sync_mobile_settings(&state, &updated);
+    let _ = app.emit("settings-updated", &updated);
+    Ok(json!({ "settings": updated, "imported": imported }))
+}
+
+#[tauri::command]
+fn update_settings(
+    app: AppHandle,
+    state: State<AppState>,
+    patch: Value,
+) -> Result<AppSettings, String> {
+    let prev = state.storage.get_settings();
+    let updated = state.storage.update_settings_patch(patch)?;
+    if prev.provider != updated.provider {
+        state.ai.warm_provider(&updated.provider);
+    }
+    apply_overlay_win32_state(&app, &state, &updated);
+    sync_mobile_settings(&state, &updated);
+    let _ = app.emit("settings-updated", &updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+fn get_system_prompt_preview(state: State<AppState>) -> String {
+    let settings = state.storage.get_settings();
+    let resume_ctx = state
+        .storage
+        .resume_docs
+        .lock()
+        .map(|d| docs_parser::build_resume_context(&d, ""))
+        .unwrap_or_default();
+    ai_stream::build_system_prompt(&settings, &resume_ctx)
+}
+
+#[tauri::command]
+fn list_displays(app: AppHandle) -> Result<Vec<DisplayInfo>, String> {
+    let win = app
+        .get_webview_window("control")
+        .or_else(|| app.get_webview_window("overlay"))
+        .ok_or_else(|| "No window handle available".to_string())?;
+    let monitors = win.available_monitors().map_err(|e| e.to_string())?;
+    let out = monitors
+        .into_iter()
+        .enumerate()
+        .map(|(index, m)| {
+            let pos = m.position();
+            let sz = m.size();
+            let label = m
+                .name()
+                .map(|n| format!("Display {} ({})", index + 1, n))
+                .unwrap_or_else(|| format!("Display {} ({}x{})", index + 1, sz.width, sz.height));
+            DisplayInfo {
+                index,
+                label,
+                x: pos.x,
+                y: pos.y,
+                width: sz.width,
+                height: sz.height,
+            }
+        })
+        .collect();
+    Ok(out)
+}
+
+#[tauri::command]
+fn move_overlay_to_display(
+    app: AppHandle,
+    state: State<AppState>,
+    display_index: usize,
+) -> Result<AppSettings, String> {
+    let overlay = app
+        .get_webview_window("overlay")
+        .ok_or_else(|| "Overlay window not found".to_string())?;
+    let monitors = overlay.available_monitors().map_err(|e| e.to_string())?;
+    let target = monitors
+        .get(display_index)
+        .ok_or_else(|| "Selected display not found".to_string())?;
+    let mpos = target.position();
+    let msz = target.size();
+    let cur_sz = overlay
+        .outer_size()
+        .unwrap_or(PhysicalSize::new(480, 580));
+    let nx = mpos.x + (msz.width as i32 - cur_sz.width as i32).max(20) / 2;
+    let ny = mpos.y + 42;
+    overlay
+        .set_position(Position::Physical(PhysicalPosition::new(nx, ny)))
+        .map_err(|e| e.to_string())?;
+    apply_content_protection(&overlay);
+    let updated = state
+        .storage
+        .update_settings_patch(json!({ "overlayX": nx, "overlayY": ny }))?;
+    let _ = app.emit("settings-updated", &updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+fn save_overlay_bounds(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    let Some(overlay) = app.get_webview_window("overlay") else {
+        return Ok(());
+    };
+    let pos = overlay.outer_position().map_err(|e| e.to_string())?;
+    let sz = overlay.outer_size().map_err(|e| e.to_string())?;
+    if state.overlay_collapsed.load(Ordering::Relaxed) {
+        let _ = state
+            .storage
+            .update_settings_patch(json!({ "overlayX": pos.x, "overlayY": pos.y, "overlayWidth": sz.width }))?;
+    } else {
+        let _ = state.storage.update_settings_patch(json!({
+            "overlayX": pos.x,
+            "overlayY": pos.y,
+            "overlayWidth": sz.width,
+            "overlayHeight": sz.height
+        }))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn show_overlay(app: AppHandle, state: State<AppState>) -> bool {
+    toggle_overlay_visibility_impl(&app, &state, Some(true))
+}
+
+#[tauri::command]
+fn hide_overlay(app: AppHandle, state: State<AppState>) -> bool {
+    toggle_overlay_visibility_impl(&app, &state, Some(false))
+}
+
+#[tauri::command]
+fn toggle_overlay(app: AppHandle, state: State<AppState>) -> bool {
+    toggle_overlay_visibility_impl(&app, &state, None)
+}
+
+#[tauri::command]
+fn set_overlay_interactive(app: AppHandle, state: State<AppState>, interactive: bool) {
+    let Some(overlay) = app.get_webview_window("overlay") else {
+        return;
+    };
+    let s = state.storage.get_settings();
+    if interactive {
+        set_overlay_no_activate(&overlay, false);
+        let _ = overlay.set_focus();
+    } else {
+        set_overlay_no_activate(&overlay, s.anti_tab_switch_shield);
+    }
+}
+
+#[tauri::command]
+fn set_overlay_click_through(app: AppHandle, state: State<AppState>, enabled: bool) -> bool {
+    state
+        .overlay_click_through
+        .store(enabled, Ordering::Relaxed);
+    let s = state.storage.get_settings();
+    apply_overlay_win32_state(&app, &state, &s);
+    let _ = app.emit("click-through-changed", json!({ "enabled": enabled }));
+    enabled
+}
+
+#[tauri::command]
+fn toggle_overlay_collapse(app: AppHandle, state: State<AppState>) -> Result<bool, String> {
+    let overlay = app
+        .get_webview_window("overlay")
+        .ok_or_else(|| "Overlay window missing".to_string())?;
+    let next = !state.overlay_collapsed.load(Ordering::Relaxed);
+    state.overlay_collapsed.store(next, Ordering::Relaxed);
+    let sz = overlay
+        .outer_size()
+        .unwrap_or(PhysicalSize::new(480, 580));
+    if next {
+        if let Ok(mut h) = state.overlay_pre_collapse_h.lock() {
+            *h = sz.height.max(220);
+        }
+        let collapsed_h = (52.0 * overlay.scale_factor().unwrap_or(1.0)).round() as u32;
+        let _ = overlay.set_size(Size::Physical(PhysicalSize::new(sz.width, collapsed_h)));
+    } else {
+        let saved_h = state
+            .overlay_pre_collapse_h
+            .lock()
+            .map(|h| *h)
+            .unwrap_or(580)
+            .max(260);
+        let _ = overlay.set_size(Size::Physical(PhysicalSize::new(sz.width, saved_h)));
+    }
+    let _ = app.emit("overlay-collapsed", json!({ "collapsed": next }));
+    Ok(next)
+}
+
+#[tauri::command]
+fn minimize_control(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("control") {
+        let _ = w.minimize();
+    }
+}
+
+#[tauri::command]
+async fn close_app(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    state.ai.abort_active();
+    state
+        .audio
+        .stop_listening(&app, &state.storage, &state.mobile);
+    state.mobile.stop().await;
+    set_keep_awake(false);
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+async fn capture_screen(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<StagedScreenshot, String> {
+    let seq = state.screenshot_seq.fetch_add(1, Ordering::Relaxed) + 1;
+    do_capture_and_stage(
+        app,
+        Arc::clone(&state.storage),
+        Arc::clone(&state.mobile),
+        Arc::clone(&state.audio),
+        seq,
+        true,
+    )
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn get_staged_screenshots(state: State<AppState>) -> Vec<StagedScreenshot> {
+    state.mobile.get_staged_screenshots()
+}
+
+#[tauri::command]
+fn clear_staged_screenshots(app: AppHandle, state: State<AppState>) {
+    state.mobile.clear_staged_screenshots();
+    let _ = app.emit("staged-screenshots-cleared", json!({}));
+}
+
+#[tauri::command]
+async fn capture_and_solve(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    prompt: Option<String>,
+) -> Result<(), String> {
+    let seq = state.screenshot_seq.fetch_add(1, Ordering::Relaxed) + 1;
+    let shot = do_capture_and_stage(
+        app.clone(),
+        Arc::clone(&state.storage),
+        Arc::clone(&state.mobile),
+        Arc::clone(&state.audio),
+        seq,
+        false,
+    )
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let (sid, sdate) = state.current_session_meta();
+    let q = prompt
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Examine what is on my screen and solve or answer it completely.".to_string());
+
+    // Consume the staged shot directly so Ask request carries it cleanly
+    let _ = state.mobile.consume_staged_screenshots();
+    let _ = app.emit("staged-screenshots-cleared", json!({}));
+
+    trigger_ai_ask(
+        app,
+        Arc::clone(&state.storage),
+        Arc::clone(&state.ai),
+        Arc::clone(&state.mobile),
+        Arc::clone(&state.audio),
+        sid,
+        sdate,
+        AskQuestionRequest {
+            question: q,
+            screenshots: vec![shot.data_uri],
+            screenshot_path: Some(shot.file_path),
+            test_mode: false,
+            follow_up: false,
+            history_qa: Vec::new(),
+            models_to_try: Vec::new(),
+        },
+    );
+    Ok(())
+}
+
+#[tauri::command]
+fn get_audio_devices() -> AudioDeviceList {
+    list_audio_devices()
+}
+
+#[tauri::command]
+fn start_listening(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    state
+        .audio
+        .start_listening(app.clone(), Arc::clone(&state.storage), Arc::clone(&state.mobile))?;
+    hide_control_window(&app);
+    toggle_overlay_visibility_impl(&app, &state, Some(true));
+    Ok(())
+}
+
+#[tauri::command]
+fn stop_listening(app: AppHandle, state: State<AppState>) {
+    state
+        .audio
+        .stop_listening(&app, &state.storage, &state.mobile);
+    toggle_overlay_visibility_impl(&app, &state, Some(false));
+    show_control_window(&app);
+}
+
+#[tauri::command]
+fn end_interview(app: AppHandle, state: State<AppState>) {
+    state
+        .audio
+        .stop_listening(&app, &state.storage, &state.mobile);
+    toggle_overlay_visibility_impl(&app, &state, Some(false));
+    show_control_window(&app);
+}
+
+#[tauri::command]
+fn show_control(app: AppHandle) {
+    show_control_window(&app);
+}
+
+#[tauri::command]
+fn toggle_mic_pause(app: AppHandle, state: State<AppState>) -> bool {
+    state.audio.toggle_mic_pause(&app, &state.storage)
+}
+
+#[tauri::command]
+fn set_long_q_mode(state: State<AppState>, enabled: bool) {
+    state.audio.set_long_q_mode(enabled);
+}
+
+#[tauri::command]
+fn get_stt_status(state: State<AppState>) -> SttStatusPayload {
+    let s = state.storage.get_settings();
+    SttStatusPayload {
+        listening: state.audio.is_listening(),
+        paused: state.audio.is_paused(),
+        mic_label: String::new(),
+        sys_label: String::new(),
+        engine: s.stt_engine,
+        error: String::new(),
+    }
+}
+
+#[tauri::command]
+fn answer_pending_or_current(
+    app: AppHandle,
+    state: State<AppState>,
+    edited_question: Option<String>,
+    follow_up: Option<bool>,
+    test_mode: Option<bool>,
+) -> bool {
+    let picked = edited_question
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| state.audio.consume_pending_or_turn(&app, &state.mobile));
+
+    let has_shots = state.mobile.get_staged_count() > 0;
+    let q = match picked {
+        Some(q) => q,
+        None if has_shots => "Analyze and solve what is shown in the captured screenshot.".to_string(),
+        None => return false,
+    };
+
+    let (sid, sdate) = state.current_session_meta();
+    trigger_ai_ask(
+        app,
+        Arc::clone(&state.storage),
+        Arc::clone(&state.ai),
+        Arc::clone(&state.mobile),
+        Arc::clone(&state.audio),
+        sid,
+        sdate,
+        AskQuestionRequest {
+            question: q,
+            screenshots: Vec::new(),
+            screenshot_path: None,
+            test_mode: test_mode.unwrap_or(false),
+            follow_up: follow_up.unwrap_or(false),
+            history_qa: Vec::new(),
+            models_to_try: Vec::new(),
+        },
+    );
+    true
+}
+
+#[tauri::command]
+fn reject_pending(app: AppHandle, state: State<AppState>) {
+    state.audio.reject_pending(&app, &state.mobile);
+    state.mobile.clear_staged_screenshots();
+    let _ = app.emit("staged-screenshots-cleared", json!({}));
+}
+
+#[tauri::command]
+fn clear_transcripts(app: AppHandle, state: State<AppState>) {
+    state.audio.clear_transcripts(&app, &state.mobile);
+}
+
+#[tauri::command]
+fn ask_ai(app: AppHandle, state: State<AppState>, req: AskQuestionRequest) {
+    let (sid, sdate) = state.current_session_meta();
+    trigger_ai_ask(
+        app,
+        Arc::clone(&state.storage),
+        Arc::clone(&state.ai),
+        Arc::clone(&state.mobile),
+        Arc::clone(&state.audio),
+        sid,
+        sdate,
+        req,
+    );
+}
+
+#[tauri::command]
+fn abort_ai(state: State<AppState>) {
+    state.ai.abort_active();
+}
+
+#[tauri::command]
+fn clear_overlay(app: AppHandle, state: State<AppState>) {
+    state.ai.abort_active();
+    state.mobile.on_answer_clear();
+    state.audio.clear_transcripts(&app, &state.mobile);
+    let _ = app.emit("overlay-cleared", json!({}));
+}
+
+#[tauri::command]
+async fn run_deepseek_tool(
+    state: State<'_, AppState>,
+    mode: String,
+    input: String,
+) -> Result<Value, String> {
+    let s = state.storage.get_settings();
+    let key = ai_stream::resolve_provider_key(&s, "deepseek");
+    if key.trim().is_empty() {
+        return Err("Missing DeepSeek API key. Enter your DeepSeek key in the AI Models tab.".to_string());
+    }
+    state.ai.run_deepseek_tool(&mode, &input, &key).await
+}
+
+#[tauri::command]
+fn get_doc_summaries(state: State<AppState>) -> Value {
+    let (resumes, refs) = state.storage.get_doc_summaries();
+    json!({ "resumes": resumes, "refs": refs })
+}
+
+#[tauri::command]
+async fn pick_resume_file(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
+    let picked = tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Upload Candidate Resume")
+            .add_filter("Documents", &["pdf", "docx", "txt", "md"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some(fp) = picked else {
+        let (resumes, refs) = state.storage.get_doc_summaries();
+        return Ok(json!({ "cancelled": true, "resumes": resumes, "refs": refs }));
+    };
+    let path = match fp {
+        FilePath::Path(p) => p,
+        _ => return Err("Unsupported file path URI".to_string()),
+    };
+    let parsed = tokio::task::spawn_blocking(move || parse_reference_file_path(&path))
+        .await
+        .map_err(|e| e.to_string())??;
+    let resumes = state.storage.set_resume_doc(Some(parsed));
+    Ok(json!({ "cancelled": false, "resumes": resumes }))
+}
+
+#[tauri::command]
+async fn upload_resume_base64(
+    state: State<'_, AppState>,
+    name: String,
+    base64_data: String,
+) -> Result<Value, String> {
+    let bytes = decode_base64_payload(&base64_data)?;
+    let parsed = tokio::task::spawn_blocking(move || parse_reference_bytes(&name, &bytes))
+        .await
+        .map_err(|e| e.to_string())?;
+    let resumes = state.storage.set_resume_doc(Some(parsed));
+    Ok(json!({ "resumes": resumes }))
+}
+
+#[tauri::command]
+fn clear_resume(state: State<AppState>) -> Value {
+    let resumes = state.storage.set_resume_doc(None);
+    json!({ "resumes": resumes })
+}
+
+fn spawn_rag_indexing(app: AppHandle, http: reqwest::Client, storage: Arc<StorageManager>) {
+    tauri::async_runtime::spawn(async move {
+        crate::rag_engine::index_storage_embeddings(http, Some(app), storage).await;
+    });
+}
+
+#[tauri::command]
+async fn pick_reference_files(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
+    let app_dialog = app.clone();
+    let picked = tokio::task::spawn_blocking(move || {
+        app_dialog
+            .dialog()
+            .file()
+            .set_title("Upload Technical Reference Documents (Enterprise RAG)")
+            .add_filter(
+                "Docs, Slides, Sheets & Code",
+                &[
+                    "pdf", "docx", "pptx", "xlsx", "txt", "md", "json", "csv", "tsv", "html",
+                    "htm", "xml", "yaml", "yml", "toml", "sql", "py", "js", "ts", "rs", "java",
+                    "go", "cs", "cpp", "c", "cls", "trigger", "apex", "tf", "sh",
+                ],
+            )
+            .blocking_pick_files()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some(files) = picked else {
+        let (_, refs) = state.storage.get_doc_summaries();
+        return Ok(json!({ "cancelled": true, "refs": refs }));
+    };
+
+    let parsed_list = tokio::task::spawn_blocking(move || {
+        let mut out = Vec::new();
+        for fp in files {
+            if let FilePath::Path(p) = fp {
+                if let Ok(doc) = parse_reference_file_path(&p) {
+                    out.push(doc);
+                }
+            }
+        }
+        out
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let refs = state.storage.add_reference_docs(parsed_list);
+    spawn_rag_indexing(app, state.ai.http.clone(), Arc::clone(&state.storage));
+    Ok(json!({ "cancelled": false, "refs": refs }))
+}
+
+#[tauri::command]
+async fn upload_reference_base64(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    base64_data: String,
+) -> Result<Value, String> {
+    let bytes = decode_base64_payload(&base64_data)?;
+    let parsed = tokio::task::spawn_blocking(move || parse_reference_bytes(&name, &bytes))
+        .await
+        .map_err(|e| e.to_string())?;
+    let refs = state.storage.add_reference_docs(vec![parsed]);
+    spawn_rag_indexing(app, state.ai.http.clone(), Arc::clone(&state.storage));
+    Ok(json!({ "refs": refs }))
+}
+
+#[tauri::command]
+fn remove_reference_doc(state: State<AppState>, index: usize) -> Vec<ReferenceDocSummary> {
+    state.storage.remove_reference_doc(index)
+}
+
+#[tauri::command]
+fn toggle_reference_doc(state: State<AppState>, index: usize, enabled: bool) -> Vec<ReferenceDocSummary> {
+    state.storage.toggle_reference_doc(index, enabled)
+}
+
+#[tauri::command]
+fn clear_reference_docs(state: State<AppState>) -> Vec<ReferenceDocSummary> {
+    state.storage.clear_reference_docs()
+}
+
+#[tauri::command]
+fn reindex_rag_embeddings(app: AppHandle, state: State<AppState>) -> bool {
+    spawn_rag_indexing(app, state.ai.http.clone(), Arc::clone(&state.storage));
+    true
+}
+
+#[tauri::command]
+fn get_reference_doc_chunks(state: State<AppState>, index: usize) -> Value {
+    json!({ "chunks": state.storage.get_reference_doc_chunks(index) })
+}
+
+#[tauri::command]
+async fn search_rag_knowledge_base(
+    state: State<'_, AppState>,
+    query: String,
+    top_k: Option<usize>,
+) -> Result<RagRetrievalOutcome, String> {
+    let mut settings = state.storage.get_settings();
+    if let Some(k) = top_k {
+        settings.rag_top_k = k.clamp(2, 10);
+    }
+    let docs = state.storage.get_reference_docs_cloned();
+    Ok(
+        crate::rag_engine::retrieve_enterprise_rag(
+            &state.ai.http,
+            &settings,
+            &docs,
+            &query,
+            &settings.setup_techs,
+        )
+        .await,
+    )
+}
+
+#[tauri::command]
+fn get_session_summaries(state: State<AppState>) -> Vec<SessionSummary> {
+    state.storage.get_session_summaries()
+}
+
+#[tauri::command]
+fn get_session_detail(state: State<AppState>, index: usize) -> Option<InterviewSession> {
+    state.storage.get_session_by_index(index)
+}
+
+#[tauri::command]
+fn start_new_session(state: State<AppState>) -> Value {
+    let new_id = Utc::now().timestamp_millis().max(1) as u64;
+    let new_date = Utc::now().to_rfc3339();
+    if let Ok(mut id_g) = state.session_id.lock() {
+        *id_g = new_id;
+    }
+    if let Ok(mut dt_g) = state.session_date.lock() {
+        *dt_g = new_date.clone();
+    }
+    let s = state.storage.get_settings();
+    let name = build_session_name(&s.setup_company, &new_date);
+    json!({ "id": new_id, "date": new_date, "name": name })
+}
+
+#[tauri::command]
+fn save_candidate_note(state: State<AppState>, text: String) -> Result<(), String> {
+    let clean = text.trim().to_string();
+    if clean.is_empty() {
+        return Ok(());
+    }
+    let (sid, sdate) = state.current_session_meta();
+    let s = state.storage.get_settings();
+    let mut qa = state.storage.get_session_qa_by_id(sid);
+    qa.push(SessionQaItem {
+        role: Some("candidate".to_string()),
+        text: Some(clean),
+        question: None,
+        answer: None,
+        time: Some(Utc::now().to_rfc3339()),
+        duration_sec: None,
+        screenshot: None,
+    });
+    state.storage.save_session(InterviewSession {
+        id: sid,
+        name: String::new(),
+        date: sdate,
+        role: s.setup_role,
+        company: s.setup_company,
+        qa,
+    })
+}
+
+#[tauri::command]
+async fn export_session(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    index: usize,
+    format: String,
+) -> Result<String, String> {
+    let sess = state
+        .storage
+        .get_session_by_index(index)
+        .ok_or_else(|| "Session not found".to_string())?;
+    let ext = match format.to_lowercase().as_str() {
+        "txt" => "txt",
+        "html" => "html",
+        _ => "pdf",
+    };
+    let suggested = format!("{}.{}", build_session_export_filename(&sess), ext);
+    let picked = tokio::task::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Export Interview Session")
+            .set_file_name(&suggested)
+            .add_filter(ext.to_uppercase(), &[ext])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let Some(fp) = picked else {
+        return Ok("cancelled".to_string());
+    };
+    let path = match fp {
+        FilePath::Path(p) => p,
+        _ => return Err("Unsupported save path".to_string()),
+    };
+    let path_str = path.to_string_lossy().to_string();
+    let _exported = export_session_to_path(sess, &path).await?;
+    Ok(path_str)
+}
+
+#[tauri::command]
+async fn start_mobile_mirror(
+    state: State<'_, AppState>,
+    preferred_ip: Option<String>,
+) -> Result<MobileMirrorInfo, String> {
+    if let Some(ref ip) = preferred_ip {
+        if let Ok(mut g) = state.preferred_ip.lock() {
+            *g = Some(ip.clone());
+        }
+    }
+    let _ = state.mobile.start(None).await?;
+    let s = state.storage.get_settings();
+    sync_mobile_settings(&state, &s);
+    Ok(state.mobile.get_info(state.preferred_ip_opt().as_deref()))
+}
+
+#[tauri::command]
+async fn stop_mobile_mirror(state: State<'_, AppState>) -> Result<MobileMirrorInfo, String> {
+    state.mobile.stop().await;
+    Ok(state.mobile.get_info(state.preferred_ip_opt().as_deref()))
+}
+
+#[tauri::command]
+fn get_mobile_mirror_info(
+    state: State<AppState>,
+    preferred_ip: Option<String>,
+) -> MobileMirrorInfo {
+    if let Some(ref ip) = preferred_ip {
+        if let Ok(mut g) = state.preferred_ip.lock() {
+            *g = Some(ip.clone());
+        }
+    }
+    state.mobile.get_info(state.preferred_ip_opt().as_deref())
+}
+
+#[tauri::command]
+fn regenerate_mobile_token(
+    state: State<AppState>,
+    preferred_ip: Option<String>,
+) -> MobileMirrorInfo {
+    if let Some(ref ip) = preferred_ip {
+        if let Ok(mut g) = state.preferred_ip.lock() {
+            *g = Some(ip.clone());
+        }
+    }
+    state
+        .mobile
+        .regenerate_token(state.preferred_ip_opt().as_deref())
+}
+
+#[tauri::command]
+fn sync_follow_up_mode(state: State<AppState>, follow_up: bool) {
+    state.overlay_follow_up.store(follow_up, Ordering::Relaxed);
+    state
+        .mobile
+        .update_state_patch(json!({ "followUp": follow_up }));
+}
+
+// ── Global Shortcuts + Background Pumps ───────────────────────────────────────
+
+fn register_global_shortcuts(app: &AppHandle) {
+    let specs: &[(&str, &str)] = &[
+        ("Ctrl+Shift+H", "toggle-hide"),
+        ("Ctrl+Shift+C", "capture-stage"),
+        ("Alt+T", "click-through"),
+        ("Alt+A", "answer-pending"),
+        ("Alt+X", "reject-or-abort"),
+        ("Alt+P", "mic-pause"),
+        ("Alt+S", "capture-solve"),
+        ("Ctrl+Shift+M", "toggle-control"),
+        ("Ctrl+Shift+Up", "move-up"),
+        ("Ctrl+Shift+Down", "move-down"),
+        ("Ctrl+Shift+Left", "move-left"),
+        ("Ctrl+Shift+Right", "move-right"),
+    ];
+
+    let mut id_map: HashMap<u32, &'static str> = HashMap::new();
+    let mut parsed_list: Vec<Shortcut> = Vec::new();
+    for &(combo, action) in specs {
+        if let Ok(sc) = Shortcut::from_str(combo) {
+            id_map.insert(sc.id(), action);
+            parsed_list.push(sc);
+        }
+    }
+
+    let action_map = Arc::new(id_map);
+    let _ = app.plugin(
+        tauri_plugin_global_shortcut::Builder::new()
+            .with_handler(move |app_handle, shortcut, event| {
+                if event.state != ShortcutState::Pressed {
+                    return;
+                }
+                let Some(&action) = action_map.get(&shortcut.id()) else {
+                    return;
+                };
+                let state = app_handle.state::<AppState>();
+                match action {
+                    "toggle-hide" => {
+                        let ghost = !state.overlay_ghost_hidden.load(Ordering::Relaxed);
+                        state.overlay_ghost_hidden.store(ghost, Ordering::Relaxed);
+                        if !state.overlay_visible.load(Ordering::Relaxed) {
+                            toggle_overlay_visibility_impl(app_handle, &state, Some(true));
+                        }
+                        let s = state.storage.get_settings();
+                        apply_overlay_win32_state(app_handle, &state, &s);
+                        let _ = app_handle.emit("ghost-mode-changed", json!({ "hidden": ghost }));
+                    }
+                    "capture-stage" => {
+                        let seq = state.screenshot_seq.fetch_add(1, Ordering::Relaxed) + 1;
+                        let _ = do_capture_and_stage(
+                            app_handle.clone(),
+                            Arc::clone(&state.storage),
+                            Arc::clone(&state.mobile),
+                            Arc::clone(&state.audio),
+                            seq,
+                            true,
+                        );
+                    }
+                    "click-through" => {
+                        let next = !state.overlay_click_through.load(Ordering::Relaxed);
+                        state.overlay_click_through.store(next, Ordering::Relaxed);
+                        let s = state.storage.get_settings();
+                        apply_overlay_win32_state(app_handle, &state, &s);
+                        let _ = app_handle.emit("click-through-changed", json!({ "enabled": next }));
+                    }
+                    "answer-pending" => {
+                        let picked = state.audio.consume_pending_or_turn(app_handle, &state.mobile);
+                        let has_shots = state.mobile.get_staged_count() > 0;
+                        let q = match picked {
+                            Some(q) => q,
+                            None if has_shots => "Analyze and solve what is shown in the captured screenshot.".to_string(),
+                            None => return,
+                        };
+                        let (sid, sdate) = state.current_session_meta();
+                        trigger_ai_ask(
+                            app_handle.clone(),
+                            Arc::clone(&state.storage),
+                            Arc::clone(&state.ai),
+                            Arc::clone(&state.mobile),
+                            Arc::clone(&state.audio),
+                            sid,
+                            sdate,
+                            AskQuestionRequest {
+                                question: q,
+                                screenshots: Vec::new(),
+                                screenshot_path: None,
+                                test_mode: false,
+                                follow_up: state.overlay_follow_up.load(Ordering::Relaxed),
+                                history_qa: Vec::new(),
+                                models_to_try: Vec::new(),
+                            },
+                        );
+                    }
+                    "reject-or-abort" => {
+                        state.ai.abort_active();
+                        state.audio.reject_pending(app_handle, &state.mobile);
+                        state.mobile.clear_staged_screenshots();
+                        let _ = app_handle.emit("staged-screenshots-cleared", json!({}));
+                    }
+                    "mic-pause" => {
+                        state.audio.toggle_mic_pause(app_handle, &state.storage);
+                    }
+                    "capture-solve" => {
+                        let app_clone = app_handle.clone();
+                        let storage = Arc::clone(&state.storage);
+                        let ai = Arc::clone(&state.ai);
+                        let mobile = Arc::clone(&state.mobile);
+                        let audio = Arc::clone(&state.audio);
+                        let seq = state.screenshot_seq.fetch_add(1, Ordering::Relaxed) + 1;
+                        let (sid, sdate) = state.current_session_meta();
+                        tauri::async_runtime::spawn(async move {
+                            let dir = storage.screenshots_dir.clone();
+                            if let Ok(Ok(shot)) = tokio::task::spawn_blocking(move || capture_screen_to_jpeg(&dir, seq)).await {
+                                trigger_ai_ask(
+                                    app_clone,
+                                    storage,
+                                    ai,
+                                    mobile,
+                                    audio,
+                                    sid,
+                                    sdate,
+                                    AskQuestionRequest {
+                                        question: "Examine what is on my screen and solve or answer it completely.".to_string(),
+                                        screenshots: vec![shot.data_uri],
+                                        screenshot_path: Some(shot.file_path),
+                                        test_mode: false,
+                                        follow_up: false,
+                                        history_qa: Vec::new(),
+                                        models_to_try: Vec::new(),
+                                    },
+                                );
+                            }
+                        });
+                    }
+                    "move-up" => nudge_overlay_position(app_handle, &state.storage, 0, -28),
+                    "move-down" => nudge_overlay_position(app_handle, &state.storage, 0, 28),
+                    "move-left" => nudge_overlay_position(app_handle, &state.storage, -28, 0),
+                    "move-right" => nudge_overlay_position(app_handle, &state.storage, 28, 0),
+                    "toggle-control" => {
+                        let visible = app_handle
+                            .get_webview_window("control")
+                            .and_then(|w| w.is_visible().ok())
+                            .unwrap_or(false);
+                        if visible {
+                            hide_control_window(app_handle);
+                        } else {
+                            show_control_window(app_handle);
+                        }
+                    }
+                    _ => {}
+                }
+            })
+            .build(),
+    );
+
+    for sc in parsed_list {
+        let _ = app.global_shortcut().register(sc);
+    }
+}
+
+fn spawn_mobile_action_pump(
+    app: AppHandle,
+    mut rx: tokio::sync::mpsc::UnboundedReceiver<MobileAction>,
+) {
+    tauri::async_runtime::spawn(async move {
+        while let Some(action) = rx.recv().await {
+            let state = app.state::<AppState>();
+            match action {
+                MobileAction::Ask(q) => {
+                    let (sid, sdate) = state.current_session_meta();
+                    trigger_ai_ask(
+                        app.clone(),
+                        Arc::clone(&state.storage),
+                        Arc::clone(&state.ai),
+                        Arc::clone(&state.mobile),
+                        Arc::clone(&state.audio),
+                        sid,
+                        sdate,
+                        AskQuestionRequest {
+                            question: q,
+                            screenshots: Vec::new(),
+                            screenshot_path: None,
+                            test_mode: false,
+                            follow_up: state.overlay_follow_up.load(Ordering::Relaxed),
+                            history_qa: Vec::new(),
+                            models_to_try: Vec::new(),
+                        },
+                    );
+                }
+                MobileAction::AskStaged {
+                    question,
+                    include_speech,
+                } => {
+                    let speech = if include_speech {
+                        state.audio.consume_pending_or_turn(&app, &state.mobile)
+                    } else {
+                        state.audio.clear_turn_and_pending(&app, &state.mobile);
+                        None
+                    };
+                    let mut final_q = match (question.trim(), speech.as_deref()) {
+                        ("", Some(sp)) if !sp.trim().is_empty() => sp.to_string(),
+                        (q, Some(sp)) if !q.is_empty() && !sp.trim().is_empty() => {
+                            format!("{q}\n\n[Interviewer Speech]: {sp}")
+                        }
+                        (q, _) if !q.is_empty() => q.to_string(),
+                        _ => "Analyze and solve what is shown in the captured screenshot.".to_string(),
+                    };
+                    if final_q.trim().is_empty() {
+                        final_q = "Analyze what is shown in the screenshot.".to_string();
+                    }
+                    let (sid, sdate) = state.current_session_meta();
+                    trigger_ai_ask(
+                        app.clone(),
+                        Arc::clone(&state.storage),
+                        Arc::clone(&state.ai),
+                        Arc::clone(&state.mobile),
+                        Arc::clone(&state.audio),
+                        sid,
+                        sdate,
+                        AskQuestionRequest {
+                            question: final_q,
+                            screenshots: Vec::new(),
+                            screenshot_path: None,
+                            test_mode: false,
+                            follow_up: state.overlay_follow_up.load(Ordering::Relaxed),
+                            history_qa: Vec::new(),
+                            models_to_try: Vec::new(),
+                        },
+                    );
+                }
+                MobileAction::TriggerAnswer | MobileAction::SendPending => {
+                    let picked = state.audio.consume_pending_or_turn(&app, &state.mobile);
+                    let has_shots = state.mobile.get_staged_count() > 0;
+                    if let Some(q) = picked.or_else(|| {
+                        if has_shots {
+                            Some("Analyze and solve what is shown in the captured screenshot.".to_string())
+                        } else {
+                            None
+                        }
+                    }) {
+                        let (sid, sdate) = state.current_session_meta();
+                        trigger_ai_ask(
+                            app.clone(),
+                            Arc::clone(&state.storage),
+                            Arc::clone(&state.ai),
+                            Arc::clone(&state.mobile),
+                            Arc::clone(&state.audio),
+                            sid,
+                            sdate,
+                            AskQuestionRequest {
+                                question: q,
+                                screenshots: Vec::new(),
+                                screenshot_path: None,
+                                test_mode: false,
+                                follow_up: state.overlay_follow_up.load(Ordering::Relaxed),
+                                history_qa: Vec::new(),
+                                models_to_try: Vec::new(),
+                            },
+                        );
+                    }
+                }
+                MobileAction::DiscardPending => {
+                    state.audio.reject_pending(&app, &state.mobile);
+                    state.mobile.clear_staged_screenshots();
+                    let _ = app.emit("staged-screenshots-cleared", json!({}));
+                }
+                MobileAction::CaptureScreen => {
+                    let seq = state.screenshot_seq.fetch_add(1, Ordering::Relaxed) + 1;
+                    let _ = do_capture_and_stage(
+                        app.clone(),
+                        Arc::clone(&state.storage),
+                        Arc::clone(&state.mobile),
+                        Arc::clone(&state.audio),
+                        seq,
+                        true,
+                    );
+                }
+                MobileAction::ClearStagedShots => {
+                    state.mobile.clear_staged_screenshots();
+                    let _ = app.emit("staged-screenshots-cleared", json!({}));
+                }
+                MobileAction::ToggleFollowup => {
+                    let prev = state.overlay_follow_up.load(Ordering::Relaxed);
+                    let next = !prev;
+                    state.overlay_follow_up.store(next, Ordering::Relaxed);
+                    state.mobile.update_state_patch(json!({ "followUp": next }));
+                    let _ = app.emit("follow-up-toggled", json!({ "followUp": next }));
+                }
+                MobileAction::ToggleAutosend => {
+                    let cur = state.storage.get_settings().auto_send;
+                    if let Ok(updated) = state.storage.update_settings_patch(json!({ "autoSend": !cur })) {
+                        sync_mobile_settings(&state, &updated);
+                        let _ = app.emit("settings-updated", &updated);
+                    }
+                }
+                MobileAction::ToggleOverlay => {
+                    toggle_overlay_visibility_impl(&app, &state, None);
+                }
+                MobileAction::Clear => {
+                    state.ai.abort_active();
+                    state.mobile.on_answer_clear();
+                    state.audio.clear_transcripts(&app, &state.mobile);
+                    let _ = app.emit("overlay-cleared", json!({}));
+                }
+                MobileAction::Scroll {
+                    ratio,
+                    pair_index,
+                    pair_ratio,
+                } => {
+                    let _ = app.emit(
+                        "mobile-scroll",
+                        json!({ "ratio": ratio, "pairIndex": pair_index, "pairRatio": pair_ratio }),
+                    );
+                }
+            }
+        }
+    });
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(ctrl) = app.get_webview_window("control") {
+                let _ = ctrl.unminimize();
+                let _ = ctrl.show();
+                let _ = ctrl.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let app_data = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| std::env::temp_dir());
+            let storage = Arc::new(StorageManager::new(&app_data));
+            win32_stealth::prune_old_screenshots(&storage.screenshots_dir, 120);
+
+            let ai = Arc::new(AiOrchestrator::new());
+            let handle_for_clients = app.handle().clone();
+            let (mobile, action_rx) = MobileMirror::new(move |count| {
+                let _ = handle_for_clients.emit("mobile-clients-changed", json!({ "count": count }));
+            });
+            let mobile = Arc::new(mobile);
+            let audio = Arc::new(AudioSttEngine::new());
+
+            // Wire Auto-Send callback from WASAPI STT silence trigger directly into AI streaming
+            let handle_auto = app.handle().clone();
+            let storage_auto = Arc::clone(&storage);
+            let ai_auto = Arc::clone(&ai);
+            let mobile_auto = Arc::clone(&mobile);
+            let audio_auto = Arc::clone(&audio);
+            audio.set_auto_ask_handler(move |q, follow_up| {
+                let state = handle_auto.state::<AppState>();
+                let (sid, sdate) = state.current_session_meta();
+                trigger_ai_ask(
+                    handle_auto.clone(),
+                    Arc::clone(&storage_auto),
+                    Arc::clone(&ai_auto),
+                    Arc::clone(&mobile_auto),
+                    Arc::clone(&audio_auto),
+                    sid,
+                    sdate,
+                    AskQuestionRequest {
+                        question: q,
+                        screenshots: Vec::new(),
+                        screenshot_path: None,
+                        test_mode: false,
+                        follow_up,
+                        history_qa: Vec::new(),
+                        models_to_try: Vec::new(),
+                    },
+                );
+            });
+
+            let settings = storage.get_settings();
+            ai.warm_provider(&settings.provider);
+
+            let state = AppState {
+                storage: Arc::clone(&storage),
+                ai,
+                mobile: Arc::clone(&mobile),
+                audio,
+                screenshot_seq: AtomicU64::new(1),
+                session_id: Mutex::new(Utc::now().timestamp_millis().max(1) as u64),
+                session_date: Mutex::new(Utc::now().to_rfc3339()),
+                overlay_visible: AtomicBool::new(false),
+                overlay_collapsed: AtomicBool::new(false),
+                overlay_pre_collapse_h: Mutex::new(settings.overlay_height.unwrap_or(580)),
+                overlay_ghost_hidden: AtomicBool::new(false),
+                overlay_click_through: AtomicBool::new(false),
+                overlay_follow_up: AtomicBool::new(false),
+                preferred_ip: Mutex::new(None),
+            };
+            sync_mobile_settings(&state, &settings);
+
+            // Configure Control window
+            if let Some(ctrl) = app.get_webview_window("control") {
+                apply_content_protection(&ctrl);
+                let _ = ctrl.show();
+                let _ = ctrl.set_focus();
+                let app_ctrl = app.handle().clone();
+                ctrl.on_window_event(move |ev| {
+                    if let WindowEvent::CloseRequested { api, .. } = ev {
+                        api.prevent_close();
+                        let st = app_ctrl.state::<AppState>();
+                        st.ai.abort_active();
+                        st.audio
+                            .stop_listening(&app_ctrl, &st.storage, &st.mobile);
+                        let mobile_stop = Arc::clone(&st.mobile);
+                        let app_exit = app_ctrl.clone();
+                        set_keep_awake(false);
+                        tauri::async_runtime::spawn(async move {
+                            mobile_stop.stop().await;
+                            app_exit.exit(0);
+                        });
+                    }
+                });
+            }
+
+            // Configure Stealth Overlay window (restored position/size, WDA_EXCLUDEFROMCAPTURE, WS_EX_NOACTIVATE)
+            if let Some(overlay) = app.get_webview_window("overlay") {
+                if let (Some(w), Some(h)) = (settings.overlay_width, settings.overlay_height) {
+                    let _ = overlay.set_size(Size::Physical(PhysicalSize::new(
+                        w.clamp(340, 1400),
+                        h.clamp(220, 1200),
+                    )));
+                }
+                if let (Some(x), Some(y)) = (settings.overlay_x, settings.overlay_y) {
+                    if let Ok(monitors) = overlay.available_monitors() {
+                        let on_screen = monitors.iter().any(|m| {
+                            let mp = m.position();
+                            let ms = m.size();
+                            x >= mp.x - 100
+                                && y >= mp.y - 40
+                                && x < mp.x + ms.width as i32
+                                && y < mp.y + ms.height as i32
+                        });
+                        if on_screen {
+                            let _ = overlay.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+                        }
+                    }
+                }
+                apply_content_protection(&overlay);
+                set_overlay_no_activate(&overlay, settings.anti_tab_switch_shield);
+                set_overlay_opacity_and_clickthrough(&overlay, settings.opacity, false);
+
+                let app_ov = app.handle().clone();
+                overlay.on_window_event(move |ev| {
+                    if let WindowEvent::CloseRequested { api, .. } = ev {
+                        api.prevent_close();
+                        let st = app_ov.state::<AppState>();
+                        toggle_overlay_visibility_impl(&app_ov, &st, Some(false));
+                    }
+                });
+            }
+
+            set_keep_awake(true);
+            let kb_http = state.ai.http.clone();
+            let kb_storage = Arc::clone(&state.storage);
+            app.manage(state);
+
+            register_global_shortcuts(app.handle());
+            spawn_mobile_action_pump(app.handle().clone(), action_rx);
+            if !kb_storage.get_reference_docs_cloned().is_empty() {
+                spawn_rag_indexing(app.handle().clone(), kb_http, kb_storage);
+            }
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            import_electron_api_keys,
+            update_settings,
+            get_system_prompt_preview,
+            list_displays,
+            move_overlay_to_display,
+            save_overlay_bounds,
+            show_overlay,
+            hide_overlay,
+            toggle_overlay,
+            set_overlay_interactive,
+            set_overlay_click_through,
+            toggle_overlay_collapse,
+            minimize_control,
+            close_app,
+            capture_screen,
+            get_staged_screenshots,
+            clear_staged_screenshots,
+            capture_and_solve,
+            get_audio_devices,
+            start_listening,
+            stop_listening,
+            end_interview,
+            show_control,
+            toggle_mic_pause,
+            set_long_q_mode,
+            get_stt_status,
+            answer_pending_or_current,
+            reject_pending,
+            clear_transcripts,
+            ask_ai,
+            abort_ai,
+            clear_overlay,
+            run_deepseek_tool,
+            get_doc_summaries,
+            pick_resume_file,
+            upload_resume_base64,
+            clear_resume,
+            pick_reference_files,
+            upload_reference_base64,
+            remove_reference_doc,
+            toggle_reference_doc,
+            clear_reference_docs,
+            reindex_rag_embeddings,
+            get_reference_doc_chunks,
+            search_rag_knowledge_base,
+            get_session_summaries,
+            get_session_detail,
+            start_new_session,
+            save_candidate_note,
+            export_session,
+            start_mobile_mirror,
+            stop_mobile_mirror,
+            get_mobile_mirror_info,
+            regenerate_mobile_token,
+            sync_follow_up_mode
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Interview Assistant Rust application");
+}

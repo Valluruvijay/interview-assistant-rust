@@ -1,0 +1,1485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Live Chat Mirror</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  :root {
+    --bg: #0a0d14;
+    --card: #121722;
+    --border: rgba(29, 158, 117, 0.28);
+    --accent: #1D9E75;
+    --accent2: #0F6E56;
+    --text: rgba(255, 255, 255, 0.94);
+    --text-muted: rgba(255, 255, 255, 0.58);
+    --text-dim: rgba(255, 255, 255, 0.35);
+    --fs: 15px;
+  }
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    overflow: hidden;
+  }
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    width: 100%;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    background: #0f141e;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .tb-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #fbbf24;
+    flex-shrink: 0;
+  }
+  .dot.live { background: #22c55e; box-shadow: 0 0 8px rgba(34, 197, 94, 0.6); }
+  .dot.err { background: #ef4444; }
+  .model-pill {
+    font-size: 11px;
+    font-weight: 600;
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.14);
+    border: 1px solid rgba(59, 130, 246, 0.32);
+    padding: 3px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 155px;
+  }
+  .tb-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .btn-mini {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-mini:active { transform: scale(0.96); }
+  .btn-mini.on {
+    background: rgba(29, 158, 117, 0.2);
+    border-color: var(--accent);
+    color: #4ade80;
+  }
+
+  .chat {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .idle {
+    margin: auto;
+    text-align: center;
+    color: var(--text-muted);
+    max-width: 300px;
+    line-height: 1.5;
+    padding: 20px 12px;
+  }
+  .idle h2 { font-size: 16px; color: var(--text); margin-bottom: 6px; }
+  .idle p { font-size: 13px; }
+
+  .chat-pair { display: flex; flex-direction: column; gap: 8px; content-visibility: auto; contain-intrinsic-size: 140px; contain: layout style; }
+  .bubble {
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: var(--fs);
+    line-height: 1.5;
+    word-break: break-word;
+  }
+  .bubble-q {
+    background: rgba(29, 158, 117, 0.12);
+    border: 1px solid rgba(29, 158, 117, 0.3);
+  }
+  .bubble-a {
+    background: var(--card);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .bubble-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 6px;
+    letter-spacing: 0.3px;
+  }
+  .bubble-a .bubble-label { color: #38bdf8; }
+  .badge-timer {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.15);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    font-variant-numeric: tabular-nums;
+  }
+  .badge-timer.ready {
+    background: rgba(29, 158, 117, 0.16);
+    color: #4ade80;
+    border-color: rgba(29, 158, 117, 0.4);
+  }
+  .badge-intent {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(99, 102, 241, 0.2);
+    color: #a5b4fc;
+    border: 1px solid rgba(99, 102, 241, 0.32);
+  }
+
+  /* Spoken Teleprompter & Code Cards (matches desktop overlay) */
+  .teleprompter-card {
+    background: rgba(14, 165, 233, 0.10);
+    border: 1px solid rgba(56, 189, 248, 0.38);
+    border-left: 4px solid #38bdf8;
+    border-radius: 9px;
+    padding: 10px 12px;
+    margin: 4px 0 8px;
+  }
+  .teleprompter-card .tp-title {
+    color: #38bdf8;
+    font-weight: 700;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    margin-bottom: 6px;
+  }
+  .teleprompter-card ul { margin: 0; padding-left: 18px; }
+  .teleprompter-card li {
+    color: #f8fafc;
+    font-size: calc(var(--fs) + 0.5px);
+    line-height: 1.5;
+    margin: 5px 0;
+    font-weight: 500;
+  }
+  .teleprompter-card p, .teleprompter-card div:not(.tp-title) {
+    color: #f8fafc;
+    font-size: calc(var(--fs) + 0.5px);
+    line-height: 1.5;
+    margin: 4px 0;
+  }
+  .teleprompter-card strong { color: #38bdf8; }
+
+  .followup-card {
+    background: rgba(168, 85, 247, 0.10);
+    border: 1px solid rgba(168, 85, 247, 0.35);
+    border-left: 4px solid #a855f7;
+    border-radius: 9px;
+    padding: 10px 12px;
+    margin: 8px 0 4px;
+  }
+  .followup-card .fp-title {
+    color: #c084fc;
+    font-weight: 700;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    margin-bottom: 6px;
+  }
+  .followup-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: calc(var(--fs) - 1px);
+    margin: 6px 0;
+    color: #e9d5ff;
+  }
+  .followup-item span { flex: 1; }
+  .ask-pill {
+    background: rgba(168, 85, 247, 0.25);
+    border: 1px solid rgba(192, 132, 252, 0.45);
+    color: #f3e8ff;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .code-block-wrap {
+    margin: 8px 0;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid rgba(29, 158, 117, 0.28);
+    background: #080b11;
+  }
+  .code-block-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 10px;
+    background: rgba(29, 158, 117, 0.12);
+    border-bottom: 1px solid rgba(29, 158, 117, 0.2);
+  }
+  .code-lang { font-size: 10px; color: #34d399; font-family: monospace; text-transform: uppercase; font-weight: 700; }
+  .code-copy-btn {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: var(--text);
+    border-radius: 5px;
+    padding: 3px 8px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  pre {
+    padding: 10px;
+    overflow-x: auto;
+    font-family: Consolas, Menlo, monospace;
+    font-size: calc(var(--fs) - 2px);
+    line-height: 1.45;
+    color: #d4d4d4;
+    -webkit-overflow-scrolling: touch;
+  }
+  code {
+    background: rgba(255, 255, 255, 0.1);
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-family: Consolas, Menlo, monospace;
+    font-size: calc(var(--fs) - 1.5px);
+    color: #9cdcfe;
+  }
+  pre code { background: transparent; padding: 0; color: inherit; }
+
+  .md-table-wrap { width: 100%; overflow-x: auto; margin: 8px 0; border-radius: 7px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(0,0,0,0.3); }
+  .md-table { width: 100%; min-width: 300px; border-collapse: collapse; font-size: calc(var(--fs) - 2px); }
+  .md-table thead { background: rgba(29, 158, 117, 0.18); }
+  .md-table th { padding: 7px 9px; text-align: left; color: #34d399; border-bottom: 1px solid rgba(29, 158, 117, 0.35); }
+  .md-table td { padding: 6px 9px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); vertical-align: top; }
+
+  .bubble-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .pending-box {
+    display: none;
+    background: rgba(239, 159, 39, 0.14);
+    border-top: 2px solid #fbbf24;
+    padding: 10px 12px;
+    flex-shrink: 0;
+  }
+  .pending-q {
+    font-size: 13px;
+    line-height: 1.4;
+    max-height: 75px;
+    overflow-y: auto;
+    margin: 5px 0 8px;
+    color: #fef3c7;
+  }
+  .pending-btns { display: flex; gap: 8px; }
+  .pending-btns button {
+    flex: 1;
+    padding: 9px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    border: none;
+  }
+  .btn-go { background: linear-gradient(180deg, #1D9E75, #0F6E56); color: #fff; }
+  .btn-drop { background: rgba(240, 100, 100, 0.2); color: #fca5a5; border: 1px solid rgba(240, 100, 100, 0.4) !important; }
+
+  .staged-box {
+    display: none;
+    background: rgba(29, 158, 117, 0.12);
+    border-top: 2px solid var(--accent);
+    padding: 8px 10px;
+    flex-shrink: 0;
+  }
+  .staged-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #34d399;
+    text-transform: uppercase;
+  }
+  .staged-thumbs {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    margin-bottom: 6px;
+  }
+  .staged-thumb {
+    width: 72px;
+    height: 46px;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    background: #000;
+    flex-shrink: 0;
+    cursor: zoom-in;
+  }
+  .staged-actions {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    margin-bottom: 7px;
+  }
+  .staged-speech-preview {
+    font-size: 12px;
+    line-height: 1.35;
+    color: #a7f3d0;
+    background: rgba(16, 185, 129, 0.08);
+    border: 1px dashed rgba(52, 211, 153, 0.35);
+    border-radius: 6px;
+    padding: 5px 8px;
+    margin-bottom: 7px;
+    max-height: 60px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
+  .staged-actions .btn-mini { white-space: nowrap; }
+  .ask-row button.has-shots {
+    background: linear-gradient(180deg, #1D9E75, #0F6E56);
+    padding: 0 12px;
+  }
+
+  .bottom {
+    background: #0f141e;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .quick-row {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+  }
+  .quick-row .btn-mini { white-space: nowrap; padding: 6px 10px; font-size: 12px; }
+  .ask-row { display: flex; gap: 6px; }
+  .ask-row input {
+    flex: 1;
+    background: #0a0d14;
+    color: var(--text);
+    border: 1px solid rgba(29, 158, 117, 0.35);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 14px;
+    outline: none;
+  }
+  .ask-row button {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 0 14px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .toast {
+    position: fixed;
+    top: 54px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.94);
+    border: 1px solid var(--accent);
+    color: #fff;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    z-index: 999;
+    display: none;
+  }
+  .floating-jump {
+    position: fixed;
+    right: 12px;
+    bottom: 112px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    z-index: 50;
+  }
+  .jump-btn {
+    background: rgba(15, 23, 42, 0.9);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #38bdf8;
+    border-radius: 999px;
+    padding: 7px 11px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .shot-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .shot-thumb {
+    width: 100%;
+    max-height: 180px;
+    object-fit: contain;
+    border-radius: 7px;
+    border: 1px solid rgba(29, 158, 117, 0.35);
+    background: #000;
+    cursor: zoom-in;
+  }
+  .img-zoom-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 1200;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+  }
+  .img-zoom-modal img {
+    max-width: 100%;
+    max-height: 92vh;
+    object-fit: contain;
+    border-radius: 8px;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="tb-left">
+      <div class="dot" id="connDot"></div>
+      <span id="connLabel" style="font-size:12px; font-weight:700;">Connecting…</span>
+      <span class="model-pill" id="modelBadge">Loading…</span>
+    </div>
+    <div class="tb-actions">
+      <button type="button" class="btn-mini" onclick="adjustFont(-1)">A-</button>
+      <button type="button" class="btn-mini" onclick="adjustFont(1)">A+</button>
+      <button type="button" class="btn-mini" id="desktopOverlayBtn" onclick="sendAction('toggle-overlay')">🖥️ Hide</button>
+      <button type="button" class="btn-mini" onclick="sendAction('clear')">🧹</button>
+    </div>
+  </div>
+
+  <div class="chat" id="chatContainer">
+    <div class="idle" id="idleBox">
+      <h2>📱 Mobile Mirror Connected</h2>
+      <p>Live interviewer questions, spoken bullet cards, comparison tables, and code blocks appear here in real time.</p>
+    </div>
+  </div>
+
+  <div class="floating-jump">
+    <button type="button" class="jump-btn" onclick="scrollToLatestQuestion()">⬆ Q</button>
+    <button type="button" class="jump-btn" onclick="scrollToBottom(true, true)">⬇</button>
+  </div>
+
+  <div class="pending-box" id="pendingBox">
+    <div id="pendingTitleLabel" style="font-size:11px; font-weight:700; color:#fbbf24; text-transform:uppercase;">⏸ Question Captured</div>
+    <div class="pending-q" id="pendingQText"></div>
+    <div class="pending-btns">
+      <button type="button" class="btn-go" onclick="sendAction('send-pending')">✋ Answer Now</button>
+      <button type="button" class="btn-drop" onclick="sendAction('discard-pending')">↩ Reject</button>
+    </div>
+  </div>
+
+  <div class="staged-box" id="stagedBox">
+    <div class="staged-head">
+      <span id="stagedCountLabel">📸 1 Screenshot Ready</span>
+      <button type="button" class="btn-mini" onclick="captureMobileScreen()">📸 +Part</button>
+    </div>
+    <div class="staged-thumbs" id="stagedThumbs"></div>
+    <div class="staged-speech-preview" id="stagedSpeechPreview"></div>
+    <div class="staged-actions">
+      <button type="button" class="btn-mini" onclick="pasteSpokenToInput()">🎙️ Paste to Edit</button>
+      <button type="button" class="btn-mini on" id="attachSpeechBtn" onclick="toggleAttachSpeech()">🎙️ +Speech: ON</button>
+    </div>
+    <div class="pending-btns">
+      <button type="button" class="btn-go" onclick="submitMobileQuestion()">✋ Answer Now</button>
+      <button type="button" class="btn-drop" onclick="clearMobileStagedShots()">↩ Reject</button>
+    </div>
+  </div>
+
+  <div class="bottom">
+    <div class="quick-row">
+      <button type="button" class="btn-mini" onclick="captureMobileScreen()">📸 Screen</button>
+      <button type="button" class="btn-mini" onclick="sendAction('trigger-answer')">⚡ Answer</button>
+      <button type="button" class="btn-mini" id="followUpBtn" onclick="sendAction('toggle-followup')">🔁 Follow-up: OFF</button>
+      <button type="button" class="btn-mini on" id="mobileAutoSendBtn" onclick="sendAction('toggle-autosend')">⚡ Auto: ON</button>
+      <button type="button" class="btn-mini on" id="autoScrollBtn" onclick="toggleAutoScroll()">📌 Auto-Jump: ON</button>
+    </div>
+    <div class="ask-row">
+      <input type="text" id="mobileInput" placeholder="Type question or follow-up…" onkeydown="if(event.key==='Enter') submitMobileQuestion()">
+      <button type="button" id="mobileSendBtn" onclick="submitMobileQuestion()">Send</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<div class="img-zoom-modal" id="imgZoomModal" onclick="closeZoomModal()">
+  <img id="imgZoomTarget" alt="Zoomed screenshot" />
+</div>
+
+<script>
+const params = new URLSearchParams(window.location.search);
+const TOKEN = params.get('token') || '';
+// Load shared markdown renderer synchronously so renderMarkdown is available before socket events arrive.
+document.write('<script src="/markdown.js?token=' + encodeURIComponent(TOKEN) + '"><\/script>');
+</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const RASTER_DATA_URI_RE = /^data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/i;
+let ws = null;
+let wsReconnectTimer = null;
+let wsReconnectAttempts = 0;
+let pageUnloading = false;
+let fontSize = Number(localStorage.getItem('mobile_fs') || 15);
+let autoJump = true;
+let interimEl = null;
+let sharedTickInterval = null;
+const activeTimers = new Map();
+const pairMap = new Map(); // pairId -> { data, wrapper, ansEl, timerEl, actionsEl, renderTimer, renderRaf, lastRender }
+let suppressScrollSyncUntil = 0;
+let scrollSyncTimer = null;
+let scrollSyncRaf = null;
+let lastScrollSentAt = 0;
+let interimRenderTimer = null;
+let latestInterimText = '';
+let wakeLockSentinel = null;
+let autoSendOff = false;
+let committedPendingText = '';
+let livePendingText = '';
+let lastSpokenText = '';
+let stagedShots = [];
+let attachSpeechToShot = true;
+let stagedSpeechManualOverride = false;
+
+function closeZoomModal() {
+  const modal = $('imgZoomModal');
+  const full = $('imgZoomTarget');
+  if (modal) modal.style.display = 'none';
+  if (full) full.removeAttribute('src');
+}
+
+function computeScrollPayload(overrideRatio = null) {
+  const c = $('chatContainer');
+  if (!c) return { ratio: 0, pairIndex: -1, pairRatio: 0 };
+  const maxScroll = Math.max(0, c.scrollHeight - c.clientHeight);
+  const ratio = overrideRatio !== null
+    ? overrideRatio
+    : (maxScroll > 0 ? Math.max(0, Math.min(1, c.scrollTop / maxScroll)) : 0);
+  const pairs = c.getElementsByClassName('chat-pair');
+  let pairIndex = -1;
+  let pairRatio = 0;
+  for (let i = 0; i < pairs.length; i++) {
+    const el = pairs[i];
+    const top = el.offsetTop - c.offsetTop;
+    const h = Math.max(1, el.offsetHeight);
+    if (c.scrollTop >= top - 8 && c.scrollTop <= top + h) {
+      pairIndex = i;
+      pairRatio = Math.max(0, Math.min(1, (c.scrollTop - top) / h));
+      break;
+    }
+  }
+  return { ratio, pairIndex, pairRatio };
+}
+
+function sendScrollSync(payloadOverride = null) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const payload = payloadOverride || computeScrollPayload();
+  ws.send(JSON.stringify({ action: 'scroll', ...payload }));
+}
+
+function safeRenderMarkdown(md) {
+  if (typeof renderMarkdown === 'function') return renderMarkdown(md);
+  const escDiv = document.createElement('div');
+  escDiv.textContent = String(md || '');
+  return '<div style="white-space:pre-wrap;">' + escDiv.innerHTML + '</div>';
+}
+
+function scheduleScrollSync() {
+  if (Date.now() < suppressScrollSyncUntil) return;
+  const now = Date.now();
+  if (now - lastScrollSentAt >= 65 && !scrollSyncRaf) {
+    scrollSyncRaf = requestAnimationFrame(() => {
+      scrollSyncRaf = null;
+      if (Date.now() < suppressScrollSyncUntil) return;
+      lastScrollSentAt = Date.now();
+      sendScrollSync();
+    });
+    return;
+  }
+  if (!scrollSyncTimer && !scrollSyncRaf) {
+    scrollSyncTimer = setTimeout(() => {
+      scrollSyncTimer = null;
+      if (Date.now() < suppressScrollSyncUntil) return;
+      lastScrollSentAt = Date.now();
+      sendScrollSync();
+    }, Math.max(16, 75 - (now - lastScrollSentAt)));
+  }
+}
+
+$('chatContainer')?.addEventListener('scroll', scheduleScrollSync, { passive: true });
+
+function applyFontSize() {
+  fontSize = Math.max(12, Math.min(24, fontSize));
+  document.documentElement.style.setProperty('--fs', fontSize + 'px');
+  localStorage.setItem('mobile_fs', String(fontSize));
+}
+applyFontSize();
+
+function adjustFont(delta) {
+  fontSize += delta;
+  applyFontSize();
+  showToast('Font ' + fontSize + 'px');
+}
+
+function showToast(text) {
+  const t = $('toast');
+  if (!t) return;
+  t.textContent = text;
+  t.style.display = 'block';
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => { t.style.display = 'none'; }, 2000);
+}
+
+function copyText(text, msg = 'Copied!') {
+  if (!text) return;
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(() => showToast(msg)).catch(() => legacyCopy(text, msg));
+  } else {
+    legacyCopy(text, msg);
+  }
+}
+
+function legacyCopy(text, msg) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  try {
+    document.execCommand('copy');
+    showToast(msg);
+  } catch {
+    showToast('Copy failed');
+  }
+  ta.remove();
+}
+
+window.copyCodeBlock = function (btn) {
+  const wrap = btn && btn.closest('.code-block-wrap');
+  const code = wrap && wrap.querySelector('pre code');
+  if (!code) return;
+  copyText(code.textContent, 'Code copied!');
+  if (!btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent || '📋 Copy';
+  btn.textContent = '✓ Copied';
+  if (btn._copyTimer) clearTimeout(btn._copyTimer);
+  btn._copyTimer = setTimeout(() => {
+    btn._copyTimer = null;
+    if (btn.isConnected) btn.textContent = btn.dataset.origLabel || '📋 Copy';
+  }, 1500);
+};
+
+window.sendFollowUpFromPill = function (btn) {
+  const q = btn && btn.dataset && btn.dataset.q ? decodeURIComponent(btn.dataset.q) : '';
+  if (q) sendAction('ask', { question: q });
+};
+
+async function requestWakeLock() {
+  if (document.visibilityState !== 'visible') return;
+  if (wakeLockSentinel && !wakeLockSentinel.released) return;
+  if (navigator.wakeLock && typeof navigator.wakeLock.request === 'function') {
+    try {
+      wakeLockSentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; }, { once: true });
+    } catch (_) {}
+  }
+}
+function releaseWakeLock() {
+  if (wakeLockSentinel) {
+    const ref = wakeLockSentinel;
+    wakeLockSentinel = null;
+    try { ref.release().catch(() => {}); } catch (_) {}
+  }
+}
+document.addEventListener('click', requestWakeLock, { once: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    requestWakeLock();
+    if (!pageUnloading) {
+      if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+        wsReconnectAttempts = 0;
+        connectSocket();
+      } else if (ws.readyState === WebSocket.OPEN) {
+        try { ws.send(JSON.stringify({ type: 'ping' })); } catch (_) {}
+      }
+    }
+  } else {
+    releaseWakeLock();
+  }
+});
+
+function toggleAutoScroll() {
+  autoJump = !autoJump;
+  const btn = $('autoScrollBtn');
+  btn.textContent = autoJump ? '📌 Auto-Jump: ON' : '📌 Auto-Jump: OFF';
+  btn.classList.toggle('on', autoJump);
+}
+
+function scrollToBottom(smooth = false, fromUser = false) {
+  const c = $('chatContainer');
+  if (!c) return;
+  suppressScrollSyncUntil = Date.now() + (smooth ? 450 : 120);
+  c.scrollTo({ top: c.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  if (fromUser) {
+    sendScrollSync({ ratio: 1, pairIndex: -1, pairRatio: 0 });
+  }
+}
+
+function scrollToLatestQuestion() {
+  const c = $('chatContainer');
+  const pairs = Array.from(c.querySelectorAll('.chat-pair'));
+  const last = pairs[pairs.length - 1];
+  if (last) {
+    suppressScrollSyncUntil = Date.now() + 500;
+    const targetTop = Math.max(0, last.offsetTop - c.offsetTop - 8);
+    const maxScroll = Math.max(1, c.scrollHeight - c.clientHeight);
+    c.scrollTo({ top: targetTop, behavior: 'smooth' });
+    sendScrollSync({
+      ratio: Math.max(0, Math.min(1, targetTop / maxScroll)),
+      pairIndex: pairs.length - 1,
+      pairRatio: 0
+    });
+  }
+}
+
+function mergeMobileOverlap(a, b) {
+  if (!a) return (b || '').trim();
+  if (!b) return (a || '').trim();
+  const aTrim = a.trim();
+  const bTrim = b.trim();
+  if (aTrim.toLowerCase().includes(bTrim.toLowerCase())) return aTrim;
+  if (bTrim.toLowerCase().includes(aTrim.toLowerCase())) return bTrim;
+  return `${aTrim}\n${bTrim}`;
+}
+
+function updatePendingBanner(text, titleLabel = '⏸ Question Captured') {
+  const box = $('pendingBox');
+  const txt = $('pendingQText');
+  const titleEl = $('pendingTitleLabel');
+  if (!box || !txt) return;
+  if (!text) {
+    box.style.display = 'none';
+    txt.textContent = '';
+  } else {
+    box.style.display = 'block';
+    if (titleEl) titleEl.textContent = titleLabel;
+    txt.textContent = text;
+  }
+}
+
+function getCurrentTurnSpokenText() {
+  const c = (committedPendingText || '').trim();
+  const l = (livePendingText || '').trim();
+  if (c && l) {
+    return c.toLowerCase().includes(l.toLowerCase()) ? c : mergeMobileOverlap(c, l);
+  }
+  return c || l;
+}
+
+function updateStagedSpeechPreview() {
+  const prev = $('stagedSpeechPreview');
+  const speechBtn = $('attachSpeechBtn');
+  if (speechBtn) {
+    speechBtn.textContent = attachSpeechToShot ? '🎙️ +Speech: ON' : '🎙️ +Speech: OFF';
+    speechBtn.classList.toggle('on', attachSpeechToShot);
+  }
+  if (!prev) return;
+  if (!attachSpeechToShot) {
+    prev.textContent = '🎙️ Speech append OFF — will send screenshot + typed note only';
+    prev.style.opacity = '0.7';
+    return;
+  }
+  prev.style.opacity = '1';
+  const spoken = getCurrentTurnSpokenText();
+  prev.textContent = spoken
+    ? `🎙️ Will append speech: "${spoken}"`
+    : '🎙️ Listening — if interviewer speaks before Answer, it appends automatically';
+}
+
+function refreshPendingPopup() {
+  if (committedPendingText) {
+    const combined = (livePendingText && !committedPendingText.toLowerCase().includes(livePendingText.toLowerCase()))
+      ? mergeMobileOverlap(committedPendingText, livePendingText)
+      : committedPendingText;
+    updatePendingBanner(combined, '⏸ Question Captured');
+  } else if (autoSendOff && livePendingText.length > 2) {
+    updatePendingBanner(livePendingText, '⏸ Question in Progress');
+  } else {
+    updatePendingBanner(null);
+  }
+  if (stagedShots.length > 0) updateStagedSpeechPreview();
+}
+
+function renderStagedShots() {
+  const box = $('stagedBox');
+  const thumbs = $('stagedThumbs');
+  const countEl = $('stagedCountLabel');
+  const sendBtn = $('mobileSendBtn');
+  const input = $('mobileInput');
+  if (!box || !thumbs) return;
+
+  if (!stagedShots.length) {
+    box.style.display = 'none';
+    thumbs.innerHTML = '';
+    stagedSpeechManualOverride = false;
+    attachSpeechToShot = true;
+    if (sendBtn) {
+      sendBtn.textContent = 'Send';
+      sendBtn.classList.remove('has-shots');
+    }
+    if (input) input.placeholder = 'Type question or follow-up…';
+    return;
+  }
+
+  if (!stagedSpeechManualOverride) attachSpeechToShot = true;
+  box.style.display = 'block';
+  if (countEl) {
+    countEl.textContent = `📸 ${stagedShots.length} Screenshot${stagedShots.length > 1 ? 's' : ''} Staged`;
+  }
+  thumbs.innerHTML = '';
+  stagedShots.forEach((shot, idx) => {
+    if (!shot || typeof shot.dataUri !== 'string' || !RASTER_DATA_URI_RE.test(shot.dataUri)) return;
+    const img = document.createElement('img');
+    img.className = 'staged-thumb';
+    img.src = shot.dataUri;
+    img.alt = 'Staged screenshot ' + (idx + 1);
+    img.onclick = () => {
+      const modal = $('imgZoomModal');
+      const full = $('imgZoomTarget');
+      if (modal && full) {
+        full.src = shot.dataUri;
+        modal.style.display = 'flex';
+      }
+    };
+    thumbs.appendChild(img);
+  });
+
+  if (sendBtn) {
+    sendBtn.textContent = `Ask 📷`;
+    sendBtn.classList.add('has-shots');
+  }
+  if (input) {
+    input.placeholder = 'Optional: write question/note below (or leave blank)…';
+  }
+  updateStagedSpeechPreview();
+}
+
+function captureMobileScreen() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    showToast('Reconnecting…');
+    return;
+  }
+  if (stagedShots.length >= 6) {
+    showToast('Max 6 screenshots staged — tap Answer Now or Reject');
+    return;
+  }
+  showToast('📸 Capturing desktop screen…');
+  sendAction('capture-screen-stage');
+}
+
+function clearMobileStagedShots() {
+  stagedShots = [];
+  stagedSpeechManualOverride = false;
+  attachSpeechToShot = true;
+  const input = $('mobileInput');
+  if (input && !input.value.trim()) input.blur();
+  renderStagedShots();
+  sendAction('clear-staged-shots');
+  showToast('↩ Staged screenshot rejected');
+}
+
+function toggleAttachSpeech() {
+  stagedSpeechManualOverride = true;
+  attachSpeechToShot = !attachSpeechToShot;
+  updateStagedSpeechPreview();
+  showToast(attachSpeechToShot
+    ? 'Interviewer speech will append on Answer'
+    : 'Interviewer speech append OFF');
+}
+
+function pasteSpokenToInput() {
+  const spoken = (getCurrentTurnSpokenText() || lastSpokenText || '').trim();
+  const input = $('mobileInput');
+  if (!spoken) {
+    stagedSpeechManualOverride = true;
+    attachSpeechToShot = true;
+    updateStagedSpeechPreview();
+    showToast('No speech text yet — +Speech is ON to auto-append');
+    return;
+  }
+  if (input) {
+    const existing = input.value.trim();
+    input.value = existing ? `${existing}\n${spoken}` : spoken;
+    input.focus();
+  }
+  showToast('🎙️ Spoken text added — edit or tap Answer Now');
+}
+
+function renderInterimNow(clean) {
+  if (!clean) {
+    if (interimEl) { interimEl.remove(); interimEl = null; }
+    livePendingText = '';
+    refreshPendingPopup();
+    return;
+  }
+  livePendingText = clean;
+  lastSpokenText = clean;
+  refreshPendingPopup();
+  const idle = $('idleBox');
+  if (idle) idle.style.display = 'none';
+  if (!interimEl) {
+    interimEl = document.createElement('div');
+    interimEl.className = 'chat-pair';
+    interimEl.innerHTML = '<div class="bubble bubble-q" style="border-color:rgba(245,158,11,0.45);background:rgba(245,158,11,0.08);"><div class="bubble-label" style="color:#fbbf24"><span>🎙️ Interviewer (Listening…)</span></div><div class="interim-body" style="color:#fef3c7;"></div></div>';
+    $('chatContainer').appendChild(interimEl);
+  }
+  interimEl.querySelector('.interim-body').textContent = clean;
+  if (autoJump) scrollToBottom(false);
+}
+
+function updateInterimBubble(text) {
+  latestInterimText = String(text || '').trim();
+  if (!latestInterimText) {
+    if (interimRenderTimer) { clearTimeout(interimRenderTimer); interimRenderTimer = null; }
+    renderInterimNow('');
+    return;
+  }
+  if (!interimRenderTimer) {
+    renderInterimNow(latestInterimText);
+    interimRenderTimer = setTimeout(() => {
+      interimRenderTimer = null;
+      if (latestInterimText) renderInterimNow(latestInterimText);
+    }, 30);
+  }
+}
+
+function ensureSharedTick() {
+  if (sharedTickInterval || activeTimers.size === 0) return;
+  sharedTickInterval = setInterval(() => {
+    if (activeTimers.size === 0) {
+      clearInterval(sharedTickInterval);
+      sharedTickInterval = null;
+      return;
+    }
+    const now = Date.now();
+    for (const [id, entry] of activeTimers.entries()) {
+      if (!entry || entry.data.done || !entry.timerEl) {
+        activeTimers.delete(id);
+        continue;
+      }
+      const sec = ((now - (entry.data.startTime || now)) / 1000).toFixed(1);
+      entry.timerEl.textContent = entry.data.ttftSec ? `⚡ ${entry.data.ttftSec}s · ⏱️ ${sec}s` : `⏱️ ${sec}s`;
+      if (entry.data.ttftSec) entry.timerEl.classList.add('ready');
+    }
+  }, 200);
+}
+
+function clearTimers() {
+  if (sharedTickInterval) {
+    clearInterval(sharedTickInterval);
+    sharedTickInterval = null;
+  }
+  activeTimers.clear();
+}
+
+function cancelPairRender(entry) {
+  if (!entry) return;
+  if (entry.renderTimer) { clearTimeout(entry.renderTimer); entry.renderTimer = null; }
+  if (entry.renderRaf) { cancelAnimationFrame(entry.renderRaf); entry.renderRaf = null; }
+}
+
+function applyPrune(minPairId, stripBeforeId) {
+  for (const [id, entry] of pairMap.entries()) {
+    if (Number.isFinite(minPairId) && id < minPairId) {
+      cancelPairRender(entry);
+      activeTimers.delete(id);
+      if (entry.wrapper && entry.wrapper.parentNode) entry.wrapper.remove();
+      pairMap.delete(id);
+      continue;
+    }
+    if (Number.isFinite(stripBeforeId) && stripBeforeId > 0 && id < stripBeforeId) {
+      if (entry.data && Array.isArray(entry.data.screenshots) && entry.data.screenshots.length > 0) {
+        entry.data.screenshots = [];
+        entry.wrapper?.querySelector('.shot-strip')?.remove();
+      }
+    }
+  }
+}
+
+function createOrUpdatePair(pairData, jumpOnCreate = true) {
+  if (!pairData || typeof pairData !== 'object' || pairData.id == null) return null;
+  if (interimEl) { interimEl.remove(); interimEl = null; }
+  latestInterimText = '';
+  const idle = $('idleBox');
+  if (idle) idle.style.display = 'none';
+
+  const normalizedData = {
+    ...pairData,
+    question: typeof pairData.question === 'string' ? pairData.question : String(pairData.question || ''),
+    answer: typeof pairData.answer === 'string' ? pairData.answer : String(pairData.answer || ''),
+    screenshots: Array.isArray(pairData.screenshots)
+      ? pairData.screenshots.filter(s => typeof s === 'string' && RASTER_DATA_URI_RE.test(s))
+      : []
+  };
+
+  let entry = pairMap.get(normalizedData.id);
+  if (!entry) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'chat-pair';
+
+    const qBubble = document.createElement('div');
+    qBubble.className = 'bubble bubble-q';
+    if (normalizedData.rejected) {
+      qBubble.style.borderColor = 'rgba(240,100,100,0.4)';
+      qBubble.style.background = 'rgba(240,100,100,0.08)';
+    }
+
+    const qLabel = document.createElement('div');
+    qLabel.className = 'bubble-label';
+    if (normalizedData.rejected) qLabel.style.color = '#f09595';
+    const qLeft = document.createElement('span');
+    qLeft.textContent = normalizedData.rejected ? '✕ Rejected — not sent' : '🎙️ Interviewer';
+    qLabel.appendChild(qLeft);
+    if (normalizedData.intent && !normalizedData.rejected) {
+      const ib = document.createElement('span');
+      ib.className = 'badge-intent';
+      ib.textContent = '🎯 ' + normalizedData.intent;
+      qLabel.appendChild(ib);
+    }
+
+    const qBody = document.createElement('div');
+    qBody.textContent = normalizedData.question;
+    qBubble.appendChild(qLabel);
+    qBubble.appendChild(qBody);
+
+    if (normalizedData.screenshots.length > 0) {
+      const strip = document.createElement('div');
+      strip.className = 'shot-strip';
+      normalizedData.screenshots.forEach((src, sIdx) => {
+        const img = document.createElement('img');
+        img.className = 'shot-thumb';
+        img.loading = 'lazy';
+        img.src = src;
+        img.alt = 'Captured screen ' + (sIdx + 1);
+        img.onclick = () => {
+          const modal = $('imgZoomModal');
+          const full = $('imgZoomTarget');
+          if (modal && full && img.src) {
+            full.src = img.src;
+            modal.style.display = 'flex';
+          }
+        };
+        strip.appendChild(img);
+      });
+      if (strip.children.length > 0) qBubble.appendChild(strip);
+    }
+
+    wrapper.appendChild(qBubble);
+
+    let ansEl = null;
+    let timerEl = null;
+    let actionsEl = null;
+    if (!normalizedData.rejected) {
+      const aBubble = document.createElement('div');
+      aBubble.className = 'bubble bubble-a';
+
+      const aLabel = document.createElement('div');
+      aLabel.className = 'bubble-label';
+      const aTitle = document.createElement('span');
+      aTitle.textContent = '⚡ AI Answer';
+      timerEl = document.createElement('span');
+      timerEl.className = 'badge-timer';
+      timerEl.textContent = '⏱️ 0.0s';
+      aLabel.appendChild(aTitle);
+      aLabel.appendChild(timerEl);
+
+      ansEl = document.createElement('div');
+      actionsEl = document.createElement('div');
+      actionsEl.className = 'bubble-actions';
+      actionsEl.style.display = 'none';
+      const copyBtn = document.createElement('button');
+      copyBtn.className = 'btn-mini';
+      copyBtn.textContent = '📋 Copy Answer';
+      copyBtn.onclick = () => copyText(entry.data.answer || ansEl.innerText, 'Answer copied!');
+      actionsEl.appendChild(copyBtn);
+
+      aBubble.appendChild(aLabel);
+      aBubble.appendChild(ansEl);
+      aBubble.appendChild(actionsEl);
+      wrapper.appendChild(aBubble);
+    }
+
+    $('chatContainer').appendChild(wrapper);
+    entry = {
+      data: normalizedData,
+      wrapper,
+      ansEl,
+      timerEl,
+      actionsEl,
+      renderTimer: null,
+      renderRaf: null,
+      lastRender: 0
+    };
+    pairMap.set(normalizedData.id, entry);
+
+    if (pairMap.size > 40) {
+      const oldestId = pairMap.keys().next().value;
+      if (oldestId !== undefined) applyPrune(oldestId + 1, NaN);
+    }
+
+    if (!normalizedData.done && !normalizedData.rejected && timerEl) {
+      activeTimers.set(normalizedData.id, entry);
+      ensureSharedTick();
+    }
+
+    if (jumpOnCreate && autoJump) {
+      suppressScrollSyncUntil = Date.now() + 500;
+      const c = $('chatContainer');
+      c.scrollTo({ top: Math.max(0, wrapper.offsetTop - c.offsetTop - 8), behavior: 'smooth' });
+    }
+  } else {
+    entry.data = normalizedData;
+    if (entry.data.done) activeTimers.delete(normalizedData.id);
+  }
+
+  renderPairAnswer(entry, true);
+  return entry;
+}
+
+function renderPairAnswer(entry, forceImmediate = false) {
+  if (!entry || !entry.ansEl || !entry.wrapper?.isConnected) return;
+  const doRender = () => {
+    entry.renderTimer = null;
+    entry.renderRaf = null;
+    if (!entry.ansEl || !entry.wrapper?.isConnected) return;
+    entry.ansEl.innerHTML = safeRenderMarkdown(typeof entry.data.answer === 'string' ? entry.data.answer : '');
+    entry.lastRender = Date.now();
+    if (entry.data.done && entry.actionsEl) {
+      entry.actionsEl.style.display = 'flex';
+    }
+    if (entry.timerEl) {
+      if (entry.data.done) {
+        activeTimers.delete(entry.data.id);
+        const dur = entry.data.durationSec != null ? entry.data.durationSec : '?';
+        entry.timerEl.textContent = entry.data.ttftSec ? `⚡ ${entry.data.ttftSec}s · ⏱️ ${dur}s` : `✓ ${dur}s`;
+        entry.timerEl.classList.add('ready');
+      } else if (entry.data.ttftSec) {
+        entry.timerEl.classList.add('ready');
+      }
+    }
+  };
+
+  if (forceImmediate) {
+    cancelPairRender(entry);
+    doRender();
+    return;
+  }
+  if (!entry.renderTimer && !entry.renderRaf) {
+    const answerLen = typeof entry.data.answer === 'string' ? entry.data.answer.length : 0;
+    const throttleMs = Math.min(80, 20 + Math.floor(answerLen / 3000) * 15);
+    const elapsed = Date.now() - entry.lastRender;
+    const wait = elapsed >= throttleMs ? 0 : throttleMs - elapsed;
+    entry.renderTimer = setTimeout(() => {
+      entry.renderTimer = null;
+      entry.renderRaf = requestAnimationFrame(doRender);
+    }, wait);
+  }
+}
+
+function applyControlState(patch) {
+  if (!patch || typeof patch !== 'object') return;
+  if (patch.model && typeof patch.model === 'object' && (patch.model.model || patch.model.provider)) {
+    const m = patch.model.model || patch.model.provider;
+    $('modelBadge').textContent = String(m);
+  }
+  if (patch.followUp !== undefined) {
+    const btn = $('followUpBtn');
+    btn.textContent = patch.followUp ? '🔁 Follow-up: ON' : '🔁 Follow-up: OFF';
+    btn.classList.toggle('on', !!patch.followUp);
+  }
+  if (patch.autoSend !== undefined) {
+    autoSendOff = patch.autoSend === false;
+    const autoBtn = $('mobileAutoSendBtn');
+    if (autoBtn) {
+      autoBtn.textContent = autoSendOff ? '⏸ Auto: OFF' : '⚡ Auto: ON';
+      autoBtn.classList.toggle('on', !autoSendOff);
+    }
+    if (!autoSendOff) {
+      committedPendingText = '';
+    }
+    refreshPendingPopup();
+  }
+  if (patch.overlayVisible !== undefined) {
+    const btn = $('desktopOverlayBtn');
+    btn.textContent = patch.overlayVisible ? '🖥️ Hide' : '🖥️ Show';
+    btn.classList.toggle('on', !patch.overlayVisible);
+  }
+}
+
+function resetChatView() {
+  clearTimers();
+  for (const entry of pairMap.values()) {
+    cancelPairRender(entry);
+  }
+  pairMap.clear();
+  closeZoomModal();
+  if (interimRenderTimer) { clearTimeout(interimRenderTimer); interimRenderTimer = null; }
+  latestInterimText = '';
+  interimEl = null;
+  committedPendingText = '';
+  livePendingText = '';
+  lastSpokenText = '';
+  stagedShots = [];
+  stagedSpeechManualOverride = false;
+  attachSpeechToShot = true;
+  renderStagedShots();
+  updatePendingBanner(null);
+  $('chatContainer').innerHTML = '';
+  const idle = document.createElement('div');
+  idle.className = 'idle';
+  idle.id = 'idleBox';
+  idle.innerHTML = '<h2>📱 Mobile Mirror Ready</h2><p>Waiting for next question…</p>';
+  $('chatContainer').appendChild(idle);
+}
+
+function sendAction(action, extra = {}) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) {
+    showToast('Reconnecting…');
+    return;
+  }
+  ws.send(JSON.stringify({ action, ...extra }));
+}
+
+function submitMobileQuestion() {
+  const input = $('mobileInput');
+  const q = input.value.trim();
+  if (stagedShots.length > 0) {
+    sendAction('ask-staged', { question: q, includeSpeech: attachSpeechToShot });
+    stagedShots = [];
+    stagedSpeechManualOverride = false;
+    attachSpeechToShot = true;
+    renderStagedShots();
+    input.value = '';
+    input.blur();
+    return;
+  }
+  if (!q) return;
+  sendAction('ask', { question: q });
+  input.value = '';
+  input.blur();
+}
+
+function closeSocketCleanly() {
+  if (wsReconnectTimer) { clearTimeout(wsReconnectTimer); wsReconnectTimer = null; }
+  if (scrollSyncTimer) { clearTimeout(scrollSyncTimer); scrollSyncTimer = null; }
+  if (scrollSyncRaf) { cancelAnimationFrame(scrollSyncRaf); scrollSyncRaf = null; }
+  if (snapshotBatchRaf) { cancelAnimationFrame(snapshotBatchRaf); snapshotBatchRaf = null; }
+  if (ws) {
+    try { ws.onopen = null; ws.onmessage = null; ws.onerror = null; ws.onclose = null; ws.close(1000, 'cleanup'); } catch (_) {}
+    ws = null;
+  }
+}
+
+let snapshotBatchRaf = null;
+let snapshotGen = 0;
+function connectSocket() {
+  if (pageUnloading) return;
+  closeSocketCleanly();
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const wsUrl = `${proto}//${window.location.host}/?token=${encodeURIComponent(TOKEN)}`;
+  ws = new WebSocket(wsUrl);
+
+  ws.onopen = () => {
+    wsReconnectAttempts = 0;
+    $('connDot').className = 'dot live';
+    $('connLabel').textContent = 'Live';
+    requestWakeLock();
+  };
+
+  ws.onmessage = (evt) => {
+    let msg;
+    try { msg = JSON.parse(evt.data); } catch { return; }
+    if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'snapshot') {
+      const mySnapGen = ++snapshotGen;
+      if (snapshotBatchRaf) { cancelAnimationFrame(snapshotBatchRaf); snapshotBatchRaf = null; }
+      const s = (msg.state && typeof msg.state === 'object') ? msg.state : {};
+      resetChatView();
+      applyControlState(s);
+      if (typeof s.interviewerInterim === 'string' && s.interviewerInterim) {
+        updateInterimBubble(s.interviewerInterim);
+      }
+      committedPendingText = typeof s.pendingQuestion === 'string' ? s.pendingQuestion : '';
+      refreshPendingPopup();
+      if (Array.isArray(s.stagedScreenshots)) {
+        stagedShots = s.stagedScreenshots;
+        renderStagedShots();
+      }
+      const pairs = Array.isArray(s.pairs) ? s.pairs : [];
+      if (pairs.length === 0) {
+        const idle = $('idleBox');
+        if (idle) idle.style.display = 'block';
+        return;
+      }
+      if (pairs.length <= 10) {
+        pairs.forEach((p, idx, arr) => createOrUpdatePair(p, idx === arr.length - 1));
+        return;
+      }
+      let offset = 0;
+      const BATCH = 8;
+      const appendBatch = () => {
+        if (mySnapGen !== snapshotGen) return;
+        const end = Math.min(offset + BATCH, pairs.length);
+        for (let idx = offset; idx < end; idx++) {
+          createOrUpdatePair(pairs[idx], idx === pairs.length - 1);
+        }
+        offset = end;
+        if (offset < pairs.length) {
+          snapshotBatchRaf = requestAnimationFrame(appendBatch);
+        } else {
+          snapshotBatchRaf = null;
+        }
+      };
+      appendBatch();
+      return;
+    }
+
+    if (msg.type === 'question-asked' && msg.pair && typeof msg.pair === 'object') {
+      committedPendingText = '';
+      livePendingText = '';
+      updatePendingBanner(null);
+      createOrUpdatePair(msg.pair, true);
+    } else if (msg.type === 'staged-screenshots') {
+      stagedShots = Array.isArray(msg.shots) ? msg.shots : [];
+      if (stagedShots.length === 0) stagedSpeechManualOverride = false;
+      else if (!stagedSpeechManualOverride) attachSpeechToShot = true;
+      renderStagedShots();
+    } else if (msg.type === 'prune') {
+      applyPrune(Number(msg.minPairId), Number(msg.stripBeforeId));
+    } else if (msg.type === 'interviewer-interim') {
+      updateInterimBubble(typeof msg.text === 'string' ? msg.text : '');
+    } else if (msg.type === 'answer-chunk') {
+      const entry = pairMap.get(msg.pairId);
+      if (entry && typeof msg.chunk === 'string') {
+        const wasEmpty = !entry.data.answer;
+        entry.data.answer = (typeof entry.data.answer === 'string' ? entry.data.answer : '') + msg.chunk;
+        if (msg.ttftSec != null) entry.data.ttftSec = Number(msg.ttftSec);
+        renderPairAnswer(entry, wasEmpty);
+      }
+    } else if (msg.type === 'answer-done') {
+      const entry = pairMap.get(msg.pairId);
+      if (entry) {
+        entry.data.done = true;
+        activeTimers.delete(msg.pairId);
+        if (msg.durationSec != null) entry.data.durationSec = Number(msg.durationSec);
+        if (msg.ttftSec != null) entry.data.ttftSec = Number(msg.ttftSec);
+        renderPairAnswer(entry, true);
+      }
+    } else if (msg.type === 'reasoning-status') {
+      const last = Array.from(pairMap.values()).pop();
+      if (last && !last.data.done && last.timerEl && msg.isReasoning && !last.data.ttftSec) {
+        last.timerEl.textContent = '🤔 Thinking…';
+      }
+    } else if (msg.type === 'answer-clear') {
+      resetChatView();
+    } else if (msg.type === 'pending-question') {
+      committedPendingText = typeof msg.text === 'string' ? msg.text : '';
+      if (committedPendingText) lastSpokenText = committedPendingText;
+      refreshPendingPopup();
+    } else if (msg.type === 'pending-question-rejected' && msg.pair && typeof msg.pair === 'object') {
+      committedPendingText = '';
+      livePendingText = '';
+      updatePendingBanner(null);
+      createOrUpdatePair(msg.pair, true);
+    } else if (msg.type === 'pending-question-cleared') {
+      committedPendingText = '';
+      livePendingText = '';
+      refreshPendingPopup();
+    } else if (msg.type === 'state' && msg.patch && typeof msg.patch === 'object') {
+      applyControlState(msg.patch);
+    }
+  };
+
+  ws.onclose = (ev) => {
+    $('connDot').className = ev.code === 4403 ? 'dot err' : 'dot';
+    $('connLabel').textContent = ev.code === 4403 ? 'Expired QR' : 'Reconnecting…';
+    if (ev.code === 4403) {
+      releaseWakeLock();
+      return;
+    }
+    if (!pageUnloading) {
+      const delay = Math.min(15000, Math.round(1500 * Math.pow(1.5, wsReconnectAttempts) + Math.random() * 400));
+      wsReconnectAttempts++;
+      if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = setTimeout(connectSocket, delay);
+    }
+  };
+}
+
+window.addEventListener('pagehide', () => {
+  pageUnloading = true;
+  clearTimers();
+  releaseWakeLock();
+  closeSocketCleanly();
+});
+
+window.addEventListener('pageshow', (ev) => {
+  pageUnloading = false;
+  if (ev.persisted || !ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+    wsReconnectAttempts = 0;
+    connectSocket();
+  }
+});
+
+connectSocket();
+</script>
+</body>
+</html>

@@ -1,0 +1,2134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Interview Copilot — Studio Console</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --bg: #080c13;
+    --bg2: #0f1623;
+    --card: #131c2c;
+    --card2: #192438;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(16, 185, 129, 0.38);
+    --accent: #10B981;
+    --accent-dark: #059669;
+    --accent2: #34d399;
+    --text: #f8fafc;
+    --text2: #cbd5e1;
+    --text3: #94a3b8;
+    --danger: #ef4444;
+    --warn: #f59e0b;
+    --info: #38bdf8;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 13px;
+    line-height: 1.48;
+  }
+  .shell {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    border: 1px solid rgba(16, 185, 129, 0.22);
+  }
+
+  /* Header */
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    user-select: none;
+    cursor: move;
+    flex-shrink: 0;
+  }
+  .brand-row { display: flex; align-items: center; gap: 9px; }
+  .logo-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    flex-shrink: 0;
+  }
+  .logo-dot.live { background: #38bdf8; box-shadow: 0 0 12px #38bdf8; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.42; } }
+  .brand-name { font-weight: 800; font-size: 13.5px; letter-spacing: 0.15px; }
+  .top-actions { display: flex; align-items: center; gap: 6px; }
+  .top-btn {
+    background: var(--card);
+    color: var(--text2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 5px 9px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .top-btn:hover { border-color: var(--accent); color: #fff; }
+  .top-btn.danger:hover { border-color: var(--danger); color: #fca5a5; }
+
+  /* 3-Light Readiness Checklist Strip */
+  .readiness-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 14px;
+    background: rgba(15, 22, 35, 0.92);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .ready-pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .r-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(16, 185, 129, 0.12);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.28);
+    cursor: default;
+  }
+  .r-pill.warn {
+    background: rgba(245, 158, 11, 0.14);
+    color: #fcd34d;
+    border-color: rgba(245, 158, 11, 0.4);
+    cursor: pointer;
+  }
+  .r-pill.warn:hover { background: rgba(245, 158, 11, 0.24); }
+  .status-line {
+    font-size: 11px;
+    color: var(--text3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 240px;
+  }
+
+  /* 3 Calm Studio Tabs */
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    padding: 4px 10px 0 10px;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .tab-btn {
+    background: transparent;
+    color: var(--text3);
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 8px 8px 0 0;
+    padding: 9px 8px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .tab-btn:hover { color: var(--text); background: rgba(255,255,255,0.03); }
+  .tab-btn.active { color: var(--accent2); border-bottom-color: var(--accent2); background: rgba(16, 185, 129, 0.09); }
+
+  .main {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px 20px 14px;
+  }
+  .main::-webkit-scrollbar { width: 6px; }
+  .main::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 4px; }
+  .tab-pane { display: none; flex-direction: column; gap: 12px; }
+  .tab-pane.active { display: flex; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 13px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22);
+  }
+  .card-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--text);
+  }
+  .card-sub { font-size: 11.5px; color: var(--text3); margin-top: -4px; }
+
+  .badge {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.14);
+    color: var(--accent2);
+  }
+  .badge.warn { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+  .badge.err { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+
+  .row { display: flex; gap: 8px; align-items: center; }
+  .col { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 0; }
+  label.lbl { font-size: 11px; color: var(--text3); font-weight: 600; }
+
+  input[type="text"], input[type="password"], select, textarea {
+    width: 100%;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.14s;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  textarea { resize: vertical; }
+
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--card2);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.13s ease;
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--accent); transform: translateY(-0.5px); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+  .btn-primary {
+    background: linear-gradient(135deg, #10b981, #059669);
+    color: #fff;
+    border-color: #10b981;
+    box-shadow: 0 3px 12px rgba(16, 185, 129, 0.25);
+  }
+  .btn-primary:hover { filter: brightness(1.07); }
+  .btn-hero { padding: 10px 14px; font-size: 12.5px; }
+  .btn-danger { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border-color: rgba(239, 68, 68, 0.4); }
+  .btn-warn { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); }
+  .btn-sm { padding: 4px 9px; font-size: 11px; border-radius: 6px; }
+  .btn-link {
+    background: transparent;
+    border: none;
+    color: var(--accent2);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 0;
+    text-decoration: underline;
+  }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--text2);
+  }
+  .switch { position: relative; display: inline-block; width: 36px; height: 20px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; cursor: pointer; inset: 0;
+    background: #334155; transition: .2s; border-radius: 20px;
+  }
+  .slider:before {
+    position: absolute; content: ""; height: 14px; width: 14px; left: 3px; bottom: 3px;
+    background: white; transition: .2s; border-radius: 50%;
+  }
+  input:checked + .slider { background: var(--accent); }
+  input:checked + .slider:before { transform: translateX(16px); }
+
+  /* Audio Bars */
+  .vu-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .vu-box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; }
+  .vu-head { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text3); margin-bottom: 5px; font-weight: 600; }
+  .vu-track { height: 6px; background: #1e293b; border-radius: 4px; overflow: hidden; }
+  .vu-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #10b981, #38bdf8, #f59e0b); transition: width 0.08s linear; }
+
+  .waveform {
+    display: flex; align-items: center; justify-content: center; gap: 4px; height: 22px;
+    background: var(--bg); border-radius: 8px; border: 1px solid var(--border); padding: 0 8px;
+  }
+  .wf-bar { width: 4px; height: 4px; background: var(--accent2); border-radius: 2px; transition: height 0.09s ease; }
+
+  .transcript-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 9px 10px;
+    min-height: 70px;
+    max-height: 140px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .t-interviewer { color: #7dd3fc; }
+  .t-candidate { color: #6ee7b7; }
+
+  .pending-inline {
+    background: rgba(245, 158, 11, 0.1);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    border-radius: 9px;
+    padding: 9px;
+    display: none;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  /* Quick Choice Cards (Brain / Speed / Theme) */
+  .choice-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .choice-card {
+    background: var(--bg);
+    border: 1.5px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 8px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    text-align: left;
+    transition: all 0.15s ease;
+  }
+  .choice-card:hover { border-color: rgba(16, 185, 129, 0.55); }
+  .choice-card.active {
+    border-color: var(--accent);
+    background: rgba(16, 185, 129, 0.11);
+    box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.35);
+  }
+  .choice-title { font-size: 11.5px; font-weight: 800; color: var(--text); }
+  .choice-sub { font-size: 10px; color: var(--text3); line-height: 1.3; }
+
+  /* Collapsible Drawers */
+  details.drawer {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    overflow: hidden;
+  }
+  details.drawer > summary {
+    list-style: none;
+    padding: 10px 13px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    user-select: none;
+  }
+  details.drawer > summary::-webkit-details-marker { display: none; }
+  details.drawer > summary:hover { background: rgba(255,255,255,0.03); color: #fff; }
+  details.drawer[open] > summary { border-bottom: 1px solid var(--border); color: var(--accent2); }
+  .drawer-body { padding: 11px 13px; display: flex; flex-direction: column; gap: 10px; }
+
+  .sub-drawer {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+  }
+  .sub-drawer > summary {
+    list-style: none;
+    padding: 8px 10px;
+    cursor: pointer;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text2);
+  }
+  .sub-drawer > summary::-webkit-details-marker { display: none; }
+  .sub-drawer[open] > summary { border-bottom: 1px solid var(--border); color: var(--accent2); }
+
+  .tech-cat { font-size: 10.5px; font-weight: 700; color: var(--text3); margin-top: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip {
+    background: var(--card);
+    color: var(--text2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 11px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .chip.active { background: rgba(16, 185, 129, 0.22); border-color: var(--accent2); color: #6ee7b7; font-weight: 700; }
+
+  .drop-zone {
+    border: 1.5px dashed rgba(16, 185, 129, 0.42);
+    border-radius: 9px;
+    padding: 11px;
+    text-align: center;
+    background: rgba(16, 185, 129, 0.05);
+    font-size: 11.5px;
+    color: var(--text2);
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .drop-zone:hover, .drop-zone.dragover { background: rgba(16, 185, 129, 0.14); border-color: var(--accent2); }
+  .doc-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 9px;
+    font-size: 11.5px;
+  }
+
+  .theme-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .theme-card {
+    border: 2px solid var(--border);
+    border-radius: 9px;
+    padding: 9px;
+    text-align: center;
+    cursor: pointer;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+  .theme-card.active { border-color: var(--accent2); box-shadow: 0 0 0 1px var(--accent2); }
+
+  .session-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    cursor: pointer;
+  }
+  .session-item:hover { border-color: var(--accent); }
+  .session-item.active { border-color: var(--accent2); background: rgba(16, 185, 129, 0.1); }
+
+  .hotkey-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 11.5px; align-items: center; }
+  kbd {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-family: monospace;
+    font-size: 10.5px;
+    color: var(--text2);
+  }
+
+  /* Modals */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.72);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    z-index: 999;
+  }
+  .modal-box {
+    width: 100%;
+    max-width: 450px;
+    max-height: 90vh;
+    overflow-y: auto;
+    background: var(--bg2);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- TOP HEADER -->
+  <div class="topbar" id="controlDragBar">
+    <div class="brand-row">
+      <div class="logo-dot" id="hdrDot"></div>
+      <span class="brand-name">Interview Copilot</span>
+    </div>
+    <div class="top-actions">
+      <button class="top-btn" onclick="openMobileModal()" title="View live answers on your phone">📱 Phone View</button>
+      <button class="top-btn" onclick="toggleOverlayWin()" id="overlayToggleTopBtn">👁️ Show/Hide</button>
+      <button class="top-btn" onclick="invoke('minimize_control')" title="Minimize">—</button>
+      <button class="top-btn danger" onclick="invoke('close_app')" title="Exit App">✕</button>
+    </div>
+  </div>
+
+  <!-- 3-LIGHT READINESS CHECKLIST -->
+  <div class="readiness-bar">
+    <div class="ready-pills">
+      <span class="r-pill" id="pillVoiceReady" onclick="jumpToSetup('voice')">🟢 Voice Ready</span>
+      <span class="r-pill" id="pillAiReady" onclick="jumpToSetup('ai')">🟢 AI Ready</span>
+      <span class="r-pill" title="Active on Windows screen sharing (WDA_EXCLUDEFROMCAPTURE)">🛡 Hidden on Screen Share</span>
+    </div>
+    <span class="status-line" id="statusText">Ready to begin</span>
+  </div>
+
+  <!-- 3 CALM TABS -->
+  <div class="tabs">
+    <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live', this)">▶ Interview</button>
+    <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)">🧠 AI &amp; Notes</button>
+    <button class="tab-btn" id="tabBtnLook" onclick="switchTab('look', this)">🎨 Look &amp; History</button>
+  </div>
+
+  <div class="main">
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <!-- TAB 1: ▶ INTERVIEW (Launchpad + Context)                          -->
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <div class="tab-pane active" id="tab-live">
+      <div class="card">
+        <div class="card-title">
+          <span>🎙️ Live Listening &amp; Controls</span>
+          <div class="row" style="gap:6px;">
+            <span class="badge" id="liveSttBadge" style="cursor:pointer;" onclick="jumpToSetup('voice')" title="Click to change Voice Listening (STT) engine">🗣️ Gemini Live 1</span>
+            <span class="badge" id="activeModelPill" style="cursor:pointer;" onclick="jumpToSetup('ai')" title="Click to switch AI model">ChatGPT · gpt-6-luna</span>
+          </div>
+        </div>
+
+        <div class="row">
+          <button class="btn btn-primary btn-hero" style="flex:1;" id="listenBtn" onclick="toggleListening()">▶ Start Interview</button>
+          <button class="btn" id="pauseBtn" onclick="toggleMicPause()" disabled>⏸ Pause Mic</button>
+          <button class="btn" onclick="captureScreen()" title="Capture Screen & Hold Question (Ctrl+Shift+C)">📸 Screen</button>
+          <button class="btn" onclick="captureAndSolve()" title="Read Screen & Answer Now (Alt+S)">⚡ Solve</button>
+        </div>
+
+        <div class="waveform" id="waveformBox">
+          <div class="wf-bar"></div><div class="wf-bar"></div><div class="wf-bar"></div><div class="wf-bar"></div>
+          <div class="wf-bar"></div><div class="wf-bar"></div><div class="wf-bar"></div><div class="wf-bar"></div>
+          <div class="wf-bar"></div><div class="wf-bar"></div><div class="wf-bar"></div><div class="wf-bar"></div>
+        </div>
+
+        <div class="vu-wrap">
+          <div class="vu-box">
+            <div class="vu-head"><span>🔊 Hearing Interviewer</span><span id="sysDbLbl">Quiet</span></div>
+            <div class="vu-track"><div class="vu-fill" id="sysVuFill"></div></div>
+          </div>
+          <div class="vu-box">
+            <div class="vu-head"><span>🎤 Hearing You</span><span id="micDbLbl">Quiet</span></div>
+            <div class="vu-track"><div class="vu-fill" id="micVuFill"></div></div>
+          </div>
+        </div>
+
+        <div class="row" style="flex-wrap:wrap; gap:10px;">
+          <label class="toggle-row" style="flex:1; min-width:165px;">
+            <span>Answer Automatically</span>
+            <label class="switch"><input type="checkbox" id="autoSendToggle" onchange="savePatch({ autoSend: this.checked })"><span class="slider"></span></label>
+          </label>
+          <label class="toggle-row" style="flex:1; min-width:165px;">
+            <span>Wait for Multi-Part Questions</span>
+            <label class="switch"><input type="checkbox" id="longQToggle" onchange="invoke('set_long_q_mode', { enabled: this.checked })"><span class="slider"></span></label>
+          </label>
+          <label class="toggle-row" style="flex:1; min-width:165px;">
+            <span>Practice Using My Mic</span>
+            <label class="switch"><input type="checkbox" id="practiceModeToggle" onchange="savePatch({ practiceMode: this.checked })"><span class="slider"></span></label>
+          </label>
+        </div>
+
+        <div class="transcript-box" id="transcriptBox">
+          <div style="color:var(--text3); font-size:11.5px;">Live spoken questions &amp; captions appear smoothly here when you click Start Interview…</div>
+        </div>
+
+        <div class="pending-inline" id="livePendingBox">
+          <div style="font-size:11px; font-weight:700; color:#fcd34d;">✋ Ready to Answer — Review or Edit Before Sending</div>
+          <textarea id="livePendingEdit" rows="2" placeholder="Edit question or wait for speaker to finish…"></textarea>
+          <div class="row">
+            <button class="btn btn-primary btn-sm" style="flex:1;" onclick="answerPendingFromControl()">✋ Answer Now (Alt+A)</button>
+            <button class="btn btn-danger btn-sm" onclick="invoke('reject_pending')">↩ Skip (Alt+X)</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <input type="text" id="manualQInput" placeholder="Type any question or prompt here (press Enter)…">
+          <label style="display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;color:var(--text2);">
+            <input type="checkbox" id="manualFollowUpChk"> Follow-up
+          </label>
+          <button class="btn btn-primary btn-sm" onclick="sendManualFromControl()">Ask AI</button>
+          <button class="btn btn-warn btn-sm" onclick="invoke('abort_ai')">Stop</button>
+        </div>
+        <div class="row">
+          <button class="btn btn-sm" style="flex:1;" onclick="sendTestQuestion()">⚡ Test Live Answer</button>
+          <button class="btn btn-sm" onclick="toggleTestModeBtn()" id="testModeBtn">🧪 Practice (No Cost): OFF</button>
+          <button class="btn btn-sm" onclick="invoke('clear_overlay')">🧹 Clear Screen</button>
+        </div>
+      </div>
+
+      <!-- INTERVIEW SETUP CARD -->
+      <div class="card">
+        <div class="card-title">
+          <span>💼 Tailor Answers for This Interview</span>
+          <span class="badge" id="sessionNamingPreview">Session Preview</span>
+        </div>
+
+        <div class="row">
+          <div class="col">
+            <label class="lbl">Company (Optional)</label>
+            <input type="text" id="companyInput" placeholder="e.g. Google, Stripe, Infosys…" oninput="debouncedSetupSave()">
+          </div>
+          <div class="col">
+            <label class="lbl">Target Job Role</label>
+            <select id="roleSelect" onchange="handleRoleChange()">
+              <option value="Software Engineer">Software Engineer</option>
+              <option value="Senior Backend Engineer">Senior Backend Engineer</option>
+              <option value="Full Stack Developer">Full Stack Developer</option>
+              <option value="Frontend / React Engineer">Frontend / React Engineer</option>
+              <option value="DevOps / SRE / Cloud Engineer">DevOps / SRE / Cloud Engineer</option>
+              <option value="Data Engineer / ML Engineer">Data Engineer / ML Engineer</option>
+              <option value="Solutions Architect">Solutions Architect</option>
+              <option value="System & Product Designer">System &amp; Product Designer</option>
+              <option value="Custom">Custom Role…</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="customRoleWrap" style="display:none;">
+          <label class="lbl">Custom Role Title</label>
+          <input type="text" id="customRoleInput" placeholder="Type exact job title…" oninput="debouncedSetupSave()">
+        </div>
+
+        <div class="row">
+          <div class="col">
+            <label class="lbl">How Should Answers Sound?</label>
+            <select id="styleSelect" onchange="savePatch({ setupStyle: this.value })">
+              <option value="Professional Indian English (Default)">Natural &amp; Confident (Default)</option>
+              <option value="Concise Executive (Short & Direct)">Short &amp; Direct</option>
+              <option value="Deep Technical Architect">Deep Architect Level</option>
+              <option value="Conversational Collaborative">Friendly &amp; Collaborative</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="col">
+          <label class="lbl">Your Resume (PDF, Word DOCX, or Text)</label>
+          <div class="drop-zone" id="resumeDropZone" onclick="pickResumeFromOs()">
+            📄 Click to pick Resume or Drag &amp; Drop here (saved automatically)
+          </div>
+          <div id="resumeListBox"></div>
+        </div>
+
+        <div class="col">
+          <label class="lbl">Job Description (Optional — Paste Role Requirements)</label>
+          <textarea id="jdInput" rows="2" placeholder="Paste the job description so answers match what they are hiring for…" oninput="debouncedSetupSave()"></textarea>
+        </div>
+
+        <details class="sub-drawer">
+          <summary>▸ Skills &amp; Topics Focus (Optional Tags)</summary>
+          <div class="drawer-body">
+            <div id="techStackContainer"></div>
+          </div>
+        </details>
+
+        <div class="row">
+          <span class="badge" id="livePromptStatusBadge">Default Spoken Coaching Rules</span>
+          <button class="btn btn-sm" style="flex:1;" onclick="openPromptModal()">✏️ View / Customize Instructions</button>
+          <button class="btn btn-danger btn-sm" id="liveResetPromptBtn" style="display:none;" onclick="resetCustomPrompt()">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <!-- TAB 2: 🧠 AI & NOTES (1-Step Brain Setup + Study Binder + Pro)    -->
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <div class="tab-pane" id="tab-models">
+      <div class="card">
+        <div class="card-title">
+          <span>⚡ Connect Your AI Assistant (1-Time Setup)</span>
+          <button class="btn btn-sm" onclick="importKeysFromElectron()" title="Copy keys from older Electron edition">📥 Import Saved</button>
+        </div>
+        <div class="card-sub">Pick one option and paste your secret key once — your key never leaves your computer.</div>
+
+        <div class="choice-grid">
+          <button type="button" class="choice-card" id="quickCardGemini" onclick="pickQuickProvider('gemini2')">
+            <span class="choice-title">★ Google Gemini</span>
+            <span class="choice-sub">1 key powers Voice + Answers + Notes Search</span>
+          </button>
+          <button type="button" class="choice-card" id="quickCardOpenAI" onclick="pickQuickProvider('chatgpt')">
+            <span class="choice-title">⚡ OpenAI ChatGPT</span>
+            <span class="choice-sub">GPT-6 Luna instant answers</span>
+          </button>
+          <button type="button" class="choice-card" id="quickCardOther" onclick="pickQuickProvider('other')">
+            <span class="choice-title">🔧 Other Providers</span>
+            <span class="choice-sub">DeepSeek, Groq, Cerebras, Sarvam</span>
+          </button>
+        </div>
+
+        <div id="otherProviderWrap" class="row" style="display:none;">
+          <div class="col">
+            <label class="lbl">Provider</label>
+            <select id="providerSelect" onchange="handleProviderChange(this.value)">
+              <option value="chatgpt">ChatGPT (OpenAI GPT-6 Luna)</option>
+              <option value="gemini">Google Gemini (3.5 / 3.1 Lite)</option>
+              <option value="gemini2">Google Gemini (4 Hydrogen · Recommended)</option>
+              <option value="deepseek">DeepSeek (V4.1 Flash / Reasoner + Web)</option>
+              <option value="sarvam">Sarvam AI (Fast Indian Sovereign AI)</option>
+              <option value="cerebras">Cerebras Cloud (Qwen 3.8 / GPT-OSS)</option>
+              <option value="groq">Groq (Qwen 3.8 Vision / GPT-OSS)</option>
+            </select>
+          </div>
+          <div class="col">
+            <label class="lbl">Model</label>
+            <select id="aiModelSelect" onchange="saveAiModel()"></select>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="row" style="justify-content:space-between;">
+            <label class="lbl" id="providerKeyLabel">Google Gemini Key</label>
+            <button type="button" class="btn-link" onclick="openSetupGuideModal()">Need a key? 30-sec guide ↗</button>
+          </div>
+          <div class="row">
+            <input type="password" id="providerKeyInput" placeholder="Paste secret key…" oninput="debouncedProviderKeySave()">
+            <button class="btn btn-sm" onclick="toggleKeyMask()" title="Show / Hide Key">👁️</button>
+          </div>
+          <span style="font-size:10.5px; color:var(--text3);" id="providerHint">Tip: A Google Gemini key automatically powers both Voice Listening and Smart Study Notes!</span>
+        </div>
+
+        <div class="col">
+          <label class="lbl">Answer Speed vs. Depth</label>
+          <div class="choice-grid">
+            <button type="button" class="choice-card" id="speedInstantBtn" onclick="setSpeedPreset('none')">
+              <span class="choice-title">⚡ Instant Live</span>
+              <span class="choice-sub">Fastest streaming for real calls</span>
+            </button>
+            <button type="button" class="choice-card" id="speedBalancedBtn" onclick="setSpeedPreset('low')">
+              <span class="choice-title">⚖ Balanced</span>
+              <span class="choice-sub">Quick checks + clear nuance</span>
+            </button>
+            <button type="button" class="choice-card" id="speedDeepBtn" onclick="setSpeedPreset('high')">
+              <span class="choice-title">🧠 Deep Solve</span>
+              <span class="choice-sub">Best for hard coding &amp; design</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- SPEECH-TO-TEXT (VOICE LISTENING) -->
+      <div class="card">
+        <div class="card-title">
+          <span>🗣️ Voice Listening (Speech-to-Text for Interview)</span>
+          <span class="badge" id="sttEnginePill">gemini-transcribe-live-1</span>
+        </div>
+        <div class="col">
+          <label class="lbl">Choose which engine listens to the interviewer &amp; converts voice to text</label>
+          <select id="sttEngineSelect" onchange="saveSttSettings()">
+            <option value="gemini-transcribe-live-1">Gemini Transcribe Live 1 (Recommended · Fastest English)</option>
+            <option value="gemini-3.5-transcribe-live">Gemini 3.5 Transcribe Live (Audio PCM)</option>
+            <option value="gemini-3.8-live">Gemini 3.8 Live (Audio)</option>
+            <option value="deepgram-nova-3">Deepgram Nova-3 (Streaming Alternative)</option>
+          </select>
+        </div>
+        <div class="col" id="sttGeminiKeyRow">
+          <label class="lbl" id="sttGeminiKeyLbl">Gemini Voice Key (Auto-filled if using Google Gemini above)</label>
+          <input type="password" id="geminiSttKeyInput" placeholder="AIzaSy... (auto-reuses Gemini key if blank)" oninput="debouncedApiSave()">
+        </div>
+        <div class="col" id="sttDeepgramKeyRow" style="display:none;">
+          <label class="lbl">Deepgram Secret Key (Required for Deepgram Nova-3)</label>
+          <input type="password" id="deepgramKeyInput" placeholder="Paste your Deepgram API key…" oninput="debouncedApiSave()">
+        </div>
+      </div>
+
+      <!-- YOUR STUDY NOTES (ENTERPRISE RAG) -->
+      <div class="card">
+        <div class="card-title">
+          <span>📚 Your Study Notes (Used First Before General AI)</span>
+          <div class="row" style="gap:6px;">
+            <span class="badge" id="ragStrategyBadge">0 files</span>
+            <button class="btn btn-sm btn-primary" onclick="pickReferenceFromOs()">+ Add Files</button>
+            <button class="btn btn-danger btn-sm" id="clearRefDocsBtn" style="display:none;" onclick="clearAllRefDocs()">Clear</button>
+          </div>
+        </div>
+        <div class="card-sub" id="ragIndexStatusText">Drop PDFs, Word docs, PowerPoint slides, Excel sheets, or code. Saved permanently across restarts.</div>
+
+        <label class="toggle-row">
+          <span>Use My Study Notes First When Relevant</span>
+          <label class="switch"><input type="checkbox" id="ragEnabledToggle" onchange="savePatch({ ragEnabled: this.checked })"><span class="slider"></span></label>
+        </label>
+        <label class="toggle-row">
+          <span>Smart Meaning Search (Understands Different Wording)</span>
+          <label class="switch"><input type="checkbox" id="ragVectorsToggle" onchange="onToggleRagVectors(this.checked)"><span class="slider"></span></label>
+        </label>
+
+        <div class="drop-zone" id="refDropZone" onclick="pickReferenceFromOs()">
+          📎 Click or Drop Study Notes Here (PDF, DOCX, PPTX, XLSX, CSV, TXT, MD, Code)
+        </div>
+        <div id="refDocsListBox" class="col"></div>
+
+        <details class="sub-drawer">
+          <summary>▸ Test What the App Finds in Your Notes (Optional Search Preview)</summary>
+          <div class="drawer-body">
+            <div class="row">
+              <input type="text" id="ragSearchInput" placeholder="Ask a test question to check what notes match…" onkeydown="if(event.key==='Enter') testRagSearch()">
+              <button class="btn btn-sm btn-primary" onclick="testRagSearch()">🔍 Search</button>
+              <button class="btn btn-sm" onclick="askAiFromRagBench()">⚡ Ask AI</button>
+            </div>
+            <div id="ragSearchResultsBox" class="col" style="display:none; max-height:210px; overflow-y:auto;"></div>
+          </div>
+        </details>
+      </div>
+
+      <!-- COLLAPSIBLE PRO / ADVANCED TUNING -->
+      <details class="drawer">
+        <summary>
+          <span>⚙ Advanced Audio, Voice Sensitivity &amp; Pro Controls</span>
+          <span class="badge">Optional</span>
+        </summary>
+        <div class="drawer-body">
+          <div class="col">
+            <label class="lbl">Voice Sensitivity Preset</label>
+            <div class="choice-grid">
+              <button type="button" class="choice-card" onclick="applyVoicePreset(-55, 600)">
+                <span class="choice-title">🤫 Quiet Room</span>
+                <span class="choice-sub">-55 dB · 600ms</span>
+              </button>
+              <button type="button" class="choice-card" onclick="applyVoicePreset(-45, 700)">
+                <span class="choice-title">🏠 Normal</span>
+                <span class="choice-sub">-45 dB · 700ms</span>
+              </button>
+              <button type="button" class="choice-card" onclick="applyVoicePreset(-35, 950)">
+                <span class="choice-title">🏙 Noisy Room</span>
+                <span class="choice-sub">-35 dB · 950ms</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="col">
+              <label class="lbl">Silence Threshold: <span id="silenceDbVal">-45 dB</span></label>
+              <input type="range" id="silenceDbSlider" min="-70" max="-20" value="-45" oninput="updateSilenceSlider()">
+            </div>
+            <div class="col">
+              <label class="lbl">Silence Delay: <span id="silenceMsVal">700 ms</span></label>
+              <input type="range" id="silenceMsSlider" min="300" max="2500" step="50" value="700" oninput="updateSilenceSlider()">
+            </div>
+          </div>
+
+          <div class="col">
+            <label class="lbl">Microphone Input</label>
+            <div class="row">
+              <select id="micDeviceSelect" onchange="savePatch({ selectedMicDeviceId: this.value })"></select>
+              <button class="btn btn-sm" onclick="refreshAudioDevices()">↻</button>
+            </div>
+          </div>
+          <div class="col">
+            <label class="lbl">Speaker / Interviewer Output (WASAPI Loopback)</label>
+            <select id="sysDeviceSelect" onchange="savePatch({ selectedSysDeviceId: this.value })"></select>
+          </div>
+
+          <div class="row">
+            <div class="col" id="reasoningEffortCol">
+              <label class="lbl">Reasoning Effort</label>
+              <select id="reasoningEffortSelect" onchange="handleEffortChange(this.value)">
+                <option value="none">None (Instant Streaming)</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High (Deep Thinking)</option>
+              </select>
+            </div>
+            <div class="col">
+              <label class="lbl">Creativity (Temp): <span id="tempValLbl">0.30</span></label>
+              <input type="range" id="tempSlider" min="0" max="150" value="30" oninput="handleTempSlider(this.value)">
+            </div>
+          </div>
+
+          <div id="chatgptOptionsBox" class="col" style="display:none; gap:6px;">
+            <label class="toggle-row">
+              <span>OpenAI Responses API (/v1/responses)</span>
+              <label class="switch"><input type="checkbox" id="chatgptResponsesToggle" onchange="savePatch({ chatgptResponses: this.checked })"><span class="slider"></span></label>
+            </label>
+            <label class="toggle-row">
+              <span>GPT-6 Luna Fast Service Tier</span>
+              <label class="switch"><input type="checkbox" id="chatgptFastTierToggle" onchange="savePatch({ chatgptFastTier: this.checked })"><span class="slider"></span></label>
+            </label>
+          </div>
+
+          <div id="deepseekOptionsBox" class="col" style="display:none; gap:6px;">
+            <label class="toggle-row">
+              <span>DeepSeek Auto Web Search</span>
+              <label class="switch"><input type="checkbox" id="deepseekWebToggle" onchange="savePatch({ deepseekWebSearch: this.checked })"><span class="slider"></span></label>
+            </label>
+            <button class="btn btn-sm" onclick="openDeepseekToolModal()">🌐 Open DeepSeek Search / Fetch Tool</button>
+          </div>
+
+          <div class="row">
+            <button class="btn btn-sm" style="flex:1;" onclick="reindexRagVectors()">⚡ Re-index Smart Study Vectors</button>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <!-- TAB 3: 🎨 LOOK & HISTORY (Visuals + Stealth + Phone + Sessions)   -->
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <div class="tab-pane" id="tab-look">
+      <div class="card">
+        <div class="card-title">
+          <span>🎨 Answer Window Appearance &amp; Stealth</span>
+          <span class="badge">Screen-Share Safe</span>
+        </div>
+        <div class="theme-grid">
+          <div class="theme-card active" data-theme="dark" style="background:#0f172a; color:#f8fafc;" onclick="selectTheme('dark')">🌙 Dark Glass</div>
+          <div class="theme-card" data-theme="midnight" style="background:#020617; color:#f8fafc;" onclick="selectTheme('midnight')">🌑 Pure Black</div>
+          <div class="theme-card" data-theme="light" style="background:#f8fafc; color:#090d16;" onclick="selectTheme('light')">☀️ Crisp Light</div>
+        </div>
+        <div class="row">
+          <div class="col">
+            <label class="lbl">Transparency: <span id="appOpacityLbl">92%</span></label>
+            <input type="range" id="appOpacitySlider" min="20" max="100" value="92" oninput="changeAppOpacity(this.value)">
+          </div>
+          <div class="col">
+            <label class="lbl">Text Size: <span id="appFontLbl">13 px</span></label>
+            <input type="range" id="appFontSlider" min="11" max="20" value="13" oninput="changeAppFontSize(this.value)">
+          </div>
+        </div>
+        <label class="toggle-row">
+          <span>Don't Steal Focus When Clicking Overlay</span>
+          <label class="switch"><input type="checkbox" id="shieldToggleApp" onchange="savePatch({ antiTabSwitchShield: this.checked })"><span class="slider"></span></label>
+        </label>
+        <label class="toggle-row">
+          <span>Click Through Window Behind (Alt+T)</span>
+          <label class="switch"><input type="checkbox" id="clickThroughToggleApp" onchange="invoke('set_overlay_click_through', { enabled: this.checked })"><span class="slider"></span></label>
+        </label>
+        <div class="col">
+          <label class="lbl">Screen Monitor</label>
+          <div class="row">
+            <select id="displaySelect"></select>
+            <button class="btn btn-sm" onclick="refreshDisplays()">↻</button>
+            <button class="btn btn-primary btn-sm" onclick="moveOverlayDisplay()">Move Here</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>📱 Second Screen (Phone) &amp; Past Interviews</span>
+          <div class="row" style="gap:6px;">
+            <span class="badge" id="mobileHeaderBadge">0 phones</span>
+            <button class="btn btn-primary btn-sm" onclick="openMobileModal()">📱 Phone QR</button>
+          </div>
+        </div>
+
+        <div class="row" style="justify-content:space-between; border-top:1px solid var(--border); padding-top:8px;">
+          <span style="font-weight:700; font-size:12px;">📚 Saved Sessions</span>
+          <div class="row" style="gap:6px;">
+            <button class="btn btn-sm" onclick="startFreshSession()">+ New Session</button>
+            <button class="btn btn-sm" onclick="loadSessions()">↻ Refresh</button>
+          </div>
+        </div>
+        <div id="sessionsListBox" class="col"></div>
+      </div>
+
+      <div class="card" id="sessionDetailCard" style="display:none;">
+        <div class="card-title">
+          <span id="sessionDetailTitle">Session Transcript</span>
+          <div class="row">
+            <button class="btn btn-sm" onclick="exportSelectedSession('pdf')">PDF</button>
+            <button class="btn btn-sm" onclick="exportSelectedSession('html')">HTML</button>
+            <button class="btn btn-sm" onclick="exportSelectedSession('txt')">TXT</button>
+          </div>
+        </div>
+        <div id="sessionQaBody" class="col" style="max-height:280px; overflow-y:auto;"></div>
+      </div>
+
+      <details class="drawer">
+        <summary><span>⌨️ Keyboard Shortcuts Quick Reference</span><span></span></summary>
+        <div class="drawer-body">
+          <div class="hotkey-grid">
+            <kbd>Ctrl+Shift+H</kbd><span>Quickly Hide / Show Answer Window</span>
+            <kbd>Ctrl+Shift+C</kbd><span>Capture Screen &amp; Review Before Asking</span>
+            <kbd>Alt+S</kbd><span>Capture Screen &amp; Answer Immediately</span>
+            <kbd>Alt+A</kbd><span>Answer Waiting Question Now</span>
+            <kbd>Alt+X</kbd><span>Skip Waiting Question or Stop Answer</span>
+            <kbd>Alt+P</kbd><span>Mute / Resume Microphone</span>
+            <kbd>Alt+T</kbd><span>Toggle Click-Through Window</span>
+            <kbd>Ctrl+Shift+M</kbd><span>Show / Hide Control Console</span>
+            <kbd>Ctrl+Shift+Arrows</kbd><span>Nudge Answer Window Position</span>
+          </div>
+        </div>
+      </details>
+    </div>
+  </div>
+</div>
+
+<!-- ── MOBILE MIRROR QR MODAL ── -->
+<div class="modal-backdrop" id="mobileModal" onclick="if(event.target===this) closeModal('mobileModal')">
+  <div class="modal-box">
+    <div class="card-title">
+      <span>📱 Live Phone View &amp; Remote</span>
+      <button class="btn btn-sm" onclick="closeModal('mobileModal')">✕</button>
+    </div>
+    <div class="row">
+      <button class="btn btn-primary" style="flex:1;" id="mobileServerToggleBtn" onclick="toggleMobileServer()">Start Phone View</button>
+      <button class="btn btn-sm" onclick="regenMobileToken()">New Code</button>
+      <span class="badge" id="mobileClientsBadge">0 connected</span>
+    </div>
+    <div class="col">
+      <label class="lbl">Wi-Fi / Hotspot Connection</label>
+      <select id="lanInterfaceSelect" onchange="refreshMobileInfo()"></select>
+    </div>
+    <div id="mobileQrWrap" style="display:none; text-align:center; background:#fff; padding:12px; border-radius:10px;">
+      <img id="mobileQrImg" style="width:190px; height:190px;" alt="Scan QR with Phone Camera">
+    </div>
+    <div class="row">
+      <input type="text" id="mobileUrlInput" readonly placeholder="Click Start to generate phone link…">
+      <button class="btn btn-sm" onclick="copyMobileUrl()">Copy</button>
+    </div>
+    <span style="font-size:11px; color:var(--text3);">Scan this QR code with your phone camera (on the same Wi-Fi/hotspot) to read live answers privately on your phone.</span>
+  </div>
+</div>
+
+<!-- ── 30-SEC KEY SETUP GUIDE MODAL ── -->
+<div class="modal-backdrop" id="setupGuideModal" onclick="if(event.target===this) closeModal('setupGuideModal')">
+  <div class="modal-box">
+    <div class="card-title">
+      <span>🔑 How to Connect in 30 Seconds</span>
+      <button class="btn btn-sm" onclick="closeModal('setupGuideModal')">✕</button>
+    </div>
+    <div style="font-size:12px; color:var(--text2); display:flex; flex-direction:column; gap:8px;">
+      <div><strong>Option A — Google Gemini (Easiest, Free Tier Available):</strong></div>
+      <div>1. Visit <strong>aistudio.google.com</strong> and sign in with Google.</div>
+      <div>2. Click <strong>Get API key → Create API key</strong> and copy it.</div>
+      <div>3. Paste it into the secret box under <strong>Google Gemini</strong> — this single key automatically turns on Voice Listening, Answers, and Smart Study Notes!</div>
+      <div style="border-top:1px solid var(--border); padding-top:8px;"><strong>Option B — OpenAI ChatGPT:</strong></div>
+      <div>1. Visit <strong>platform.openai.com/api-keys</strong> and create a key (starts with <code>sk-</code>).</div>
+      <div>2. Select <strong>OpenAI ChatGPT</strong> and paste it in.</div>
+    </div>
+    <button class="btn btn-primary" onclick="closeModal('setupGuideModal')">Got it</button>
+  </div>
+</div>
+
+<!-- ── CUSTOM COACHING PROMPT MODAL ── -->
+<div class="modal-backdrop" id="promptModal" onclick="if(event.target===this) closeModal('promptModal')">
+  <div class="modal-box" style="max-width:460px;">
+    <div class="card-title">
+      <span>✏️ Coaching Instructions Preview &amp; Custom Rules</span>
+      <button class="btn btn-sm" onclick="closeModal('promptModal')">✕</button>
+    </div>
+    <span style="font-size:11px; color:var(--text3);" id="promptMetaLbl">Shows exact instructions (Role, Resume, Job Description &amp; Notes automatically combined)</span>
+    <textarea id="promptEditorText" rows="13" style="font-family:Consolas, monospace; font-size:11.5px;"></textarea>
+    <div class="row">
+      <button class="btn btn-primary" style="flex:1;" onclick="saveCustomPrompt()">✓ Save Custom Rules</button>
+      <button class="btn btn-danger" onclick="resetCustomPrompt()">Reset Default</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── DEEPSEEK SEARCH / FETCH TOOL MODAL ── -->
+<div class="modal-backdrop" id="deepseekToolModal" onclick="if(event.target===this) closeModal('deepseekToolModal')">
+  <div class="modal-box">
+    <div class="card-title">
+      <span>🌐 DeepSeek Web Search &amp; Page Fetch</span>
+      <button class="btn btn-sm" onclick="closeModal('deepseekToolModal')">✕</button>
+    </div>
+    <div class="row">
+      <select id="dsToolMode" style="width:120px;">
+        <option value="search">Web Search</option>
+        <option value="fetch">Fetch URL</option>
+      </select>
+      <input type="text" id="dsToolQuery" placeholder="Search topic or https://docs.example.com…">
+      <button class="btn btn-primary btn-sm" onclick="runDeepseekToolAction()">Run</button>
+    </div>
+    <pre id="dsToolOutput" style="background:var(--bg); border:1px solid var(--border); border-radius:7px; padding:8px; max-height:260px; overflow:auto; font-size:11px; white-space:pre-wrap;">Ready.</pre>
+  </div>
+</div>
+
+<!-- ── STUDY NOTE CHUNKS INSPECTOR MODAL ── -->
+<div class="modal-backdrop" id="ragChunksModal" onclick="if(event.target===this) closeModal('ragChunksModal')">
+  <div class="modal-box" style="max-width:520px;">
+    <div class="card-title">
+      <span id="ragChunksTitle">📑 Indexed Study Sections</span>
+      <button class="btn btn-sm" onclick="closeModal('ragChunksModal')">✕</button>
+    </div>
+    <div id="ragChunksBody" class="col" style="max-height:360px; overflow-y:auto;"></div>
+  </div>
+</div>
+
+<script>
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+const currentWin = window.__TAURI__.window.getCurrentWindow();
+const $ = id => document.getElementById(id);
+
+const PROVIDERS = {
+  chatgpt: {
+    label: 'OpenAI Secret Key (ChatGPT)',
+    placeholder: 'sk-...',
+    hint: 'Stored privately on this laptop · Powers GPT-6 Luna.',
+    models: [
+      { id: 'gpt-6-luna', label: 'GPT-6 Luna (Fast Tier · service_tier: fast)' }
+    ]
+  },
+  gemini: {
+    label: 'Google Gemini Secret Key',
+    placeholder: 'AIzaSy...',
+    hint: 'One Gemini key automatically powers Voice Listening, Answers, and Smart Study Notes.',
+    models: [
+      { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (Default)' },
+      { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' }
+    ]
+  },
+  gemini2: {
+    label: 'Google Gemini Secret Key',
+    placeholder: 'AIzaSy...',
+    hint: 'One Gemini key automatically powers Voice Listening, Answers, and Smart Study Notes.',
+    models: [
+      { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Default)' },
+      { id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash' },
+      { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
+      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+      { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite' },
+      { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' }
+    ]
+  },
+  deepseek: {
+    label: 'DeepSeek Secret Key',
+    placeholder: 'sk-...',
+    hint: 'Get yours at platform.deepseek.com · Stored locally.',
+    models: [
+      { id: 'deepseek-flash', label: 'DeepSeek V4.1 Flash (Latest)' },
+      { id: 'deepseek-chat', label: 'DeepSeek V4.1 Flash (deepseek-chat)' },
+      { id: 'deepseek-v4.1-flash-1017', label: 'DeepSeek V4.1 Flash (1017)' },
+      { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
+      { id: 'deepseek-reasoner', label: 'DeepSeek Reasoner' }
+    ]
+  },
+  sarvam: {
+    label: 'Sarvam AI Secret Key',
+    placeholder: 'sarvam-api-key...',
+    hint: 'Get your key at sarvam.ai · Indian Sovereign AI.',
+    models: [
+      { id: 'deepseekv4.1-flash-1017-interactive', label: 'DeepSeek V4.1 Flash 1017 (200+ tps)' },
+      { id: 'deepseekv4.1-flash-1017', label: 'DeepSeek V4.1 Flash 1017 (Standard)' },
+      { id: 'sarvam-105b', label: 'Sarvam 105B (Reasoning & Code)' },
+      { id: 'glm5.3-flash', label: 'Sarvam GLM 5.3 Flash' },
+      { id: 'gemma4', label: 'Sarvam Gemma 4' }
+    ]
+  },
+  cerebras: {
+    label: 'Cerebras Secret Key',
+    placeholder: 'csk-...',
+    hint: 'Get key at cloud.cerebras.ai · Ultra-low latency.',
+    models: [
+      { id: 'qwen-3.8-27b', label: 'Qwen 3.8 27B (Fast Thinking)' },
+      { id: 'gpt-oss-120b', label: 'GPT-OSS 120B (Deep Reasoning)' }
+    ]
+  },
+  groq: {
+    label: 'Groq Secret Key',
+    placeholder: 'gsk_...',
+    hint: 'Get yours at console.groq.com · Stored locally.',
+    models: [
+      { id: 'qwen/qwen3.8-27b', label: 'Qwen 3.8 27B (Vision & Code)' },
+      { id: 'openai/gpt-oss-120b', label: 'OpenAI GPT OSS 120B' },
+      { id: 'openai/gpt-oss-20b', label: 'OpenAI GPT OSS 20B (Ultra-Fast)' }
+    ]
+  }
+};
+
+const TECH_CATEGORIES = {
+  "Languages": ["Java", "Python", "JavaScript", "TypeScript", "Rust", "Go", "C++", "C#", "SQL"],
+  "Backend & APIs": ["Spring Boot", "Node.js", "FastAPI", "Django", "Express", "GraphQL", "gRPC", "Microservices"],
+  "Frontend": ["React", "Next.js", "Angular", "Vue.js", "Tailwind CSS", "HTML5/CSS3"],
+  "Databases": ["PostgreSQL", "MySQL", "MongoDB", "Redis", "Kafka", "Elasticsearch", "DynamoDB"],
+  "Cloud & DevOps": ["AWS", "Azure", "GCP", "Docker", "Kubernetes", "Terraform", "CI/CD", "Linux"],
+  "Architecture & AI": ["System Design", "Distributed Systems", "LLM / RAG", "Multithreading"]
+};
+
+let settings = {};
+let isListening = false;
+let isPaused = false;
+let testMode = false;
+let selectedSessionIndex = 0;
+
+// Drag header cleanly
+$('controlDragBar').addEventListener('mousedown', (e) => {
+  if (e.button !== 0 || e.target.closest('button')) return;
+  currentWin.startDragging().catch(() => {});
+});
+
+$('manualQInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    sendManualFromControl();
+  }
+});
+
+function setStatus(msg) {
+  $('statusText').textContent = msg;
+}
+
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  $('tab-' + name).classList.add('active');
+  if (name === 'look') {
+    refreshDisplays();
+    loadSessions();
+  }
+}
+
+function jumpToSetup(target) {
+  switchTab('models', $('tabBtnBrain'));
+  setTimeout(() => {
+    if (target === 'voice') $('sttEngineSelect')?.focus();
+    else $('providerKeyInput')?.focus();
+  }, 100);
+}
+
+async function savePatch(patch) {
+  try {
+    settings = await invoke('update_settings', { patch });
+    syncUiFromSettings(settings);
+  } catch (e) {
+    setStatus('Save error: ' + e);
+  }
+}
+
+function updateReadinessPills(s) {
+  const keyMap = s.apiKeys || {};
+  const prov = s.provider === 'zai' ? 'cerebras' : (s.provider || 'chatgpt');
+  const activeKey = (keyMap[prov] || (s.provider === prov ? s.apiKey : '') || '').trim();
+  const gemStt = (s.geminiSttApiKey || keyMap.gemini2 || keyMap.gemini || '').trim();
+  const dgStt = (s.deepgramApiKey || '').trim();
+  const sttOk = (s.sttEngine === 'deepgram-nova-3') ? !!dgStt : !!gemStt;
+
+  const vPill = $('pillVoiceReady');
+  if (sttOk) {
+    vPill.className = 'r-pill';
+    vPill.textContent = '🟢 Voice Ready';
+  } else {
+    vPill.className = 'r-pill warn';
+    vPill.textContent = '⚠ Voice Needs Key';
+  }
+
+  const aPill = $('pillAiReady');
+  if (activeKey) {
+    aPill.className = 'r-pill';
+    aPill.textContent = `🟢 AI Ready (${prov.toUpperCase()})`;
+  } else {
+    aPill.className = 'r-pill warn';
+    aPill.textContent = '⚠ Connect AI Key';
+  }
+}
+
+function syncUiFromSettings(s) {
+  settings = s || {};
+  $('autoSendToggle').checked = s.autoSend !== false;
+  $('practiceModeToggle').checked = !!s.practiceMode;
+  $('companyInput').value = s.setupCompany || '';
+
+  const roleSel = $('roleSelect');
+  const knownRoles = Array.from(roleSel.options).map(o => o.value);
+  if (knownRoles.includes(s.setupRole)) {
+    roleSel.value = s.setupRole;
+    $('customRoleWrap').style.display = 'none';
+  } else {
+    roleSel.value = 'Custom';
+    $('customRoleWrap').style.display = 'flex';
+    $('customRoleInput').value = s.setupCustomRole || s.setupRole || '';
+  }
+
+  $('styleSelect').value = s.setupStyle || 'Professional Indian English (Default)';
+  if (document.activeElement !== $('jdInput')) $('jdInput').value = s.setupJd || '';
+
+  const hasOverride = !!(s.chatgptPromptOverride && s.chatgptPromptOverride.trim());
+  $('livePromptStatusBadge').textContent = hasOverride ? 'Custom Rules Active' : 'Default Spoken Coaching Rules';
+  $('livePromptStatusBadge').className = hasOverride ? 'badge warn' : 'badge';
+  $('liveResetPromptBtn').style.display = hasOverride ? 'inline-block' : 'none';
+
+  const selected = new Set(s.setupTechs || []);
+  document.querySelectorAll('#techStackContainer .chip').forEach(ch => {
+    ch.classList.toggle('active', selected.has(ch.getAttribute('data-tech')));
+  });
+
+  // STT & Audio
+  const sttId = s.sttEngine || 'gemini-transcribe-live-1';
+  $('sttEngineSelect').value = sttId;
+  $('sttEnginePill').textContent = sttId;
+  const sttFriendly = {
+    'gemini-transcribe-live-1': '🗣️ Gemini Live 1',
+    'gemini-3.5-transcribe-live': '🗣️ Gemini 3.5',
+    'gemini-3.8-live': '🗣️ Gemini 3.8',
+    'deepgram-nova-3': '🗣️ Deepgram Nova-3'
+  }[sttId] || ('🗣️ ' + sttId);
+  $('liveSttBadge').textContent = sttFriendly;
+  const isDeepgram = sttId === 'deepgram-nova-3';
+  $('sttGeminiKeyRow').style.display = isDeepgram ? 'none' : 'flex';
+  $('sttDeepgramKeyRow').style.display = isDeepgram ? 'flex' : 'none';
+  if (document.activeElement !== $('geminiSttKeyInput')) $('geminiSttKeyInput').value = s.geminiSttApiKey || '';
+  if (document.activeElement !== $('deepgramKeyInput')) $('deepgramKeyInput').value = s.deepgramApiKey || '';
+  $('silenceDbSlider').value = Math.round(s.silenceThresholdDb ?? -45);
+  $('silenceDbVal').textContent = $('silenceDbSlider').value + ' dB';
+  $('silenceMsSlider').value = s.silenceDelayMs ?? 700;
+  $('silenceMsVal').textContent = $('silenceMsSlider').value + ' ms';
+
+  // Quick Provider Choice Highlighting + Detailed Section
+  const prov = s.provider === 'zai' ? 'cerebras' : (s.provider || 'chatgpt');
+  $('providerSelect').value = prov;
+  $('quickCardGemini').classList.toggle('active', prov === 'gemini' || prov === 'gemini2');
+  $('quickCardOpenAI').classList.toggle('active', prov === 'chatgpt');
+  const isOther = prov !== 'gemini' && prov !== 'gemini2' && prov !== 'chatgpt';
+  $('quickCardOther').classList.toggle('active', isOther);
+  $('otherProviderWrap').style.display = isOther ? 'flex' : 'none';
+
+  renderProviderSection(prov);
+
+  // Speed presets & effort
+  const effort = s.reasoningEffort || 'none';
+  $('reasoningEffortSelect').value = effort;
+  $('speedInstantBtn').classList.toggle('active', effort === 'none');
+  $('speedBalancedBtn').classList.toggle('active', effort === 'low' || effort === 'medium');
+  $('speedDeepBtn').classList.toggle('active', effort === 'high');
+
+  const tempPct = Math.round((s.modelTemperature ?? 0.30) * 100);
+  $('tempSlider').value = tempPct;
+  const activeModelId = ($('aiModelSelect').value || '').toLowerCase();
+  const tempAuto = (effort !== 'none') || activeModelId.includes('luna') || activeModelId.includes('reasoner');
+  $('tempSlider').disabled = tempAuto;
+  $('tempSlider').style.opacity = tempAuto ? '0.45' : '1';
+  $('tempValLbl').textContent = tempAuto ? 'Auto' : (tempPct / 100).toFixed(2);
+
+  $('chatgptResponsesToggle').checked = s.chatgptResponses !== false;
+  $('chatgptFastTierToggle').checked = s.chatgptFastTier !== false;
+  $('deepseekWebToggle').checked = s.deepseekWebSearch !== false;
+  $('ragEnabledToggle').checked = s.ragEnabled !== false;
+  $('ragVectorsToggle').checked = s.ragUseAiEmbeddings !== false;
+
+  // Appearance
+  const theme = s.theme || 'dark';
+  document.querySelectorAll('.theme-card').forEach(c => {
+    c.classList.toggle('active', c.getAttribute('data-theme') === theme);
+  });
+  const opPct = Math.round((s.opacity ?? 0.92) * 100);
+  $('appOpacitySlider').value = opPct;
+  $('appOpacityLbl').textContent = opPct + '%';
+  const fs = s.fontSize ?? 13;
+  $('appFontSlider').value = fs;
+  $('appFontLbl').textContent = fs + ' px';
+  $('shieldToggleApp').checked = s.antiTabSwitchShield !== false;
+
+  updateReadinessPills(s);
+  updateSessionPreviewLabel();
+}
+
+function updateSessionPreviewLabel() {
+  const comp = ($('companyInput').value || '').trim();
+  const d = new Date();
+  const stamp = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ', '
+    + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  $('sessionNamingPreview').textContent = comp ? `${comp} — ${stamp}` : `Interview — ${stamp}`;
+}
+
+function buildTechChips() {
+  const wrap = $('techStackContainer');
+  wrap.innerHTML = '';
+  Object.entries(TECH_CATEGORIES).forEach(([cat, items]) => {
+    const title = document.createElement('div');
+    title.className = 'tech-cat';
+    title.textContent = cat;
+    wrap.appendChild(title);
+    const list = document.createElement('div');
+    list.className = 'chips';
+    items.forEach(tech => {
+      const btn = document.createElement('span');
+      btn.className = 'chip';
+      btn.setAttribute('data-tech', tech);
+      btn.textContent = tech;
+      btn.onclick = () => {
+        const cur = new Set(settings.setupTechs || []);
+        if (cur.has(tech)) cur.delete(tech); else cur.add(tech);
+        savePatch({ setupTechs: Array.from(cur) });
+      };
+      list.appendChild(btn);
+    });
+    wrap.appendChild(list);
+  });
+}
+
+let setupSaveTimer = null;
+function debouncedSetupSave() {
+  updateSessionPreviewLabel();
+  clearTimeout(setupSaveTimer);
+  setupSaveTimer = setTimeout(() => {
+    savePatch({
+      setupCompany: $('companyInput').value.trim(),
+      setupCustomRole: $('customRoleInput').value.trim(),
+      setupJd: $('jdInput').value
+    });
+  }, 260);
+}
+
+function handleRoleChange() {
+  const val = $('roleSelect').value;
+  $('customRoleWrap').style.display = val === 'Custom' ? 'flex' : 'none';
+  savePatch({ setupRole: val });
+}
+
+function pickQuickProvider(choice) {
+  if (choice === 'other') {
+    $('otherProviderWrap').style.display = 'flex';
+    const cur = settings.provider || 'deepseek';
+    const next = (cur === 'chatgpt' || cur === 'gemini' || cur === 'gemini2') ? 'deepseek' : cur;
+    handleProviderChange(next);
+    return;
+  }
+  $('otherProviderWrap').style.display = 'none';
+  handleProviderChange(choice);
+}
+
+function setSpeedPreset(effort) {
+  savePatch({ reasoningEffort: effort });
+}
+
+function applyVoicePreset(db, ms) {
+  $('silenceDbSlider').value = db;
+  $('silenceMsSlider').value = ms;
+  $('silenceDbVal').textContent = db + ' dB';
+  $('silenceMsVal').textContent = ms + ' ms';
+  savePatch({ silenceThresholdDb: db, silenceDelayMs: ms });
+  setStatus(`Voice sensitivity updated (${db} dB / ${ms} ms)`);
+}
+
+function renderProviderSection(prov) {
+  const cfg = PROVIDERS[prov] || PROVIDERS.chatgpt;
+  $('providerKeyLabel').textContent = cfg.label;
+  $('providerKeyInput').placeholder = cfg.placeholder;
+  $('providerHint').textContent = cfg.hint;
+
+  const keyMap = settings.apiKeys || {};
+  const existing = keyMap[prov] || (settings.provider === prov ? settings.apiKey : '') || '';
+  if (document.activeElement !== $('providerKeyInput')) {
+    $('providerKeyInput').value = existing;
+  }
+
+  const sel = $('aiModelSelect');
+  sel.innerHTML = '';
+  cfg.models.forEach(m => {
+    const opt = document.createElement('option');
+    opt.value = m.id;
+    opt.textContent = m.label;
+    sel.appendChild(opt);
+  });
+  const savedModel = settings[prov + 'Model'];
+  if (savedModel && cfg.models.some(m => m.id === savedModel)) {
+    sel.value = savedModel;
+  } else {
+    sel.value = cfg.models[0].id;
+  }
+
+  $('activeModelPill').textContent = `${prov.toUpperCase()} · ${sel.value}`;
+  $('chatgptOptionsBox').style.display = prov === 'chatgpt' ? 'flex' : 'none';
+  $('deepseekOptionsBox').style.display = prov === 'deepseek' ? 'flex' : 'none';
+  $('reasoningEffortCol').style.display = prov === 'groq' ? 'none' : 'flex';
+}
+
+function handleProviderChange(prov) {
+  const cfg = PROVIDERS[prov] || PROVIDERS.chatgpt;
+  const savedModel = settings[prov + 'Model'] || cfg.models[0].id;
+  savePatch({ provider: prov, [prov + 'Model']: savedModel });
+  setStatus(`Switched AI brain to ${prov.toUpperCase()}`);
+}
+
+function saveAiModel() {
+  const prov = $('providerSelect').value;
+  const model = $('aiModelSelect').value;
+  savePatch({ [prov + 'Model']: model });
+  setStatus(`Model updated: ${model}`);
+}
+
+let keySaveTimer = null;
+function debouncedProviderKeySave() {
+  clearTimeout(keySaveTimer);
+  keySaveTimer = setTimeout(async () => {
+    const prov = $('providerSelect').value;
+    const key = $('providerKeyInput').value.trim();
+    const patch = {
+      apiKeys: { [prov]: key },
+      apiKey: key
+    };
+    // Smart 1-key automation: a Google Gemini key auto-enables Gemini Voice Listening too!
+    if ((prov === 'gemini' || prov === 'gemini2') && key.startsWith('AIza')) {
+      patch.geminiSttApiKey = key;
+    }
+    await savePatch(patch);
+    if (key && (prov === 'chatgpt' || prov === 'gemini' || prov === 'gemini2')) {
+      invoke('reindex_rag_embeddings').catch(() => {});
+    }
+  }, 220);
+}
+
+let apiSttTimer = null;
+function debouncedApiSave() {
+  clearTimeout(apiSttTimer);
+  apiSttTimer = setTimeout(async () => {
+    const gemKey = $('geminiSttKeyInput').value.trim();
+    await savePatch({
+      geminiSttApiKey: gemKey,
+      deepgramApiKey: $('deepgramKeyInput').value.trim()
+    });
+    if (gemKey) invoke('reindex_rag_embeddings').catch(() => {});
+  }, 220);
+}
+
+function saveSttSettings() {
+  savePatch({ sttEngine: $('sttEngineSelect').value });
+}
+
+function toggleKeyMask() {
+  const inp = $('providerKeyInput');
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
+async function importKeysFromElectron() {
+  try {
+    const res = await invoke('import_electron_api_keys');
+    if (res && res.settings) syncUiFromSettings(res.settings);
+    const n = Number(res?.imported || 0);
+    setStatus(n > 0
+      ? `✅ Imported ${n} saved key field(s) automatically.`
+      : '✓ Your saved keys are already synced.');
+    if (n > 0) invoke('reindex_rag_embeddings').catch(() => {});
+  } catch (e) {
+    setStatus('⚠ Import note: ' + e);
+  }
+}
+
+function handleEffortChange(val) {
+  savePatch({ reasoningEffort: val });
+}
+
+let tempTimer = null;
+function handleTempSlider(val) {
+  const t = Number(val) / 100;
+  $('tempValLbl').textContent = t.toFixed(2);
+  clearTimeout(tempTimer);
+  tempTimer = setTimeout(() => savePatch({ modelTemperature: t }), 140);
+}
+
+let silTimer = null;
+function updateSilenceSlider() {
+  const db = Number($('silenceDbSlider').value);
+  const ms = Number($('silenceMsSlider').value);
+  $('silenceDbVal').textContent = db + ' dB';
+  $('silenceMsVal').textContent = ms + ' ms';
+  clearTimeout(silTimer);
+  silTimer = setTimeout(() => savePatch({ silenceThresholdDb: db, silenceDelayMs: ms }), 140);
+}
+
+// ── Audio & STT ──
+async function refreshAudioDevices() {
+  try {
+    const devs = await invoke('get_audio_devices');
+    const micSel = $('micDeviceSelect');
+    const sysSel = $('sysDeviceSelect');
+    micSel.innerHTML = '';
+    sysSel.innerHTML = '';
+    (devs.mics || []).forEach(d => {
+      const o = document.createElement('option');
+      o.value = d.id;
+      o.textContent = d.label;
+      micSel.appendChild(o);
+    });
+    (devs.outputs || []).forEach(d => {
+      const o = document.createElement('option');
+      o.value = d.id;
+      o.textContent = d.label;
+      sysSel.appendChild(o);
+    });
+    if (settings.selectedMicDeviceId) micSel.value = settings.selectedMicDeviceId;
+    if (settings.selectedSysDeviceId) sysSel.value = settings.selectedSysDeviceId;
+  } catch (e) {
+    setStatus('Audio device check: ' + e);
+  }
+}
+
+async function toggleListening() {
+  try {
+    if (!isListening) {
+      $('listenBtn').disabled = true;
+      await invoke('start_listening');
+      setStatus('🎙️ Listening live to interview');
+    } else {
+      await invoke('stop_listening');
+      setStatus('Paused listening.');
+    }
+  } catch (e) {
+    setStatus('⚠ ' + e);
+    alert(String(e));
+  } finally {
+    $('listenBtn').disabled = false;
+  }
+}
+
+async function toggleMicPause() {
+  const paused = await invoke('toggle_mic_pause');
+  isPaused = paused;
+  $('pauseBtn').textContent = paused ? '▶ Resume Mic' : '⏸ Pause Mic';
+  $('pauseBtn').classList.toggle('btn-warn', paused);
+}
+
+function sendManualFromControl() {
+  const q = ($('manualQInput').value || '').trim();
+  if (!q) return;
+  $('manualQInput').value = '';
+  invoke('ask_ai', {
+    req: {
+      question: q,
+      screenshots: [],
+      testMode,
+      followUp: $('manualFollowUpChk').checked,
+      historyQa: [],
+      modelsToTry: []
+    }
+  }).catch(e => setStatus('Ask error: ' + e));
+}
+
+function sendTestQuestion() {
+  invoke('ask_ai', {
+    req: {
+      question: 'Explain database indexing with B-Trees vs Hash indexes briefly.',
+      screenshots: [],
+      testMode,
+      followUp: false,
+      historyQa: [],
+      modelsToTry: []
+    }
+  }).catch(() => {});
+}
+
+function toggleTestModeBtn() {
+  testMode = !testMode;
+  $('testModeBtn').textContent = testMode ? '🧪 Practice (No Cost): ON' : '🧪 Practice (No Cost): OFF';
+  $('testModeBtn').classList.toggle('btn-warn', testMode);
+}
+
+function answerPendingFromControl() {
+  const txt = ($('livePendingEdit').value || '').trim();
+  invoke('answer_pending_or_current', {
+    editedQuestion: txt || null,
+    followUp: $('manualFollowUpChk').checked,
+    testMode
+  }).catch(() => {});
+}
+
+function captureScreen() {
+  invoke('capture_screen').catch(e => setStatus('Screen capture error: ' + e));
+}
+
+function captureAndSolve() {
+  invoke('capture_and_solve', { prompt: null }).catch(e => setStatus('Solve error: ' + e));
+}
+
+function toggleOverlayWin() {
+  invoke('toggle_overlay').catch(() => {});
+}
+
+// ── Docs (Resume & Study Notes Knowledge Base) ──
+function renderDocSummariesData(data) {
+  const resBox = $('resumeListBox');
+  resBox.innerHTML = '';
+  (data.resumes || []).forEach(r => {
+    const el = document.createElement('div');
+    el.className = 'doc-item';
+    el.innerHTML = `<span>📄 <strong>${esc(r.name)}</strong> <span class="badge">${r.chunkCount} sections</span>${r.warning ? ' · ⚠ ' + esc(r.warning) : ''}</span>
+      <button class="btn btn-danger btn-sm" onclick="clearResumeDoc()">✕</button>`;
+    resBox.appendChild(el);
+  });
+
+  const refs = data.refs || [];
+  const refBox = $('refDocsListBox');
+  refBox.innerHTML = '';
+  $('clearRefDocsBtn').style.display = refs.length ? 'inline-block' : 'none';
+
+  let totalChunks = 0;
+  let totalEmbedded = 0;
+  let activeDocs = 0;
+  refs.forEach((r, idx) => {
+    const enabled = r.enabled !== false;
+    if (enabled) activeDocs += 1;
+    totalChunks += Number(r.chunkCount || 0);
+    totalEmbedded += Number(r.embeddedChunks || 0);
+
+    const el = document.createElement('div');
+    el.className = 'doc-item';
+    el.style.opacity = enabled ? '1' : '0.52';
+    const vecLbl = r.embeddedChunks > 0
+      ? `⚡ Smart Ready (${r.chunkCount})`
+      : `🔤 ${r.chunkCount} sections`;
+    el.innerHTML = `
+      <label style="display:flex; align-items:center; gap:7px; flex:1; min-width:0; cursor:pointer;">
+        <input type="checkbox" ${enabled ? 'checked' : ''} onchange="toggleRefDocEnabled(${idx}, this.checked)">
+        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+          📑 <strong>${esc(r.name)}</strong>
+          <span class="badge" style="margin-left:4px;">${vecLbl}</span>
+          ${r.warning ? ' · <span style="color:var(--warn);">⚠ ' + esc(r.warning) + '</span>' : ''}
+        </span>
+      </label>
+      <div class="row" style="gap:4px;">
+        <button class="btn btn-sm rag-chunks-btn">View</button>
+        <button class="btn btn-danger btn-sm" onclick="removeRefDoc(${idx})">✕</button>
+      </div>`;
+    el.querySelector('.rag-chunks-btn').onclick = () => openRagChunksModal(idx, r.name);
+    refBox.appendChild(el);
+  });
+
+  $('ragStrategyBadge').textContent = `${activeDocs} active file${activeDocs === 1 ? '' : 's'}`;
+  if (totalChunks > 0 && totalEmbedded >= totalChunks) {
+    $('ragIndexStatusText').textContent = `⚡ Smart Meaning Search Ready across ${activeDocs} file(s) (${totalChunks} indexed sections).`;
+  } else if (totalChunks > 0) {
+    $('ragIndexStatusText').textContent = `🔤 Keyword Search Ready (${totalChunks} sections). Connect a Gemini or OpenAI key for AI Meaning Search.`;
+  } else {
+    $('ragIndexStatusText').textContent = 'Drop PDFs, Word docs, PowerPoint slides, Excel sheets, or code. Saved permanently across restarts.';
+  }
+}
+
+async function refreshDocSummaries() {
+  const data = await invoke('get_doc_summaries');
+  renderDocSummariesData(data);
+}
+
+async function pickResumeFromOs() {
+  await invoke('pick_resume_file');
+  refreshDocSummaries();
+}
+async function clearResumeDoc() {
+  await invoke('clear_resume');
+  refreshDocSummaries();
+}
+async function pickReferenceFromOs() {
+  await invoke('pick_reference_files');
+  refreshDocSummaries();
+}
+async function removeRefDoc(index) {
+  await invoke('remove_reference_doc', { index });
+  refreshDocSummaries();
+}
+async function toggleRefDocEnabled(index, enabled) {
+  await invoke('toggle_reference_doc', { index, enabled });
+  refreshDocSummaries();
+}
+async function clearAllRefDocs() {
+  await invoke('clear_reference_docs');
+  $('ragSearchResultsBox').style.display = 'none';
+  refreshDocSummaries();
+}
+async function reindexRagVectors() {
+  $('ragIndexStatusText').textContent = '⏳ Updating Smart Meaning index…';
+  await invoke('reindex_rag_embeddings');
+}
+async function onToggleRagVectors(enabled) {
+  await savePatch({ ragUseAiEmbeddings: enabled });
+  if (enabled) reindexRagVectors();
+}
+async function openRagChunksModal(index, name) {
+  $('ragChunksTitle').textContent = `📑 Notes Inside — ${name}`;
+  const res = await invoke('get_reference_doc_chunks', { index });
+  const body = $('ragChunksBody');
+  body.innerHTML = '';
+  const list = res?.chunks || [];
+  if (!list.length) {
+    body.innerHTML = '<div style="color:var(--text3); font-size:12px;">No readable text extracted from this file.</div>';
+  } else {
+    list.forEach(c => {
+      const card = document.createElement('div');
+      card.style.cssText = 'background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:8px; font-size:11.5px;';
+      card.innerHTML = `<div style="display:flex; justify-content:space-between; color:var(--accent2); font-weight:700; margin-bottom:4px;">
+        <span>Section #${c.index} · ${esc(c.heading || 'Overview')}</span>
+        <span>${c.embedded ? '⚡ Smart Ready' : '🔤 Keyword Ready'}</span>
+      </div><div style="white-space:pre-wrap; color:var(--text);">${esc(c.text)}</div>`;
+      body.appendChild(card);
+    });
+  }
+  $('ragChunksModal').style.display = 'flex';
+}
+
+async function testRagSearch() {
+  const q = ($('ragSearchInput').value || '').trim();
+  if (!q) return;
+  const box = $('ragSearchResultsBox');
+  box.style.display = 'flex';
+  box.innerHTML = '<div style="font-size:11px; color:var(--text3);">Searching your notes…</div>';
+  try {
+    const res = await invoke('search_rag_knowledge_base', { query: q });
+    const hits = res?.hits || [];
+    if (!hits.length) {
+      box.innerHTML = `<div style="background:var(--card); border:1px solid var(--border); border-radius:8px; padding:8px; font-size:11.5px;">
+        <strong>🤖 Not in your notes (${res.queryMs}ms)</strong><br>
+        <span style="color:var(--text3);">No unrelated snippets will confuse the answer — Ask AI will use full general AI knowledge cleanly.</span>
+      </div>`;
+      return;
+    }
+    box.innerHTML = `<div style="font-size:11px; color:var(--accent2); font-weight:700;">
+      ✓ Found ${hits.length} matching note section${hits.length === 1 ? '' : 's'} (${esc(res.confidence)} match · ${res.queryMs}ms)
+    </div>`;
+    hits.forEach(h => {
+      const card = document.createElement('div');
+      card.style.cssText = 'background:var(--card); border:1px solid var(--border); border-radius:8px; padding:7px 9px; font-size:11.5px;';
+      card.innerHTML = `<div style="display:flex; justify-content:space-between; font-weight:700; color:var(--accent2); margin-bottom:3px;">
+        <span>📑 ${esc(h.docName)} · ${esc(h.heading)}</span>
+        <span>${h.scorePct}% match</span>
+      </div>
+      <div style="color:var(--text); white-space:pre-wrap;">${esc(h.snippet)}${h.fullText.length > h.snippet.length ? '…' : ''}</div>`;
+      box.appendChild(card);
+    });
+  } catch (e) {
+    box.innerHTML = `<div style="color:var(--danger); font-size:11px;">Search error: ${esc(e)}</div>`;
+  }
+}
+
+function askAiFromRagBench() {
+  const q = ($('ragSearchInput').value || '').trim();
+  if (!q) return;
+  invoke('ask_ai', {
+    req: {
+      question: q,
+      screenshots: [],
+      testMode,
+      followUp: false,
+      historyQa: [],
+      modelsToTry: []
+    }
+  }).catch(e => setStatus('Ask error: ' + e));
+}
+
+function setupDropZone(zoneId, onFile) {
+  const z = $(zoneId);
+  if (!z) return;
+  z.addEventListener('dragover', (e) => { e.preventDefault(); z.classList.add('dragover'); });
+  z.addEventListener('dragleave', () => z.classList.remove('dragover'));
+  z.addEventListener('drop', (e) => {
+    e.preventDefault();
+    z.classList.remove('dragover');
+    Array.from(e.dataTransfer.files || []).forEach(f => {
+      const reader = new FileReader();
+      reader.onload = () => onFile(f.name, String(reader.result || ''));
+      reader.readAsDataURL(f);
+    });
+  });
+}
+
+setupDropZone('resumeDropZone', async (name, b64) => {
+  await invoke('upload_resume_base64', { name, base64Data: b64 });
+  refreshDocSummaries();
+});
+setupDropZone('refDropZone', async (name, b64) => {
+  await invoke('upload_reference_base64', { name, base64Data: b64 });
+  refreshDocSummaries();
+});
+
+// ── Look & Displays ──
+function selectTheme(theme) {
+  savePatch({ theme });
+}
+let appOpTimer = null;
+function changeAppOpacity(val) {
+  $('appOpacityLbl').textContent = val + '%';
+  clearTimeout(appOpTimer);
+  appOpTimer = setTimeout(() => savePatch({ opacity: Number(val) / 100 }), 80);
+}
+let appFsTimer = null;
+function changeAppFontSize(val) {
+  $('appFontLbl').textContent = val + ' px';
+  clearTimeout(appFsTimer);
+  appFsTimer = setTimeout(() => savePatch({ fontSize: Number(val) }), 80);
+}
+async function refreshDisplays() {
+  const list = await invoke('list_displays');
+  const sel = $('displaySelect');
+  sel.innerHTML = '';
+  (list || []).forEach(d => {
+    const o = document.createElement('option');
+    o.value = d.index;
+    o.textContent = `${d.label} (${d.width}x${d.height})`;
+    sel.appendChild(o);
+  });
+}
+function moveOverlayDisplay() {
+  const idx = Number($('displaySelect').value || 0);
+  invoke('move_overlay_to_display', { displayIndex: idx }).then(() => {
+    setStatus('Moved Answer Window to Display ' + (idx + 1));
+  }).catch(e => setStatus('Move error: ' + e));
+}
+
+// ── Sessions ──
+async function loadSessions() {
+  const list = await invoke('get_session_summaries');
+  const box = $('sessionsListBox');
+  box.innerHTML = '';
+  if (!list || list.length === 0) {
+    box.innerHTML = '<div style="color:var(--text3); font-size:11.5px;">No saved interviews yet. Your transcripts save here automatically.</div>';
+    $('sessionDetailCard').style.display = 'none';
+    return;
+  }
+  list.forEach((s) => {
+    const el = document.createElement('div');
+    el.className = 'session-item' + (s.index === selectedSessionIndex ? ' active' : '');
+    el.innerHTML = `
+      <div>
+        <div style="font-weight:700; font-size:12px;">${esc(s.name)}</div>
+        <div style="font-size:10.5px; color:var(--text3);">${esc(s.role)} · ${s.qaCount} Q&amp;As</div>
+      </div>
+      <span class="badge">#${s.index + 1}</span>
+    `;
+    el.onclick = () => viewSession(s.index);
+    box.appendChild(el);
+  });
+}
+
+async function viewSession(index) {
+  selectedSessionIndex = index;
+  const sess = await invoke('get_session_detail', { index });
+  if (!sess) return;
+  $('sessionDetailCard').style.display = 'flex';
+  $('sessionDetailTitle').textContent = sess.name || 'Session Transcript';
+  const body = $('sessionQaBody');
+  body.innerHTML = '';
+  (sess.qa || []).forEach((item, idx) => {
+    const row = document.createElement('div');
+    row.style.cssText = 'background:var(--bg); border:1px solid var(--border); border-radius:7px; padding:8px;';
+    if (item.role === 'candidate') {
+      row.innerHTML = `<div style="font-size:10.5px;color:#6ee7b7;font-weight:700;">Your Note ${idx + 1}</div><div style="font-size:11.5px;">${esc(item.text || '')}</div>`;
+    } else {
+      const dur = item.durationSec != null ? ` · ⏱ ${item.durationSec}s` : '';
+      row.innerHTML = `<div style="font-size:11px;color:#7dd3fc;font-weight:700;">Q${idx + 1}${dur}: ${esc(item.question || '')}</div>
+        <div style="font-size:11.5px;margin-top:4px;white-space:pre-wrap;">${esc((item.answer || '').slice(0, 1200))}</div>`;
+    }
+    body.appendChild(row);
+  });
+  document.querySelectorAll('.session-item').forEach((el, i) => el.classList.toggle('active', i === index));
+}
+
+async function startFreshSession() {
+  const res = await invoke('start_new_session');
+  setStatus('Started new interview session: ' + (res.name || ''));
+  loadSessions();
+}
+
+async function exportSelectedSession(format) {
+  try {
+    const out = await invoke('export_session', { index: selectedSessionIndex, format });
+    if (out !== 'cancelled') setStatus('Saved file: ' + out);
+  } catch (e) {
+    setStatus('Export failed: ' + e);
+    alert('Export failed: ' + e);
+  }
+}
+
+// ── Modals ──
+function closeModal(id) { $(id).style.display = 'none'; }
+
+function openSetupGuideModal() {
+  $('setupGuideModal').style.display = 'flex';
+}
+
+async function openMobileModal() {
+  $('mobileModal').style.display = 'flex';
+  const info = await invoke('get_mobile_mirror_info', { preferredIp: $('lanInterfaceSelect').value || null });
+  renderMobileInfo(info);
+}
+async function refreshMobileInfo() {
+  const info = await invoke('get_mobile_mirror_info', { preferredIp: $('lanInterfaceSelect').value || null });
+  renderMobileInfo(info);
+}
+async function toggleMobileServer() {
+  const btn = $('mobileServerToggleBtn');
+  const running = btn.getAttribute('data-running') === '1';
+  const info = running
+    ? await invoke('stop_mobile_mirror')
+    : await invoke('start_mobile_mirror', { preferredIp: $('lanInterfaceSelect').value || null });
+  renderMobileInfo(info);
+}
+async function regenMobileToken() {
+  const info = await invoke('regenerate_mobile_token', { preferredIp: $('lanInterfaceSelect').value || null });
+  renderMobileInfo(info);
+}
+function renderMobileInfo(info) {
+  if (!info) return;
+  const sel = $('lanInterfaceSelect');
+  const curVal = info.activeIp;
+  sel.innerHTML = '';
+  (info.interfaces || []).forEach(ifc => {
+    const o = document.createElement('option');
+    o.value = ifc.address;
+    o.textContent = `${ifc.name} — ${ifc.address}`;
+    sel.appendChild(o);
+  });
+  if (curVal) sel.value = curVal;
+
+  const btn = $('mobileServerToggleBtn');
+  btn.setAttribute('data-running', info.running ? '1' : '0');
+  btn.textContent = info.running ? 'Stop Phone View' : 'Start Phone View';
+  btn.classList.toggle('btn-danger', info.running);
+  btn.classList.toggle('btn-primary', !info.running);
+
+  const cnt = info.connectedClients || 0;
+  $('mobileClientsBadge').textContent = `${cnt} connected`;
+  $('mobileHeaderBadge').textContent = `${cnt} phone${cnt === 1 ? '' : 's'}`;
+  $('mobileQrWrap').style.display = info.running ? 'block' : 'none';
+  if (info.running && info.qrDataUrl) $('mobileQrImg').src = info.qrDataUrl;
+  $('mobileUrlInput').value = info.running ? info.url : '';
+}
+function copyMobileUrl() {
+  const u = $('mobileUrlInput').value;
+  if (u) navigator.clipboard.writeText(u).then(() => setStatus('Copied phone link!'));
+}
+
+async function openPromptModal() {
+  $('promptModal').style.display = 'flex';
+  const txt = await invoke('get_system_prompt_preview');
+  $('promptEditorText').value = txt;
+}
+async function saveCustomPrompt() {
+  await savePatch({ chatgptPromptOverride: $('promptEditorText').value.trim() });
+  closeModal('promptModal');
+  setStatus('Custom instructions saved & active!');
+}
+async function resetCustomPrompt() {
+  await savePatch({ chatgptPromptOverride: '' });
+  closeModal('promptModal');
+  setStatus('Restored natural spoken coaching rules.');
+}
+
+function openDeepseekToolModal() {
+  $('deepseekToolModal').style.display = 'flex';
+}
+async function runDeepseekToolAction() {
+  const mode = $('dsToolMode').value;
+  const input = ($('dsToolQuery').value || '').trim();
+  if (!input) return;
+  $('dsToolOutput').textContent = 'Running DeepSeek ' + mode + '…';
+  try {
+    const res = await invoke('run_deepseek_tool', { mode, input });
+    $('dsToolOutput').textContent = JSON.stringify(res, null, 2);
+  } catch (e) {
+    $('dsToolOutput').textContent = 'Error: ' + e;
+  }
+}
+
+function esc(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function formatAudioMeterText(db) {
+  if (db <= -75) return 'Quiet';
+  if (db <= -48) return 'Soft';
+  if (db <= -25) return 'Clear';
+  return 'Loud';
+}
+
+// ── Init & Event Subscriptions ──
+async function initControl() {
+  buildTechChips();
+  const s = await invoke('get_settings');
+  syncUiFromSettings(s);
+  refreshAudioDevices();
+  refreshDocSummaries();
+  refreshDisplays();
+
+  await listen('settings-updated', (e) => syncUiFromSettings(e.payload));
+
+  await listen('stt-status', (e) => {
+    const d = e.payload || {};
+    isListening = !!d.listening;
+    isPaused = !!d.paused;
+    $('hdrDot').classList.toggle('live', isListening && !isPaused);
+    $('listenBtn').textContent = isListening ? '⏹ End Interview' : '▶ Start Interview';
+    $('listenBtn').classList.toggle('btn-danger', isListening);
+    $('listenBtn').classList.toggle('btn-primary', !isListening);
+    $('pauseBtn').disabled = !isListening;
+    $('pauseBtn').textContent = isPaused ? '▶ Resume Mic' : '⏸ Pause Mic';
+    if (d.error) setStatus('⚠ Voice check: ' + d.error);
+    else if (isListening) setStatus('🎙️ Listening live to interview');
+  });
+
+  await listen('audio-level', (e) => {
+    const d = e.payload || {};
+    const sysDb = Math.round(d.sysDb ?? -100);
+    const micDb = Math.round(d.micDb ?? -100);
+    $('sysDbLbl').textContent = formatAudioMeterText(sysDb);
+    $('micDbLbl').textContent = formatAudioMeterText(micDb);
+    $('sysVuFill').style.width = Math.max(0, Math.min(100, (sysDb + 75) * 1.4)) + '%';
+    $('micVuFill').style.width = Math.max(0, Math.min(100, (micDb + 75) * 1.4)) + '%';
+
+    const bars = document.querySelectorAll('#waveformBox .wf-bar');
+    const energy = Math.max(d.sysRms || 0, d.micRms || 0);
+    bars.forEach((b, i) => {
+      const h = isListening ? Math.min(18, 4 + energy * 180 * (0.6 + ((i * 7) % 5) * 0.22)) : 4;
+      b.style.height = h + 'px';
+    });
+  });
+
+  await listen('transcript-update', (e) => {
+    const d = e.payload || {};
+    const box = $('transcriptBox');
+    let html = '';
+    if (d.interviewerText) {
+      html += `<div class="t-interviewer"><strong>Interviewer:</strong> ${esc(d.interviewerText)}</div>`;
+    }
+    if (d.candidateText) {
+      html += `<div class="t-candidate"><strong>You:</strong> ${esc(d.candidateText)}</div>`;
+    }
+    box.innerHTML = html || '<div style="color:var(--text3);font-size:11.5px;">Listening cleanly…</div>';
+    box.scrollTop = box.scrollHeight;
+  });
+
+  await listen('pending-question', (e) => {
+    $('livePendingBox').style.display = 'flex';
+    $('livePendingEdit').value = e.payload?.question || '';
+  });
+  await listen('pending-cleared', () => { $('livePendingBox').style.display = 'none'; });
+  await listen('pending-rejected', () => { $('livePendingBox').style.display = 'none'; });
+  await listen('ai-status', (e) => setStatus(String(e.payload || '')));
+  await listen('click-through-changed', (e) => {
+    $('clickThroughToggleApp').checked = !!e.payload?.enabled;
+  });
+  await listen('overlay-visibility-changed', (e) => {
+    const vis = !!e.payload?.visible;
+    $('overlayToggleTopBtn').textContent = vis ? '👁️ Visible' : '👁️ Hidden';
+  });
+  await listen('mobile-clients-changed', (e) => {
+    const cnt = e.payload?.count || 0;
+    $('mobileClientsBadge').textContent = `${cnt} connected`;
+    $('mobileHeaderBadge').textContent = `${cnt} phone${cnt === 1 ? '' : 's'}`;
+  });
+  await listen('rag-index-status', (e) => {
+    const d = e.payload || {};
+    if (d.message) $('ragIndexStatusText').textContent = d.message;
+  });
+  await listen('docs-updated', (e) => {
+    renderDocSummariesData(e.payload || {});
+  });
+}
+
+initControl();
+</script>
+</body>
+</html>

@@ -1,0 +1,1766 @@
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use chrono::Utc;
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{SampleFormat, StreamConfig};
+use futures_util::{SinkExt, StreamExt};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter};
+use tokio::sync::{mpsc, watch};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::tungstenite::Message;
+
+use crate::mobile_mirror::MobileMirror;
+use crate::models::{AppSettings, AudioDeviceItem, AudioDeviceList};
+use crate::storage::StorageManager;
+
+const TARGET_SAMPLE_RATE: u32 = 16_000;
+const CHUNK_SAMPLES: usize = 320; // 20ms @ 16kHz -> ultra-low latency streaming
+const MAX_TRANSCRIPT_CHARS: usize = 8_000;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SttStatusPayload {
+    pub listening: bool,
+    pub paused: bool,
+    pub mic_label: String,
+    pub sys_label: String,
+    pub engine: String,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptUpdatePayload {
+    pub interviewer_text: String,
+    pub candidate_text: String,
+    pub current_turn: String,
+    pub is_final: bool,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioLevelPayload {
+    pub mic_db: f64,
+    pub sys_db: f64,
+    pub mic_rms: f32,
+    pub sys_rms: f32,
+    pub interviewer_speaking: bool,
+}
+
+pub fn list_audio_devices() -> AudioDeviceList {
+    let host = cpal::default_host();
+    let default_in = host
+        .default_input_device()
+        .and_then(|d| d.name().ok())
+        .unwrap_or_default();
+    let default_out = host
+        .default_output_device()
+        .and_then(|d| d.name().ok())
+        .unwrap_or_default();
+
+    let mut mics = vec![AudioDeviceItem {
+        id: "default".to_string(),
+        label: if default_in.is_empty() {
+            "System Default Microphone".to_string()
+        } else {
+            format!("Default — {}", default_in)
+        },
+        is_default: true,
+    }];
+
+    if let Ok(devs) = host.input_devices() {
+        let mut seen = HashSet::new();
+        for dev in devs {
+            if let Ok(name) = dev.name() {
+                if !name.trim().is_empty() && seen.insert(name.clone()) {
+                    mics.push(AudioDeviceItem {
+                        id: name.clone(),
+                        label: name,
+                        is_default: false,
+                    });
+                }
+            }
+        }
+    }
+
+    let mut outputs = vec![AudioDeviceItem {
+        id: "desktop".to_string(),
+        label: if default_out.is_empty() {
+            "System Default Desktop Audio (WASAPI Loopback)".to_string()
+        } else {
+            format!("Default Desktop Loopback — {}", default_out)
+        },
+        is_default: true,
+    }];
+
+    if let Ok(devs) = host.output_devices() {
+        let mut seen = HashSet::new();
+        for dev in devs {
+            if let Ok(name) = dev.name() {
+                if !name.trim().is_empty() && seen.insert(name.clone()) {
+                    outputs.push(AudioDeviceItem {
+                        id: name.clone(),
+                        label: format!("{} (Loopback)", name),
+                        is_default: false,
+                    });
+                }
+            }
+        }
+    }
+
+    AudioDeviceList { mics, outputs }
+}
+
+struct LinearResampler {
+    in_rate: f64,
+    out_rate: f64,
+    frac_pos: f64,
+    prev_sample: f32,
+    has_prev: bool,
+    pcm_buf: Vec<u8>,
+}
+
+impl LinearResampler {
+    fn new(in_rate: u32, out_rate: u32) -> Self {
+        Self {
+            in_rate: (in_rate.max(8_000)) as f64,
+            out_rate: (out_rate.max(8_000)) as f64,
+            frac_pos: 0.0,
+            prev_sample: 0.0,
+            has_prev: false,
+            pcm_buf: Vec::with_capacity(CHUNK_SAMPLES * 2),
+        }
+    }
+
+    fn process_mono(&mut self, samples: &[f32], tx: &mpsc::Sender<Vec<u8>>) {
+        if samples.is_empty() {
+            return;
+        }
+        let step = self.in_rate / self.out_rate;
+
+        if (self.in_rate - self.out_rate).abs() < 1.0 {
+            for &s in samples {
+                self.push_i16(s, tx);
+            }
+            return;
+        }
+
+        if !self.has_prev {
+            self.prev_sample = samples[0];
+            self.has_prev = true;
+        }
+
+        let len = samples.len();
+        let mut idx = self.frac_pos;
+        while (idx as usize) < len {
+            let i0 = idx.floor() as isize;
+            let frac = (idx - idx.floor()) as f32;
+            let s0 = if i0 < 0 {
+                self.prev_sample
+            } else {
+                samples[i0 as usize]
+            };
+            let s1 = samples[((i0 + 1).max(0) as usize).min(len - 1)];
+            let interp = s0 + (s1 - s0) * frac;
+            self.push_i16(interp, tx);
+            idx += step;
+        }
+        self.frac_pos = idx - (len as f64);
+        self.prev_sample = *samples.last().unwrap_or(&0.0);
+    }
+
+    #[inline]
+    fn push_i16(&mut self, sample: f32, tx: &mpsc::Sender<Vec<u8>>) {
+        let clamped = sample.clamp(-1.0, 1.0);
+        let q = if clamped < 0.0 {
+            (clamped * 32768.0) as i16
+        } else {
+            (clamped * 32767.0) as i16
+        };
+        self.pcm_buf.extend_from_slice(&q.to_le_bytes());
+        if self.pcm_buf.len() >= CHUNK_SAMPLES * 2 {
+            let chunk = std::mem::replace(&mut self.pcm_buf, Vec::with_capacity(CHUNK_SAMPLES * 2));
+            let _ = tx.try_send(chunk);
+        }
+    }
+}
+
+fn downmix_and_rms<T, F>(data: &[T], channels: usize, to_f32: F, out: &mut Vec<f32>) -> f32
+where
+    F: Fn(&T) -> f32,
+{
+    let ch = channels.max(1);
+    let frames = data.len() / ch;
+    out.clear();
+    out.reserve(frames);
+    let mut sum_sq = 0.0f64;
+    for frame in data.chunks_exact(ch) {
+        let mut acc = 0.0f32;
+        for s in frame {
+            acc += to_f32(s);
+        }
+        let mono = acc / (ch as f32);
+        sum_sq += (mono as f64) * (mono as f64);
+        out.push(mono);
+    }
+    if frames == 0 {
+        0.0
+    } else {
+        (sum_sq / (frames as f64)).sqrt() as f32
+    }
+}
+
+fn rms_to_db(rms: f32) -> f64 {
+    if rms <= 1e-6 {
+        -100.0
+    } else {
+        (20.0 * (rms as f64).log10()).max(-100.0)
+    }
+}
+
+fn build_cpal_capture_stream(
+    device: &cpal::Device,
+    config: &StreamConfig,
+    format: SampleFormat,
+    resampler_rate: u32,
+    tx: mpsc::Sender<Vec<u8>>,
+    rms_bits: Arc<AtomicU32>,
+    paused: Arc<AtomicBool>,
+    apply_paused: bool,
+) -> Result<cpal::Stream, String> {
+    let channels = config.channels as usize;
+    let resampler = Arc::new(Mutex::new(LinearResampler::new(resampler_rate, TARGET_SAMPLE_RATE)));
+    let err_fn = |err| {
+        eprintln!("[Audio cpal] Stream error: {}", err);
+    };
+
+    let stream = match format {
+        SampleFormat::F32 => {
+            let mut mono_buf = Vec::with_capacity(2048);
+            device.build_input_stream(
+                config,
+                move |data: &[f32], _| {
+                    if apply_paused && paused.load(Ordering::Relaxed) {
+                        rms_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+                        return;
+                    }
+                    let rms = downmix_and_rms(data, channels, |&s| s, &mut mono_buf);
+                    rms_bits.store(rms.to_bits(), Ordering::Relaxed);
+                    if let Ok(mut rs) = resampler.lock() {
+                        rs.process_mono(&mono_buf, &tx);
+                    }
+                },
+                err_fn,
+                None,
+            )
+        }
+        SampleFormat::I16 => {
+            let mut mono_buf = Vec::with_capacity(2048);
+            device.build_input_stream(
+                config,
+                move |data: &[i16], _| {
+                    if apply_paused && paused.load(Ordering::Relaxed) {
+                        rms_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+                        return;
+                    }
+                    let rms = downmix_and_rms(
+                        data,
+                        channels,
+                        |&s| (s as f32) / 32768.0,
+                        &mut mono_buf,
+                    );
+                    rms_bits.store(rms.to_bits(), Ordering::Relaxed);
+                    if let Ok(mut rs) = resampler.lock() {
+                        rs.process_mono(&mono_buf, &tx);
+                    }
+                },
+                err_fn,
+                None,
+            )
+        }
+        SampleFormat::U16 => {
+            let mut mono_buf = Vec::with_capacity(2048);
+            device.build_input_stream(
+                config,
+                move |data: &[u16], _| {
+                    if apply_paused && paused.load(Ordering::Relaxed) {
+                        rms_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+                        return;
+                    }
+                    let rms = downmix_and_rms(
+                        data,
+                        channels,
+                        |&s| ((s as f32) - 32768.0) / 32768.0,
+                        &mut mono_buf,
+                    );
+                    rms_bits.store(rms.to_bits(), Ordering::Relaxed);
+                    if let Ok(mut rs) = resampler.lock() {
+                        rs.process_mono(&mono_buf, &tx);
+                    }
+                },
+                err_fn,
+                None,
+            )
+        }
+        other => {
+            return Err(format!("Unsupported sample format: {:?}", other));
+        }
+    }
+    .map_err(|e| format!("Failed building audio stream: {}", e))?;
+
+    stream
+        .play()
+        .map_err(|e| format!("Failed starting audio stream: {}", e))?;
+    Ok(stream)
+}
+
+#[derive(Default)]
+struct TranscriptBuffer {
+    interviewer_final: String,
+    interviewer_interim: String,
+    interviewer_turn: String,
+    interviewer_turn_finalized: bool,
+    candidate_final: String,
+    candidate_interim: String,
+    pending_question: Option<String>,
+    last_dispatched_q: String,
+    last_dispatched_ms: u64,
+    last_text_activity_ms: u64,
+}
+
+impl TranscriptBuffer {
+    fn full_interviewer(&self) -> String {
+        join_clean(&self.interviewer_final, &self.interviewer_interim)
+    }
+
+    fn full_candidate(&self) -> String {
+        join_clean(&self.candidate_final, &self.candidate_interim)
+    }
+
+    fn current_turn_text(&self) -> String {
+        join_clean(&self.interviewer_turn, &self.interviewer_interim)
+    }
+}
+
+fn join_clean(a: &str, b: &str) -> String {
+    let a = a.trim();
+    let b = b.trim();
+    if a.is_empty() {
+        b.to_string()
+    } else if b.is_empty() {
+        a.to_string()
+    } else {
+        format!("{} {}", a, b)
+    }
+}
+
+fn append_capped(prev: &mut String, add: &str) {
+    let clean = add.trim();
+    if clean.is_empty() {
+        return;
+    }
+    let merged = merge_overlapping_phrases(prev, clean);
+    *prev = if merged.chars().count() > MAX_TRANSCRIPT_CHARS {
+        let skip = merged.chars().count() - MAX_TRANSCRIPT_CHARS;
+        merged.chars().skip(skip).collect()
+    } else {
+        merged
+    };
+}
+
+/// Merges overlapping boundary words between successive transcript chunks
+/// so streaming chunk boundaries never duplicate trailing/leading phrases.
+pub fn merge_overlapping_phrases(existing: &str, incoming: &str) -> String {
+    let prev = existing.trim();
+    let next = incoming.trim();
+    if prev.is_empty() {
+        return next.to_string();
+    }
+    if next.is_empty() {
+        return prev.to_string();
+    }
+    let prev_words: Vec<&str> = prev.split_whitespace().collect();
+    let next_words: Vec<&str> = next.split_whitespace().collect();
+    let max_overlap = prev_words.len().min(next_words.len()).min(8);
+
+    let norm = |w: &str| -> String {
+        w.chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_lowercase()
+    };
+
+    for k in (1..=max_overlap).rev() {
+        let tail = &prev_words[prev_words.len() - k..];
+        let head = &next_words[..k];
+        if tail.iter().zip(head.iter()).all(|(a, b)| norm(a) == norm(b) && !norm(a).is_empty()) {
+            let rest = next_words[k..].join(" ");
+            return if rest.is_empty() {
+                prev.to_string()
+            } else {
+                format!("{} {}", prev, rest)
+            };
+        }
+    }
+    format!("{} {}", prev, next)
+}
+
+/// Cleans verbal fillers, stutters, and duplicate adjacent words before sending to AI.
+pub fn clean_question_for_ai(raw: &str) -> String {
+    let fillers: HashSet<&'static str> = [
+        "um", "uh", "ah", "er", "erm", "hmm", "hm", "uhh", "umm", "you know",
+    ]
+    .into_iter()
+    .collect();
+
+    let mut out: Vec<String> = Vec::new();
+    let mut prev_norm = String::new();
+    for tok in raw.split_whitespace() {
+        let stripped = tok
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase();
+        if stripped.is_empty() {
+            continue;
+        }
+        if fillers.contains(stripped.as_str()) {
+            continue;
+        }
+        if stripped == prev_norm && stripped.len() > 1 {
+            continue;
+        }
+        prev_norm = stripped;
+        out.push(tok.to_string());
+    }
+    out.join(" ").trim().to_string()
+}
+
+pub fn is_valid_question(text: &str) -> bool {
+    let clean = text.trim();
+    if clean.len() < 4 {
+        return false;
+    }
+    let lower = clean.to_lowercase();
+    let trivial: HashSet<&'static str> = [
+        "hello", "hi", "hey", "okay", "ok", "yeah", "yes", "no", "right",
+        "sure", "alright", "thanks", "thank you", "good morning", "good evening",
+        "can you hear me", "uh huh", "mm hmm",
+    ]
+    .into_iter()
+    .collect();
+    if trivial.contains(lower.trim_end_matches(|c: char| !c.is_alphanumeric())) {
+        return false;
+    }
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    if words.iter().all(|w| trivial.contains(w.trim_matches(|c: char| !c.is_alphanumeric()))) {
+        return false;
+    }
+    words.len() >= 2 || clean.contains('?')
+}
+
+fn now_ms() -> u64 {
+    Utc::now().timestamp_millis().max(0) as u64
+}
+
+pub struct AudioSttEngine {
+    listening: AtomicBool,
+    paused: Arc<AtomicBool>,
+    mic_rms_bits: Arc<AtomicU32>,
+    sys_rms_bits: Arc<AtomicU32>,
+    last_loud_ms: Arc<AtomicU64>,
+    interviewer_speaking: Arc<AtomicBool>,
+    long_q_mode: AtomicBool,
+    transcripts: Arc<Mutex<TranscriptBuffer>>,
+    stop_tx: Mutex<Option<watch::Sender<bool>>>,
+    audio_cmd_tx: Mutex<Option<std::sync::mpsc::Sender<AudioThreadCmd>>>,
+    on_auto_ask: Mutex<Option<Arc<dyn Fn(String, bool) + Send + Sync>>>,
+    active_mic_label: Mutex<String>,
+    active_sys_label: Mutex<String>,
+}
+
+enum AudioThreadCmd {
+    Stop,
+}
+
+impl AudioSttEngine {
+    pub fn new() -> Self {
+        Self {
+            listening: AtomicBool::new(false),
+            paused: Arc::new(AtomicBool::new(false)),
+            mic_rms_bits: Arc::new(AtomicU32::new(0.0f32.to_bits())),
+            sys_rms_bits: Arc::new(AtomicU32::new(0.0f32.to_bits())),
+            last_loud_ms: Arc::new(AtomicU64::new(0)),
+            interviewer_speaking: Arc::new(AtomicBool::new(false)),
+            long_q_mode: AtomicBool::new(false),
+            transcripts: Arc::new(Mutex::new(TranscriptBuffer::default())),
+            stop_tx: Mutex::new(None),
+            audio_cmd_tx: Mutex::new(None),
+            on_auto_ask: Mutex::new(None),
+            active_mic_label: Mutex::new(String::new()),
+            active_sys_label: Mutex::new(String::new()),
+        }
+    }
+
+    pub fn is_listening(&self) -> bool {
+        self.listening.load(Ordering::Relaxed)
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Relaxed)
+    }
+
+    pub fn toggle_mic_pause(&self, app: &AppHandle, storage: &StorageManager) -> bool {
+        let next = !self.paused.load(Ordering::Relaxed);
+        self.paused.store(next, Ordering::Relaxed);
+        self.emit_status(app, storage, "");
+        next
+    }
+
+    pub fn set_long_q_mode(&self, enabled: bool) {
+        self.long_q_mode.store(enabled, Ordering::Relaxed);
+    }
+
+    pub fn get_interviewer_text(&self) -> String {
+        self.transcripts
+            .lock()
+            .map(|t| t.full_interviewer())
+            .unwrap_or_default()
+    }
+
+    pub fn get_current_turn_question(&self) -> String {
+        self.transcripts
+            .lock()
+            .map(|t| clean_question_for_ai(&t.current_turn_text()))
+            .unwrap_or_default()
+    }
+
+    pub fn get_pending_question(&self) -> Option<String> {
+        self.transcripts
+            .lock()
+            .ok()
+            .and_then(|t| t.pending_question.clone())
+    }
+
+    pub fn ensure_pending_for_staged(&self, app: &AppHandle, mobile: &MobileMirror) -> String {
+        let q = {
+            let Ok(mut t) = self.transcripts.lock() else {
+                return String::new();
+            };
+            if let Some(existing) = &t.pending_question {
+                existing.clone()
+            } else {
+                let initial = clean_question_for_ai(&t.current_turn_text());
+                t.pending_question = Some(initial.clone());
+                initial
+            }
+        };
+        let _ = app.emit("pending-question", json!({ "question": q }));
+        mobile.on_pending_question(&q);
+        q
+    }
+
+    pub fn clear_turn_and_pending(&self, app: &AppHandle, mobile: &MobileMirror) {
+        if let Ok(mut t) = self.transcripts.lock() {
+            t.pending_question = None;
+            t.interviewer_turn.clear();
+            t.interviewer_interim.clear();
+            t.interviewer_turn_finalized = false;
+        }
+        let _ = app.emit("pending-cleared", json!({}));
+        mobile.on_pending_cleared();
+    }
+
+    pub fn consume_pending_or_turn(&self, app: &AppHandle, mobile: &MobileMirror) -> Option<String> {
+        let picked = {
+            let Ok(mut t) = self.transcripts.lock() else {
+                return None;
+            };
+            if let Some(p) = t.pending_question.take() {
+                t.interviewer_turn.clear();
+                t.interviewer_interim.clear();
+                t.interviewer_turn_finalized = false;
+                t.last_dispatched_q = p.clone();
+                t.last_dispatched_ms = now_ms();
+                Some(p)
+            } else {
+                let turn = clean_question_for_ai(&t.current_turn_text());
+                if !turn.is_empty() {
+                    t.interviewer_turn.clear();
+                    t.interviewer_interim.clear();
+                    t.interviewer_turn_finalized = false;
+                    t.last_dispatched_q = turn.clone();
+                    t.last_dispatched_ms = now_ms();
+                    Some(turn)
+                } else {
+                    None
+                }
+            }
+        };
+        if picked.is_some() {
+            let _ = app.emit("pending-cleared", json!({}));
+            mobile.on_pending_cleared();
+        }
+        picked
+    }
+
+    pub fn reject_pending(&self, app: &AppHandle, mobile: &MobileMirror) {
+        let rejected = {
+            let Ok(mut t) = self.transcripts.lock() else {
+                return;
+            };
+            let q = t
+                .pending_question
+                .take()
+                .unwrap_or_else(|| t.current_turn_text());
+            t.interviewer_turn.clear();
+            t.interviewer_interim.clear();
+            t.interviewer_turn_finalized = false;
+            q
+        };
+        let _ = app.emit("pending-rejected", json!({ "question": rejected }));
+        mobile.on_pending_rejected(&rejected);
+    }
+
+    pub fn clear_transcripts(&self, app: &AppHandle, mobile: &MobileMirror) {
+        if let Ok(mut t) = self.transcripts.lock() {
+            *t = TranscriptBuffer::default();
+        }
+        let _ = app.emit(
+            "transcript-update",
+            TranscriptUpdatePayload {
+                interviewer_text: String::new(),
+                candidate_text: String::new(),
+                current_turn: String::new(),
+                is_final: true,
+                source: "clear".to_string(),
+            },
+        );
+        let _ = app.emit("pending-cleared", json!({}));
+        mobile.on_interviewer_interim("");
+        mobile.on_pending_cleared();
+    }
+
+    pub fn set_auto_ask_handler<F>(&self, handler: F)
+    where
+        F: Fn(String, bool) + Send + Sync + 'static,
+    {
+        if let Ok(mut slot) = self.on_auto_ask.lock() {
+            *slot = Some(Arc::new(handler));
+        }
+    }
+
+    fn emit_status(&self, app: &AppHandle, storage: &StorageManager, err: &str) {
+        let settings = storage.get_settings();
+        let mic_label = self
+            .active_mic_label
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default();
+        let sys_label = self
+            .active_sys_label
+            .lock()
+            .map(|s| s.clone())
+            .unwrap_or_default();
+        let payload = SttStatusPayload {
+            listening: self.listening.load(Ordering::Relaxed),
+            paused: self.paused.load(Ordering::Relaxed),
+            mic_label,
+            sys_label,
+            engine: settings.stt_engine,
+            error: err.to_string(),
+        };
+        let _ = app.emit("stt-status", payload);
+    }
+
+    pub fn stop_listening(&self, app: &AppHandle, storage: &StorageManager, mobile: &MobileMirror) {
+        self.listening.store(false, Ordering::Relaxed);
+        self.paused.store(false, Ordering::Relaxed);
+        self.interviewer_speaking.store(false, Ordering::Relaxed);
+        if let Ok(mut tx_opt) = self.stop_tx.lock() {
+            if let Some(tx) = tx_opt.take() {
+                let _ = tx.send(true);
+            }
+        }
+        if let Ok(mut cmd_opt) = self.audio_cmd_tx.lock() {
+            if let Some(tx) = cmd_opt.take() {
+                let _ = tx.send(AudioThreadCmd::Stop);
+            }
+        }
+        mobile.update_state_patch(json!({ "micListening": false }));
+        self.emit_status(app, storage, "");
+    }
+
+    pub fn start_listening(
+        self: &Arc<Self>,
+        app: AppHandle,
+        storage: Arc<StorageManager>,
+        mobile: Arc<MobileMirror>,
+    ) -> Result<(), String> {
+        self.stop_listening(&app, &storage, &mobile);
+
+        let settings = storage.get_settings();
+        let engine_id = settings.stt_engine.trim().to_lowercase();
+        let is_gemini_stt = engine_id.contains("gemini");
+
+        let api_key = if is_gemini_stt {
+            if !settings.gemini_stt_api_key.trim().is_empty() {
+                settings.gemini_stt_api_key.trim().to_string()
+            } else if let Some(k) = settings.api_keys.get("gemini").filter(|k| !k.trim().is_empty()) {
+                k.trim().to_string()
+            } else {
+                String::new()
+            }
+        } else if !settings.deepgram_api_key.trim().is_empty() {
+            settings.deepgram_api_key.trim().to_string()
+        } else {
+            settings
+                .api_keys
+                .get("deepgram")
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default()
+        };
+
+        if api_key.is_empty() {
+            let msg = if is_gemini_stt {
+                "Missing Gemini Live STT API key. Add your Gemini key in AI Models & STT settings."
+            } else {
+                "Missing Deepgram API key. Add your Deepgram key in AI Models & STT settings."
+            };
+            self.emit_status(&app, &storage, msg);
+            return Err(msg.to_string());
+        }
+
+        let (stop_tx, stop_rx) = watch::channel(false);
+        if let Ok(mut slot) = self.stop_tx.lock() {
+            *slot = Some(stop_tx);
+        }
+
+        let (mic_tx, mic_rx) = mpsc::channel::<Vec<u8>>(96);
+        let (sys_tx, sys_rx) = mpsc::channel::<Vec<u8>>(96);
+        let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<AudioThreadCmd>();
+        if let Ok(mut slot) = self.audio_cmd_tx.lock() {
+            *slot = Some(cmd_tx);
+        }
+
+        let practice_mode = settings.practice_mode;
+        let selected_mic = settings.selected_mic_device_id.clone();
+        let selected_sys = settings.selected_sys_device_id.clone();
+        let mic_rms_bits = self.mic_rms_bits.clone();
+        let sys_rms_bits = self.sys_rms_bits.clone();
+        let paused_flag = Arc::clone(&self.paused);
+
+        let (init_tx, init_rx) = std::sync::mpsc::channel::<Result<(String, String), String>>();
+
+        // Dedicated OS thread owns cpal::Stream handles (!Send on some targets & COM clean)
+        std::thread::Builder::new()
+            .name("wasapi-capture-thread".to_string())
+            .spawn(move || {
+                let host = cpal::default_host();
+
+                let mic_dev = if selected_mic.is_empty() || selected_mic == "default" {
+                    host.default_input_device()
+                } else {
+                    host.input_devices()
+                        .ok()
+                        .and_then(|mut it| it.find(|d| d.name().ok().as_deref() == Some(&selected_mic)))
+                        .or_else(|| host.default_input_device())
+                };
+
+                let Some(mic_dev) = mic_dev else {
+                    let _ = init_tx.send(Err("No microphone input device found.".to_string()));
+                    return;
+                };
+                let mic_label = mic_dev.name().unwrap_or_else(|_| "Microphone".to_string());
+
+                let mic_stream = match mic_dev.default_input_config() {
+                    Ok(supported) => {
+                        let format = supported.sample_format();
+                        let rate = supported.sample_rate().0;
+                        let cfg: StreamConfig = supported.into();
+                        build_cpal_capture_stream(
+                            &mic_dev,
+                            &cfg,
+                            format,
+                            rate,
+                            mic_tx,
+                            mic_rms_bits,
+                            paused_flag.clone(),
+                            true,
+                        )
+                    }
+                    Err(e) => Err(format!("Mic default config error: {}", e)),
+                };
+
+                let _mic_stream = match mic_stream {
+                    Ok(s) => s,
+                    Err(e) => {
+                        let _ = init_tx.send(Err(e));
+                        return;
+                    }
+                };
+
+                let mut sys_label = if practice_mode {
+                    "Practice Mode (Mic Only)".to_string()
+                } else {
+                    "System Audio Unavailable".to_string()
+                };
+                let mut _sys_stream: Option<cpal::Stream> = None;
+
+                if !practice_mode {
+                    let sys_dev = if selected_sys.is_empty() || selected_sys == "desktop" {
+                        host.default_output_device()
+                    } else {
+                        host.output_devices()
+                            .ok()
+                            .and_then(|mut it| {
+                                it.find(|d| d.name().ok().as_deref() == Some(&selected_sys))
+                            })
+                            .or_else(|| host.default_output_device())
+                    };
+                    if let Some(out_dev) = sys_dev {
+                        let dev_name = out_dev
+                            .name()
+                            .unwrap_or_else(|_| "Desktop Output Loopback".to_string());
+                        let loop_cfg_res = out_dev
+                            .default_output_config()
+                            .or_else(|_| out_dev.default_input_config());
+                        if let Ok(supported) = loop_cfg_res {
+                            let format = supported.sample_format();
+                            let rate = supported.sample_rate().0;
+                            let cfg: StreamConfig = supported.into();
+                            match build_cpal_capture_stream(
+                                &out_dev,
+                                &cfg,
+                                format,
+                                rate,
+                                sys_tx,
+                                sys_rms_bits,
+                                paused_flag,
+                                false,
+                            ) {
+                                Ok(stream) => {
+                                    _sys_stream = Some(stream);
+                                    sys_label = format!("WASAPI Loopback — {}", dev_name);
+                                }
+                                Err(err) => {
+                                    sys_label = format!("Loopback Error: {}", err);
+                                }
+                            }
+                        } else if let Err(err) = loop_cfg_res {
+                            sys_label = format!("Loopback Config Error: {}", err);
+                        }
+                    }
+                }
+
+                let _ = init_tx.send(Ok((mic_label, sys_label)));
+
+                loop {
+                    match cmd_rx.recv_timeout(std::time::Duration::from_millis(60)) {
+                        Ok(AudioThreadCmd::Stop)
+                        | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    }
+                }
+            })
+            .map_err(|e| format!("Failed spawning audio thread: {}", e))?;
+
+        // Pre-connect WebSocket STT workers in parallel while WASAPI hardware initializes
+        self.listening.store(true, Ordering::Relaxed);
+        self.paused.store(false, Ordering::Relaxed);
+        self.last_loud_ms.store(now_ms(), Ordering::Relaxed);
+
+        if practice_mode {
+            self.spawn_stt_worker(
+                app.clone(),
+                storage.clone(),
+                mobile.clone(),
+                "interviewer".to_string(),
+                engine_id.clone(),
+                api_key.clone(),
+                mic_rx,
+                stop_rx.clone(),
+            );
+            drop(sys_rx);
+        } else {
+            self.spawn_stt_worker(
+                app.clone(),
+                storage.clone(),
+                mobile.clone(),
+                "interviewer".to_string(),
+                engine_id.clone(),
+                api_key.clone(),
+                sys_rx,
+                stop_rx.clone(),
+            );
+            self.spawn_stt_worker(
+                app.clone(),
+                storage.clone(),
+                mobile.clone(),
+                "candidate".to_string(),
+                engine_id.clone(),
+                api_key.clone(),
+                mic_rx,
+                stop_rx.clone(),
+            );
+        }
+
+        let (mic_label, sys_label) = match init_rx
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .map_err(|_| "Timed out initializing Windows WASAPI audio capture.".to_string())
+            .and_then(|r| r)
+        {
+            Ok(pair) => pair,
+            Err(e) => {
+                self.stop_listening(&app, &storage, &mobile);
+                self.emit_status(&app, &storage, &e);
+                return Err(e);
+            }
+        };
+
+        if let Ok(mut s) = self.active_mic_label.lock() {
+            *s = mic_label;
+        }
+        if let Ok(mut s) = self.active_sys_label.lock() {
+            *s = sys_label;
+        }
+
+        mobile.update_state_patch(json!({ "micListening": true }));
+        self.emit_status(&app, &storage, "");
+
+        // Spawn acoustic level & auto-send silence trigger task
+        self.spawn_meter_and_silence_loop(app, storage, mobile, stop_rx);
+
+        Ok(())
+    }
+
+    fn spawn_meter_and_silence_loop(
+        self: &Arc<Self>,
+        app: AppHandle,
+        storage: Arc<StorageManager>,
+        mobile: Arc<MobileMirror>,
+        mut stop_rx: watch::Receiver<bool>,
+    ) {
+        let engine = Arc::clone(self);
+        tauri::async_runtime::spawn(async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_millis(30));
+            let mut emit_divider = 0u8;
+            loop {
+                tokio::select! {
+                    _ = ticker.tick() => {}
+                    _ = stop_rx.changed() => {
+                        if *stop_rx.borrow() { break; }
+                    }
+                }
+                if !engine.listening.load(Ordering::Relaxed) {
+                    break;
+                }
+
+                let settings = storage.get_settings();
+                let mic_rms = f32::from_bits(engine.mic_rms_bits.load(Ordering::Relaxed));
+                let sys_rms = f32::from_bits(engine.sys_rms_bits.load(Ordering::Relaxed));
+                let mic_db = rms_to_db(mic_rms);
+                let sys_db = rms_to_db(sys_rms);
+
+                let active_db = if settings.practice_mode { mic_db } else { sys_db };
+                let now = now_ms();
+                let speaking_now = active_db > settings.silence_threshold_db;
+                if speaking_now {
+                    engine.last_loud_ms.store(now, Ordering::Relaxed);
+                }
+                engine
+                    .interviewer_speaking
+                    .store(speaking_now, Ordering::Relaxed);
+
+                emit_divider = emit_divider.wrapping_add(1);
+                if emit_divider % 2 == 0 {
+                    let _ = app.emit(
+                        "audio-level",
+                        AudioLevelPayload {
+                            mic_db,
+                            sys_db,
+                            mic_rms,
+                            sys_rms,
+                            interviewer_speaking: speaking_now,
+                        },
+                    );
+                }
+
+                // Evaluate ultra-snappy trigger (server-finalized utterances dispatch regardless of background noise floor)
+                if !engine.long_q_mode.load(Ordering::Relaxed) {
+                    let turn_finalized = engine
+                        .transcripts
+                        .lock()
+                        .map(|t| t.interviewer_turn_finalized && !t.interviewer_turn.trim().is_empty())
+                        .unwrap_or(false);
+                    let last_loud = engine.last_loud_ms.load(Ordering::Relaxed);
+                    if turn_finalized
+                        || (!speaking_now && now.saturating_sub(last_loud) >= settings.silence_delay_ms.max(200))
+                    {
+                        engine.maybe_dispatch_turn(&app, &storage, &mobile, now);
+                    }
+                }
+            }
+        });
+    }
+
+    fn maybe_dispatch_turn(
+        &self,
+        app: &AppHandle,
+        storage: &StorageManager,
+        mobile: &MobileMirror,
+        now: u64,
+    ) {
+        let settings = storage.get_settings();
+        let staged_count = mobile.get_staged_count();
+        enum Action {
+            AutoAsk(String),
+            Pending(String),
+            None,
+        }
+
+        let action = {
+            let Ok(mut t) = self.transcripts.lock() else {
+                return;
+            };
+            let turn_raw = t.current_turn_text();
+            if turn_raw.is_empty() {
+                return;
+            }
+            if !t.interviewer_turn_finalized && now.saturating_sub(t.last_text_activity_ms) < 220 {
+                return;
+            }
+            let cleaned = clean_question_for_ai(&turn_raw);
+            if !is_valid_question(&cleaned) {
+                if !t.interviewer_turn.is_empty() && now.saturating_sub(t.last_text_activity_ms) > 2000 {
+                    t.interviewer_turn.clear();
+                    t.interviewer_interim.clear();
+                    t.interviewer_turn_finalized = false;
+                }
+                return;
+            }
+            if cleaned == t.last_dispatched_q && now.saturating_sub(t.last_dispatched_ms) < 5000 {
+                t.interviewer_turn.clear();
+                t.interviewer_interim.clear();
+                t.interviewer_turn_finalized = false;
+                return;
+            }
+
+            if settings.auto_send && staged_count == 0 {
+                t.interviewer_turn.clear();
+                t.interviewer_interim.clear();
+                t.interviewer_turn_finalized = false;
+                t.last_dispatched_q = cleaned.clone();
+                t.last_dispatched_ms = now;
+                Action::AutoAsk(cleaned)
+            } else if t.pending_question.as_deref() != Some(&cleaned) {
+                t.pending_question = Some(cleaned.clone());
+                t.interviewer_turn_finalized = false;
+                Action::Pending(cleaned)
+            } else {
+                Action::None
+            }
+        };
+
+        match action {
+            Action::AutoAsk(q) => {
+                if let Ok(slot) = self.on_auto_ask.lock() {
+                    if let Some(cb) = slot.as_ref() {
+                        cb(q, false);
+                    }
+                }
+            }
+            Action::Pending(q) => {
+                let _ = app.emit("pending-question", json!({ "question": q }));
+                mobile.on_pending_question(&q);
+            }
+            Action::None => {}
+        }
+    }
+
+    pub(crate) fn apply_transcript_chunk_pure(
+        &self,
+        settings: &AppSettings,
+        staged_count: usize,
+        role: &str,
+        text: &str,
+        is_final: bool,
+        now: u64,
+    ) -> Option<(String, String, String, String, Option<String>, Option<String>)> {
+        let trimmed = text.trim();
+        if trimmed.is_empty() && !is_final {
+            return None;
+        }
+        let long_q = self.long_q_mode.load(Ordering::Relaxed);
+        let Ok(mut t) = self.transcripts.lock() else {
+            return None;
+        };
+        let mut pending_upd: Option<String> = None;
+        let mut auto_q: Option<String> = None;
+        if role == "interviewer" {
+            if !trimmed.is_empty() {
+                t.last_text_activity_ms = now;
+            }
+            if is_final {
+                let final_piece = if !trimmed.is_empty() {
+                    trimmed.to_string()
+                } else {
+                    t.interviewer_interim.trim().to_string()
+                };
+                if !final_piece.is_empty() {
+                    append_capped(&mut t.interviewer_final, &final_piece);
+                    append_capped(&mut t.interviewer_turn, &final_piece);
+                }
+                t.interviewer_interim.clear();
+                t.interviewer_turn_finalized = !t.interviewer_turn.trim().is_empty();
+            } else {
+                t.interviewer_interim = trimmed.to_string();
+                t.interviewer_turn_finalized = false;
+            }
+
+            let cleaned = clean_question_for_ai(&t.current_turn_text());
+            if !long_q && (!settings.auto_send || staged_count > 0) {
+                // Stream pending question live at exact 0ms speed alongside the header mic strip
+                if !cleaned.is_empty()
+                    && (cleaned.len() >= 2 || t.pending_question.is_some())
+                    && t.pending_question.as_deref() != Some(&cleaned)
+                {
+                    t.pending_question = Some(cleaned.clone());
+                    pending_upd = Some(cleaned);
+                }
+            } else if !long_q
+                && settings.auto_send
+                && staged_count == 0
+                && t.interviewer_turn_finalized
+                && is_valid_question(&cleaned)
+            {
+                if cleaned != t.last_dispatched_q || now.saturating_sub(t.last_dispatched_ms) >= 5000 {
+                    t.interviewer_turn.clear();
+                    t.interviewer_interim.clear();
+                    t.interviewer_turn_finalized = false;
+                    t.last_dispatched_q = cleaned.clone();
+                    t.last_dispatched_ms = now;
+                    auto_q = Some(cleaned);
+                } else {
+                    t.interviewer_turn.clear();
+                    t.interviewer_interim.clear();
+                    t.interviewer_turn_finalized = false;
+                }
+            }
+        } else if is_final {
+            let final_piece = if !trimmed.is_empty() {
+                trimmed.to_string()
+            } else {
+                t.candidate_interim.trim().to_string()
+            };
+            if !final_piece.is_empty() {
+                append_capped(&mut t.candidate_final, &final_piece);
+            }
+            t.candidate_interim.clear();
+        } else {
+            t.candidate_interim = trimmed.to_string();
+        }
+
+        let disp = if auto_q.is_some() {
+            String::new()
+        } else if role == "interviewer" {
+            t.current_turn_text()
+        } else if !trimmed.is_empty() {
+            trimmed.to_string()
+        } else {
+            t.candidate_interim.trim().to_string()
+        };
+
+        Some((
+            t.full_interviewer(),
+            t.full_candidate(),
+            t.current_turn_text(),
+            disp,
+            pending_upd,
+            auto_q,
+        ))
+    }
+
+    fn handle_transcript_chunk(
+        &self,
+        app: &AppHandle,
+        storage: &StorageManager,
+        mobile: &MobileMirror,
+        role: &str,
+        text: &str,
+        is_final: bool,
+    ) {
+        let now = now_ms();
+        let settings = storage.get_settings();
+        let staged_count = mobile.get_staged_count();
+        let Some((interviewer_full, candidate_full, current_turn, display_turn, pending_updated, auto_ask_now)) =
+            self.apply_transcript_chunk_pure(&settings, staged_count, role, text, is_final, now)
+        else {
+            return;
+        };
+
+        let _ = app.emit(
+            "transcript-update",
+            TranscriptUpdatePayload {
+                interviewer_text: interviewer_full,
+                candidate_text: candidate_full,
+                current_turn: display_turn,
+                is_final,
+                source: role.to_string(),
+            },
+        );
+        if role == "interviewer" {
+            mobile.on_interviewer_interim(&current_turn);
+            if let Some(p) = pending_updated {
+                let _ = app.emit("pending-question", json!({ "question": p }));
+                mobile.on_pending_question(&p);
+            }
+            if let Some(q) = auto_ask_now {
+                if let Ok(slot) = self.on_auto_ask.lock() {
+                    if let Some(cb) = slot.as_ref() {
+                        cb(q, false);
+                    }
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_stt_worker(
+        self: &Arc<Self>,
+        app: AppHandle,
+        storage: Arc<StorageManager>,
+        mobile: Arc<MobileMirror>,
+        role: String,
+        engine_id: String,
+        api_key: String,
+        mut audio_rx: mpsc::Receiver<Vec<u8>>,
+        mut stop_rx: watch::Receiver<bool>,
+    ) {
+        let engine = Arc::clone(self);
+        tauri::async_runtime::spawn(async move {
+            let is_gemini = engine_id.contains("gemini");
+            let mut backoff_secs = 1u64;
+            let mut consecutive_failures = 0u32;
+            let mut candidate_idx = 0usize;
+
+            while engine.listening.load(Ordering::Relaxed) {
+                if *stop_rx.borrow() {
+                    break;
+                }
+                let res = if is_gemini {
+                    run_gemini_live_session(
+                        &engine,
+                        &app,
+                        &storage,
+                        &mobile,
+                        &role,
+                        &engine_id,
+                        candidate_idx,
+                        &api_key,
+                        &mut audio_rx,
+                        &mut stop_rx,
+                    )
+                    .await
+                } else {
+                    run_deepgram_session(
+                        &engine,
+                        &app,
+                        &storage,
+                        &mobile,
+                        &role,
+                        &api_key,
+                        &mut audio_rx,
+                        &mut stop_rx,
+                    )
+                    .await
+                };
+
+                match res {
+                    Ok(()) => break,
+                    Err(SessionErr::Fatal(msg)) => {
+                        engine.emit_status(&app, &storage, &msg);
+                        break;
+                    }
+                    Err(SessionErr::Transient(msg)) => {
+                        consecutive_failures += 1;
+                        if is_gemini && (msg.contains("not found") || msg.contains("supported") || msg.contains("closed")) {
+                            candidate_idx = candidate_idx.wrapping_add(1);
+                        }
+                        if !engine.listening.load(Ordering::Relaxed) || *stop_rx.borrow() {
+                            break;
+                        }
+                        if consecutive_failures >= 6 {
+                            engine.emit_status(
+                                &app,
+                                &storage,
+                                &format!("STT disconnected after retries ({}): {}", role, msg),
+                            );
+                            break;
+                        }
+                        let wait = std::time::Duration::from_secs(backoff_secs);
+                        backoff_secs = (backoff_secs * 2).min(8);
+                        tokio::select! {
+                            _ = tokio::time::sleep(wait) => {}
+                            _ = stop_rx.changed() => {
+                                if *stop_rx.borrow() { break; }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+}
+
+enum SessionErr {
+    Fatal(String),
+    Transient(String),
+}
+
+pub(crate) fn deepgram_ws_url() -> &'static str {
+    "wss://api.deepgram.com/v1/listen?model=nova-3&language=en-US&smart_format=true&interim_results=true&endpointing=150&utterance_end_ms=700&encoding=linear16&sample_rate=16000&channels=1"
+}
+
+async fn run_deepgram_session(
+    engine: &AudioSttEngine,
+    app: &AppHandle,
+    storage: &StorageManager,
+    mobile: &MobileMirror,
+    role: &str,
+    api_key: &str,
+    audio_rx: &mut mpsc::Receiver<Vec<u8>>,
+    stop_rx: &mut watch::Receiver<bool>,
+) -> Result<(), SessionErr> {
+    let url = deepgram_ws_url();
+    let mut req = url
+        .into_client_request()
+        .map_err(|e| SessionErr::Fatal(e.to_string()))?;
+    let auth_val = HeaderValue::from_str(&format!("Token {}", api_key))
+        .map_err(|e| SessionErr::Fatal(e.to_string()))?;
+    req.headers_mut().insert("Authorization", auth_val);
+
+    let (ws, _) = tokio_tungstenite::connect_async(req)
+        .await
+        .map_err(|e| match &e {
+            tokio_tungstenite::tungstenite::Error::Http(resp)
+                if resp.status().as_u16() == 401 || resp.status().as_u16() == 403 =>
+            {
+                SessionErr::Fatal(format!(
+                    "Deepgram authentication rejected (HTTP {}). Check your Deepgram API key.",
+                    resp.status().as_u16()
+                ))
+            }
+            _ => SessionErr::Transient(e.to_string()),
+        })?;
+
+    let (mut write, mut read) = ws.split();
+    let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(6));
+    keepalive.tick().await;
+
+    loop {
+        tokio::select! {
+            _ = stop_rx.changed() => {
+                if *stop_rx.borrow() {
+                    let _ = write.send(Message::Text(r#"{"type":"CloseStream"}"#.into())).await;
+                    let _ = write.close().await;
+                    return Ok(());
+                }
+            }
+            _ = keepalive.tick() => {
+                if write.send(Message::Text(r#"{"type":"KeepAlive"}"#.into())).await.is_err() {
+                    return Err(SessionErr::Transient("Deepgram keepalive send failed".to_string()));
+                }
+            }
+            chunk = audio_rx.recv() => {
+                match chunk {
+                    Some(mut pcm) => {
+                        while let Ok(more) = audio_rx.try_recv() {
+                            pcm.extend_from_slice(&more);
+                            if pcm.len() >= 8192 {
+                                break;
+                            }
+                        }
+                        if write.send(Message::Binary(pcm.into())).await.is_err() {
+                            return Err(SessionErr::Transient("Deepgram audio send failed".to_string()));
+                        }
+                    }
+                    None => return Ok(()),
+                }
+            }
+            msg = read.next() => {
+                match msg {
+                    Some(Ok(Message::Text(txt))) => {
+                        if let Ok(v) = serde_json::from_str::<Value>(&txt) {
+                            if let Some(t) = v.get("type").and_then(|x| x.as_str()) {
+                                if t == "Results" {
+                                    let transcript = v.pointer("/channel/alternatives/0/transcript")
+                                        .and_then(|x| x.as_str())
+                                        .unwrap_or("");
+                                    let is_final = v.get("is_final").and_then(|x| x.as_bool()).unwrap_or(false);
+                                    let speech_final = v.get("speech_final").and_then(|x| x.as_bool()).unwrap_or(false);
+                                    if !transcript.trim().is_empty() || is_final || speech_final {
+                                        engine.handle_transcript_chunk(app, storage, mobile, role, transcript, is_final || speech_final);
+                                    }
+                                    if is_final && !speech_final && role == "interviewer" {
+                                        if let Ok(mut buf) = engine.transcripts.lock() {
+                                            buf.interviewer_turn_finalized = false;
+                                        }
+                                    }
+                                } else if t == "UtteranceEnd" {
+                                    engine.handle_transcript_chunk(app, storage, mobile, role, "", true);
+                                }
+                            }
+                        }
+                    }
+                    Some(Ok(Message::Close(_))) | None => {
+                        return Err(SessionErr::Transient("Deepgram socket closed".to_string()));
+                    }
+                    Some(Err(e)) => {
+                        return Err(SessionErr::Transient(e.to_string()));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn gemini_live_model_candidates(engine_id: &str) -> Vec<&'static str> {
+    if engine_id.contains("3.8") {
+        vec![
+            "models/gemini-3.8-live",
+            "models/gemini-transcribe-live-1",
+            "models/gemini-2.5-flash-native-audio-preview-12-2025",
+        ]
+    } else if engine_id.contains("3.5") {
+        vec![
+            "models/gemini-3.5-transcribe-live",
+            "models/gemini-transcribe-live-1",
+            "models/gemini-2.5-flash-native-audio-preview-12-2025",
+        ]
+    } else {
+        vec![
+            "models/gemini-transcribe-live-1",
+            "models/gemini-2.5-flash-native-audio-preview-12-2025",
+            "models/gemini-live-2.5-flash-preview",
+        ]
+    }
+}
+
+pub(crate) fn build_gemini_live_setup_payload(model: &str) -> Value {
+    let is_transcribe_dedicated = model.contains("transcribe-live");
+    if is_transcribe_dedicated {
+        json!({
+            "setup": {
+                "model": model,
+                "generationConfig": {
+                    "responseModalities": ["TEXT"]
+                },
+                "inputAudioTranscription": {
+                    "mode": "VERBATIM",
+                    "languageCodes": ["en-US"]
+                },
+                "realtimeInputConfig": {
+                    "automaticActivityDetection": {
+                        "disabled": false,
+                        "startOfSpeechSensitivity": "START_SENSITIVITY_HIGH",
+                        "endOfSpeechSensitivity": "END_SENSITIVITY_HIGH",
+                        "prefixPaddingMs": 80,
+                        "silenceDurationMs": 250
+                    }
+                }
+            }
+        })
+    } else {
+        json!({
+            "setup": {
+                "model": model,
+                "generationConfig": {
+                    "responseModalities": ["AUDIO"]
+                },
+                "inputAudioTranscription": {},
+                "systemInstruction": {
+                    "parts": [{
+                        "text": "Transcribe only spoken English into English text. Never translate to other languages or output non-English scripts. Never generate conversational advice."
+                    }]
+                }
+            }
+        })
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_gemini_live_session(
+    engine: &AudioSttEngine,
+    app: &AppHandle,
+    storage: &StorageManager,
+    mobile: &MobileMirror,
+    role: &str,
+    engine_id: &str,
+    candidate_idx: usize,
+    api_key: &str,
+    audio_rx: &mut mpsc::Receiver<Vec<u8>>,
+    stop_rx: &mut watch::Receiver<bool>,
+) -> Result<(), SessionErr> {
+    let candidates = gemini_live_model_candidates(engine_id);
+    let url = format!(
+        "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key={}",
+        urlencoding::encode(api_key)
+    );
+
+    let (ws, _) = tokio_tungstenite::connect_async(&url)
+        .await
+        .map_err(|e| match &e {
+            tokio_tungstenite::tungstenite::Error::Http(resp)
+                if resp.status().as_u16() == 400
+                    || resp.status().as_u16() == 401
+                    || resp.status().as_u16() == 403 =>
+            {
+                SessionErr::Fatal(format!(
+                    "Gemini Live STT authentication failed (HTTP {}). Check your Gemini API key.",
+                    resp.status().as_u16()
+                ))
+            }
+            _ => SessionErr::Transient(e.to_string()),
+        })?;
+
+    let (mut write, mut read) = ws.split();
+
+    let model = candidates[candidate_idx % candidates.len()];
+    let is_transcribe_dedicated = model.contains("transcribe-live");
+    let setup_payload = build_gemini_live_setup_payload(model);
+
+    if write
+        .send(Message::Text(setup_payload.to_string().into()))
+        .await
+        .is_err()
+    {
+        return Err(SessionErr::Transient("Gemini Live setup send failed".to_string()));
+    }
+
+    let mut pending_pcm: Vec<u8> = Vec::with_capacity(4096);
+    let mut setup_done = false;
+    let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(6));
+    keepalive.tick().await;
+    let silent_b64 = B64.encode(vec![0u8; 320]); // 10ms silent 16kHz PCM keepalive
+
+    loop {
+        tokio::select! {
+            _ = stop_rx.changed() => {
+                if *stop_rx.borrow() {
+                    let _ = write.close().await;
+                    return Ok(());
+                }
+            }
+            _ = keepalive.tick() => {
+                if setup_done {
+                    let frame = json!({
+                        "realtimeInput": {
+                            "audio": {
+                                "mimeType": "audio/pcm;rate=16000",
+                                "data": &silent_b64
+                            }
+                        }
+                    });
+                    if write.send(Message::Text(frame.to_string().into())).await.is_err() {
+                        return Err(SessionErr::Transient("Gemini Live keepalive send failed".to_string()));
+                    }
+                }
+            }
+            chunk = audio_rx.recv() => {
+                match chunk {
+                    Some(pcm) => {
+                        pending_pcm.extend_from_slice(&pcm);
+                        // Drain any queued packets immediately with zero artificial batch wait
+                        while let Ok(more) = audio_rx.try_recv() {
+                            pending_pcm.extend_from_slice(&more);
+                            if pending_pcm.len() >= 8192 {
+                                break;
+                            }
+                        }
+                        if setup_done && !pending_pcm.is_empty() {
+                            let b64 = B64.encode(&pending_pcm);
+                            pending_pcm.clear();
+                            let frame = json!({
+                                "realtimeInput": {
+                                    "audio": {
+                                        "mimeType": "audio/pcm;rate=16000",
+                                        "data": b64
+                                    }
+                                }
+                            });
+                            if write.send(Message::Text(frame.to_string().into())).await.is_err() {
+                                return Err(SessionErr::Transient("Gemini Live audio send failed".to_string()));
+                            }
+                        } else if pending_pcm.len() > 64_000 {
+                            let drain = pending_pcm.len() - 32_000;
+                            pending_pcm.drain(..drain);
+                        }
+                    }
+                    None => return Ok(()),
+                }
+            }
+            msg = read.next() => {
+                match msg {
+                    Some(Ok(Message::Text(txt))) => {
+                        if let Ok(v) = serde_json::from_str::<Value>(&txt) {
+                            handle_gemini_ws_json(engine, app, storage, mobile, role, &v, is_transcribe_dedicated, &mut setup_done);
+                        }
+                    }
+                    Some(Ok(Message::Binary(bin))) => {
+                        if let Ok(v) = serde_json::from_slice::<Value>(&bin) {
+                            handle_gemini_ws_json(engine, app, storage, mobile, role, &v, is_transcribe_dedicated, &mut setup_done);
+                        }
+                    }
+                    Some(Ok(Message::Close(frame))) => {
+                        let reason = frame.as_ref().map(|f| f.reason.to_string()).unwrap_or_default();
+                        if reason.contains("API key") || reason.contains("permission") || reason.contains("UNAUTHENTICATED") {
+                            return Err(SessionErr::Fatal(format!("Gemini Live rejected connection: {}", reason)));
+                        }
+                        return Err(SessionErr::Transient(format!("Gemini Live closed: {}", reason)));
+                    }
+                    None => return Err(SessionErr::Transient("Gemini Live socket ended".to_string())),
+                    Some(Err(e)) => return Err(SessionErr::Transient(e.to_string())),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn extract_gemini_transcript_events(v: &Value, is_transcribe_dedicated: bool) -> Vec<(String, bool)> {
+    let mut events = Vec::new();
+    if let Some(sc) = v.get("serverContent") {
+        if let Some(txt) = sc.pointer("/interimInputTranscription/text").and_then(|x| x.as_str()) {
+            if !txt.trim().is_empty() {
+                events.push((txt.to_string(), false));
+            }
+        }
+        if let Some(txt) = sc.pointer("/inputTranscription/text").and_then(|x| x.as_str()) {
+            let finished = sc
+                .pointer("/inputTranscription/finished")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(is_transcribe_dedicated);
+            if !txt.trim().is_empty() || finished {
+                events.push((txt.to_string(), finished));
+            }
+        } else if let Some(parts) = sc.pointer("/modelTurn/parts").and_then(|x| x.as_array()) {
+            let mut combined = String::new();
+            for p in parts {
+                if p.get("thought").and_then(|b| b.as_bool()) == Some(true) {
+                    continue;
+                }
+                if let Some(t) = p.get("text").and_then(|x| x.as_str()) {
+                    combined.push_str(t);
+                }
+            }
+            if !combined.trim().is_empty() {
+                let turn_done = sc
+                    .get("turnComplete")
+                    .and_then(|x| x.as_bool())
+                    .unwrap_or(false);
+                events.push((combined, turn_done));
+            }
+        }
+
+        let done_flag = sc.get("turnComplete").and_then(|x| x.as_bool()) == Some(true)
+            || sc.get("generationComplete").and_then(|x| x.as_bool()) == Some(true);
+        if done_flag {
+            events.push((String::new(), true));
+        }
+    }
+    if v.pointer("/voiceActivity/type").and_then(|x| x.as_str()) == Some("ACTIVITY_END") {
+        events.push((String::new(), true));
+    }
+    events
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_gemini_ws_json(
+    engine: &AudioSttEngine,
+    app: &AppHandle,
+    storage: &StorageManager,
+    mobile: &MobileMirror,
+    role: &str,
+    v: &Value,
+    is_transcribe_dedicated: bool,
+    setup_done: &mut bool,
+) {
+    if v.get("setupComplete").is_some() {
+        *setup_done = true;
+    }
+
+    for (text, is_final) in extract_gemini_transcript_events(v, is_transcribe_dedicated) {
+        engine.handle_transcript_chunk(app, storage, mobile, role, &text, is_final);
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transcript_cleaning_and_phrase_merging() {
+        assert_eq!(clean_question_for_ai("um what is is uh Rust ownership?"), "what is Rust ownership?");
+        assert!(!is_valid_question("okay thanks"));
+        assert!(is_valid_question("What is MVCC in PostgreSQL?"));
+        assert_eq!(
+            merge_overlapping_phrases("How does Tokio work", "Tokio work under the hood"),
+            "How does Tokio work under the hood"
+        );
+    }
+
+    #[test]
+    fn gemini_transcribe_live_events_extract_interim_and_final() {
+        let interim = json!({
+            "serverContent": {
+                "interimInputTranscription": { "text": "What is dependency" }
+            }
+        });
+        assert_eq!(
+            extract_gemini_transcript_events(&interim, true),
+            vec![("What is dependency".to_string(), false)]
+        );
+
+        let final_seg = json!({
+            "serverContent": {
+                "inputTranscription": { "text": "What is dependency injection in Java?" }
+            }
+        });
+        assert_eq!(
+            extract_gemini_transcript_events(&final_seg, true),
+            vec![("What is dependency injection in Java?".to_string(), true)]
+        );
+
+        let gen_done = json!({
+            "serverContent": { "generationComplete": true }
+        });
+        assert_eq!(
+            extract_gemini_transcript_events(&gen_done, true),
+            vec![(String::new(), true)]
+        );
+    }
+
+    #[test]
+    fn linear_resampler_emits_exact_16k_chunks() {
+        let (tx, mut rx) = mpsc::channel::<Vec<u8>>(16);
+        let mut rs = LinearResampler::new(48_000, TARGET_SAMPLE_RATE);
+        // 48kHz -> 16kHz is 3:1; sending 3072 samples yields ~1024 output samples (3 chunks of 320 samples)
+        let input = vec![0.25f32; 3072];
+        rs.process_mono(&input, &tx);
+        let c1 = rx.try_recv().expect("first chunk");
+        let c2 = rx.try_recv().expect("second chunk");
+        let c3 = rx.try_recv().expect("third chunk");
+        assert_eq!(c1.len(), CHUNK_SAMPLES * 2);
+        assert_eq!(c2.len(), CHUNK_SAMPLES * 2);
+        assert_eq!(c3.len(), CHUNK_SAMPLES * 2);
+        assert!(rms_to_db(0.0) <= -99.9);
+        assert!((rms_to_db(1.0) - 0.0).abs() < 0.01);
+    }
+}

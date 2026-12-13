@@ -1,0 +1,28 @@
+# Rust / Tauri build & bundle artifacts (~12GB+ generated locally)
+/src-tauri/target/
+target/
+**/*.rs.bk
+*.pdb
+*.d
+
+# Installer artifacts
+/src-tauri/gen/
+
+# Secrets, runtime user data & logs (NEVER upload to GitHub)
+.env
+.env.*
+*.env
+*.key
+*.pem
+settings.json
+sessions.json
+knowledge_base.json
+screenshots/
+*.log
+*.tmp
+
+# OS & Editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
