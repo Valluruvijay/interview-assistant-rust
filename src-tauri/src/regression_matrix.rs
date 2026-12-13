@@ -14,7 +14,7 @@ use crate::ai_stream::{
 use crate::audio_stt::{
     build_gemini_live_setup_payload, clean_question_for_ai, deepgram_ws_url,
     extract_gemini_transcript_events, gemini_live_model_candidates, is_valid_question,
-    list_audio_devices, merge_overlapping_phrases, AudioSttEngine,
+    list_audio_devices, merge_overlapping_phrases, select_capture_channels, AudioSttEngine,
 };
 use crate::docs_parser::{build_resume_context, parse_reference_bytes};
 use crate::export::{build_session_export_filename, export_session_to_path};
@@ -497,6 +497,10 @@ fn feature_audio_devices_and_resampler_contract() {
         merge_overlapping_phrases("How does Raft elect", "Raft elect a new leader"),
         "How does Raft elect a new leader"
     );
+    // Strict mode-based audio routing:
+    // Real Interview (false) -> System Loopback ONLY (headset/speaker); Practice Mode (true) -> Mic ONLY
+    assert_eq!(select_capture_channels(false), (false, true));
+    assert_eq!(select_capture_channels(true), (true, false));
 }
 
 #[test]

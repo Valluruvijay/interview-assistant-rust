@@ -261,6 +261,23 @@ fn update_settings(
     apply_overlay_win32_state(&app, &state, &updated);
     sync_mobile_settings(&state, &updated);
     let _ = app.emit("settings-updated", &updated);
+
+    let audio_route_changed = prev.practice_mode != updated.practice_mode
+        || prev.selected_mic_device_id != updated.selected_mic_device_id
+        || prev.selected_sys_device_id != updated.selected_sys_device_id
+        || prev.stt_engine != updated.stt_engine;
+    if audio_route_changed && state.audio.is_listening() {
+        let app_c = app.clone();
+        let storage_c = Arc::clone(&state.storage);
+        let mobile_c = Arc::clone(&state.mobile);
+        let audio_c = Arc::clone(&state.audio);
+        tauri::async_runtime::spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = audio_c.start_listening(app_c, storage_c, mobile_c);
+            })
+            .await;
+        });
+    }
     Ok(updated)
 }
 

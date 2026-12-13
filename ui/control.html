@@ -514,11 +514,11 @@
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
             <button type="button" class="choice-card active" id="modeRealBtn" onclick="setPracticeModeChoice(false)">
               <span class="choice-title">🎙️ Real Interview</span>
-              <span class="choice-sub">Listens to interviewer &amp; mic</span>
+              <span class="choice-sub">Captures system audio only (headset or speaker)</span>
             </button>
             <button type="button" class="choice-card" id="modePracticeBtn" onclick="setPracticeModeChoice(true)">
               <span class="choice-title">🎯 Practice Mode</span>
-              <span class="choice-sub">Speak questions into your mic</span>
+              <span class="choice-sub">Uses your microphone only</span>
             </button>
           </div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
@@ -535,25 +535,12 @@
 
         <button class="btn btn-primary btn-hero" style="width:100%;" id="listenBtn" onclick="toggleListening()">▶ Start Interview</button>
 
-        <div class="row" style="gap:6px;">
-          <button class="btn btn-sm" style="flex:1;" id="pauseBtn" onclick="toggleMicPause()" disabled>⏸ Pause Mic</button>
-          <button class="btn btn-sm" style="flex:1;" onclick="captureScreen()" title="Capture screen to review before asking (Ctrl+Shift+C)">📸 Capture Screen</button>
-          <button class="btn btn-sm" style="flex:1;" onclick="captureAndSolve()" title="Capture screen and answer right away (Alt+S)">⚡ Solve Screen</button>
-        </div>
-
-        <div class="vu-wrap">
-          <div class="vu-box" style="padding:5px 8px;">
-            <div class="vu-head" style="margin-bottom:3px;"><span>🔊 Interviewer</span><span id="sysDbLbl">Quiet</span></div>
-            <div class="vu-track" style="height:4px;"><div class="vu-fill" id="sysVuFill"></div></div>
+        <div class="vu-box" style="padding:6px 10px;">
+          <div class="vu-head" style="margin-bottom:4px;">
+            <span id="activeAudioSourceLbl">🔊 System Audio (Headset / Speaker Only)</span>
+            <span id="activeAudioLevelLbl">Quiet</span>
           </div>
-          <div class="vu-box" style="padding:5px 8px;">
-            <div class="vu-head" style="margin-bottom:3px;"><span>🎤 You</span><span id="micDbLbl">Quiet</span></div>
-            <div class="vu-track" style="height:4px;"><div class="vu-fill" id="micVuFill"></div></div>
-          </div>
-        </div>
-
-        <div class="transcript-box" id="transcriptBox">
-          <div style="color:var(--text3); font-size:11.5px;">Live captions appear here as soon as you click Start Interview…</div>
+          <div class="vu-track" style="height:5px;"><div class="vu-fill" id="activeAudioVuFill"></div></div>
         </div>
 
         <div class="pending-inline" id="livePendingBox">
@@ -1291,7 +1278,10 @@ function syncUiFromSettings(s) {
   $('practiceModeToggle').checked = isPractice;
   $('modeRealBtn').classList.toggle('active', !isPractice);
   $('modePracticeBtn').classList.toggle('active', isPractice);
-  $('liveReadySummary').textContent = isPractice ? '🎯 Practice Ready' : '🎙️ Live Ready';
+  $('liveReadySummary').textContent = isPractice ? '🎯 Practice (Mic Only)' : '🔊 System Audio Only';
+  $('activeAudioSourceLbl').textContent = isPractice
+    ? '🎤 Microphone Audio (Practice Mode)'
+    : '🔊 System Audio (Headset / Speaker Only)';
   $('companyInput').value = s.setupCompany || '';
   updateContextSummaryHeader(s);
 
@@ -1618,7 +1608,9 @@ async function toggleListening() {
     if (!isListening) {
       $('listenBtn').disabled = true;
       await invoke('start_listening');
-      setStatus('🎙️ Listening live to interview');
+      setStatus(settings.practiceMode
+        ? '🎯 Practicing via Microphone Only'
+        : '🔊 Listening via System Audio Only (Headset / Speaker)');
     } else {
       await invoke('stop_listening');
       setStatus('Paused listening.');
@@ -1629,13 +1621,6 @@ async function toggleListening() {
   } finally {
     $('listenBtn').disabled = false;
   }
-}
-
-async function toggleMicPause() {
-  const paused = await invoke('toggle_mic_pause');
-  isPaused = paused;
-  $('pauseBtn').textContent = paused ? '▶ Resume Mic' : '⏸ Pause Mic';
-  $('pauseBtn').classList.toggle('btn-warn', paused);
 }
 
 function sendManualFromControl() {
@@ -1680,14 +1665,6 @@ function answerPendingFromControl() {
     followUp: $('manualFollowUpChk').checked,
     testMode
   }).catch(() => {});
-}
-
-function captureScreen() {
-  invoke('capture_screen').catch(e => setStatus('Screen capture error: ' + e));
-}
-
-function captureAndSolve() {
-  invoke('capture_and_solve', { prompt: null }).catch(e => setStatus('Solve error: ' + e));
 }
 
 function toggleOverlayWin() {
@@ -2110,34 +2087,19 @@ async function initControl() {
     $('listenBtn').textContent = isListening ? '⏹ End Interview' : '▶ Start Interview';
     $('listenBtn').classList.toggle('btn-danger', isListening);
     $('listenBtn').classList.toggle('btn-primary', !isListening);
-    $('pauseBtn').disabled = !isListening;
-    $('pauseBtn').textContent = isPaused ? '▶ Resume Mic' : '⏸ Pause Mic';
-    if (d.error) setStatus('⚠ Voice check: ' + d.error);
-    else if (isListening) setStatus('🎙️ Listening live to interview');
+    if (d.error) setStatus('⚠ Audio check: ' + d.error);
+    else if (isListening) setStatus(settings.practiceMode
+      ? '🎯 Practice Mode (Mic Only)'
+      : '🔊 Real Interview (System Audio Only)');
   });
 
   await listen('audio-level', (e) => {
     const d = e.payload || {};
     const sysDb = Math.round(d.sysDb ?? -100);
     const micDb = Math.round(d.micDb ?? -100);
-    $('sysDbLbl').textContent = formatAudioMeterText(sysDb);
-    $('micDbLbl').textContent = formatAudioMeterText(micDb);
-    $('sysVuFill').style.width = Math.max(0, Math.min(100, (sysDb + 75) * 1.4)) + '%';
-    $('micVuFill').style.width = Math.max(0, Math.min(100, (micDb + 75) * 1.4)) + '%';
-  });
-
-  await listen('transcript-update', (e) => {
-    const d = e.payload || {};
-    const box = $('transcriptBox');
-    let html = '';
-    if (d.interviewerText) {
-      html += `<div class="t-interviewer"><strong>Interviewer:</strong> ${esc(d.interviewerText)}</div>`;
-    }
-    if (d.candidateText) {
-      html += `<div class="t-candidate"><strong>You:</strong> ${esc(d.candidateText)}</div>`;
-    }
-    box.innerHTML = html || '<div style="color:var(--text3);font-size:11.5px;">Listening cleanly…</div>';
-    box.scrollTop = box.scrollHeight;
+    const activeDb = settings.practiceMode ? micDb : sysDb;
+    $('activeAudioLevelLbl').textContent = formatAudioMeterText(activeDb);
+    $('activeAudioVuFill').style.width = Math.max(0, Math.min(100, (activeDb + 75) * 1.4)) + '%';
   });
 
   await listen('pending-question', (e) => {

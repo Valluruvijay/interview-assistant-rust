@@ -487,6 +487,14 @@ enum AudioThreadCmd {
     Stop,
 }
 
+pub(crate) fn select_capture_channels(practice_mode: bool) -> (bool, bool) {
+    if practice_mode {
+        (true, false) // Practice Mode: Microphone ONLY
+    } else {
+        (false, true) // Real Interview Mode: System Audio Loopback ONLY (headset or speaker)
+    }
+}
+
 impl AudioSttEngine {
     pub fn new() -> Self {
         Self {
@@ -748,10 +756,13 @@ impl AudioSttEngine {
         }
 
         let practice_mode = settings.practice_mode;
+        let (capture_mic, capture_sys) = select_capture_channels(practice_mode);
         let selected_mic = settings.selected_mic_device_id.clone();
         let selected_sys = settings.selected_sys_device_id.clone();
         let mic_rms_bits = self.mic_rms_bits.clone();
         let sys_rms_bits = self.sys_rms_bits.clone();
+        mic_rms_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
+        sys_rms_bits.store(0.0f32.to_bits(), Ordering::Relaxed);
         let paused_flag = Arc::clone(&self.paused);
 
         let (init_tx, init_rx) = std::sync::mpsc::channel::<Result<(String, String), String>>();
@@ -762,98 +773,120 @@ impl AudioSttEngine {
             .spawn(move || {
                 let host = cpal::default_host();
 
-                let mic_dev = if selected_mic.is_empty() || selected_mic == "default" {
-                    host.default_input_device()
-                } else {
-                    host.input_devices()
-                        .ok()
-                        .and_then(|mut it| it.find(|d| d.name().ok().as_deref() == Some(&selected_mic)))
-                        .or_else(|| host.default_input_device())
-                };
-
-                let Some(mic_dev) = mic_dev else {
-                    let _ = init_tx.send(Err("No microphone input device found.".to_string()));
-                    return;
-                };
-                let mic_label = mic_dev.name().unwrap_or_else(|_| "Microphone".to_string());
-
-                let mic_stream = match mic_dev.default_input_config() {
-                    Ok(supported) => {
-                        let format = supported.sample_format();
-                        let rate = supported.sample_rate().0;
-                        let cfg: StreamConfig = supported.into();
-                        build_cpal_capture_stream(
-                            &mic_dev,
-                            &cfg,
-                            format,
-                            rate,
-                            mic_tx,
-                            mic_rms_bits,
-                            paused_flag.clone(),
-                            true,
-                        )
-                    }
-                    Err(e) => Err(format!("Mic default config error: {}", e)),
-                };
-
-                let _mic_stream = match mic_stream {
-                    Ok(s) => s,
-                    Err(e) => {
-                        let _ = init_tx.send(Err(e));
-                        return;
-                    }
-                };
-
+                let mut mic_label = "Off (System Audio Only)".to_string();
+                let mut _mic_stream: Option<cpal::Stream> = None;
                 let mut sys_label = if practice_mode {
-                    "Practice Mode (Mic Only)".to_string()
+                    "Off (Practice Mic Only)".to_string()
                 } else {
                     "System Audio Unavailable".to_string()
                 };
                 let mut _sys_stream: Option<cpal::Stream> = None;
 
-                if !practice_mode {
-                    let sys_dev = if selected_sys.is_empty() || selected_sys == "desktop" {
-                        host.default_output_device()
+                if capture_mic {
+                    let mic_dev = if selected_mic.is_empty() || selected_mic == "default" {
+                        host.default_input_device()
                     } else {
-                        host.output_devices()
+                        host.input_devices()
                             .ok()
-                            .and_then(|mut it| {
-                                it.find(|d| d.name().ok().as_deref() == Some(&selected_sys))
-                            })
-                            .or_else(|| host.default_output_device())
+                            .and_then(|mut it| it.find(|d| d.name().ok().as_deref() == Some(&selected_mic)))
+                            .or_else(|| host.default_input_device())
                     };
-                    if let Some(out_dev) = sys_dev {
-                        let dev_name = out_dev
-                            .name()
-                            .unwrap_or_else(|_| "Desktop Output Loopback".to_string());
-                        let loop_cfg_res = out_dev
-                            .default_output_config()
-                            .or_else(|_| out_dev.default_input_config());
-                        if let Ok(supported) = loop_cfg_res {
+
+                    let Some(mic_dev) = mic_dev else {
+                        let _ = init_tx.send(Err("No microphone input device found for Practice Mode.".to_string()));
+                        return;
+                    };
+                    mic_label = mic_dev.name().unwrap_or_else(|_| "Microphone".to_string());
+
+                    match mic_dev.default_input_config() {
+                        Ok(supported) => {
                             let format = supported.sample_format();
                             let rate = supported.sample_rate().0;
                             let cfg: StreamConfig = supported.into();
                             match build_cpal_capture_stream(
-                                &out_dev,
+                                &mic_dev,
                                 &cfg,
                                 format,
                                 rate,
-                                sys_tx,
-                                sys_rms_bits,
-                                paused_flag,
-                                false,
+                                mic_tx,
+                                mic_rms_bits,
+                                paused_flag.clone(),
+                                true,
                             ) {
                                 Ok(stream) => {
-                                    _sys_stream = Some(stream);
-                                    sys_label = format!("WASAPI Loopback — {}", dev_name);
+                                    _mic_stream = Some(stream);
                                 }
-                                Err(err) => {
-                                    sys_label = format!("Loopback Error: {}", err);
+                                Err(e) => {
+                                    let _ = init_tx.send(Err(e));
+                                    return;
                                 }
                             }
-                        } else if let Err(err) = loop_cfg_res {
-                            sys_label = format!("Loopback Config Error: {}", err);
                         }
+                        Err(e) => {
+                            let _ = init_tx.send(Err(format!("Mic config error: {}", e)));
+                            return;
+                        }
+                    }
+                }
+
+                if capture_sys {
+                    let preferred_out = if selected_sys.is_empty() || selected_sys == "desktop" {
+                        None
+                    } else {
+                        host.output_devices()
+                            .ok()
+                            .and_then(|mut it| it.find(|d| d.name().ok().as_deref() == Some(&selected_sys)))
+                    };
+                    let mut candidates: Vec<cpal::Device> = Vec::new();
+                    if let Some(d) = preferred_out {
+                        candidates.push(d);
+                    }
+                    if let Some(def) = host.default_output_device() {
+                        candidates.push(def);
+                    }
+
+                    let mut last_err = "No Windows audio playback output device (headset or speaker) found.".to_string();
+                    for out_dev in candidates {
+                        let dev_name = out_dev
+                            .name()
+                            .unwrap_or_else(|_| "System Audio Loopback".to_string());
+                        let loop_cfg_res = out_dev
+                            .default_output_config()
+                            .or_else(|_| out_dev.default_input_config());
+                        match loop_cfg_res {
+                            Ok(supported) => {
+                                let format = supported.sample_format();
+                                let rate = supported.sample_rate().0;
+                                let cfg: StreamConfig = supported.into();
+                                match build_cpal_capture_stream(
+                                    &out_dev,
+                                    &cfg,
+                                    format,
+                                    rate,
+                                    sys_tx.clone(),
+                                    sys_rms_bits.clone(),
+                                    paused_flag.clone(),
+                                    true,
+                                ) {
+                                    Ok(stream) => {
+                                        _sys_stream = Some(stream);
+                                        sys_label = format!("System Audio — {}", dev_name);
+                                        break;
+                                    }
+                                    Err(err) => {
+                                        last_err = format!("System loopback capture error on {}: {}", dev_name, err);
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                last_err = format!("System loopback config error on {}: {}", dev_name, err);
+                            }
+                        }
+                    }
+
+                    if _sys_stream.is_none() {
+                        let _ = init_tx.send(Err(last_err));
+                        return;
                     }
                 }
 
@@ -869,19 +902,19 @@ impl AudioSttEngine {
             })
             .map_err(|e| format!("Failed spawning audio thread: {}", e))?;
 
-        // Pre-connect WebSocket STT workers in parallel while WASAPI hardware initializes
+        // Pre-connect single active WebSocket STT worker matching mode
         self.listening.store(true, Ordering::Relaxed);
         self.paused.store(false, Ordering::Relaxed);
         self.last_loud_ms.store(now_ms(), Ordering::Relaxed);
 
-        if practice_mode {
+        if capture_mic {
             self.spawn_stt_worker(
                 app.clone(),
                 storage.clone(),
                 mobile.clone(),
                 "interviewer".to_string(),
-                engine_id.clone(),
-                api_key.clone(),
+                engine_id,
+                api_key,
                 mic_rx,
                 stop_rx.clone(),
             );
@@ -892,21 +925,12 @@ impl AudioSttEngine {
                 storage.clone(),
                 mobile.clone(),
                 "interviewer".to_string(),
-                engine_id.clone(),
-                api_key.clone(),
+                engine_id,
+                api_key,
                 sys_rx,
                 stop_rx.clone(),
             );
-            self.spawn_stt_worker(
-                app.clone(),
-                storage.clone(),
-                mobile.clone(),
-                "candidate".to_string(),
-                engine_id.clone(),
-                api_key.clone(),
-                mic_rx,
-                stop_rx.clone(),
-            );
+            drop(mic_rx);
         }
 
         let (mic_label, sys_label) = match init_rx
