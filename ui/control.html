@@ -501,63 +501,57 @@
 
   <div class="main">
     <!-- ══════════════════════════════════════════════════════════════════ -->
-    <!-- TAB 1: ▶ INTERVIEW (Launchpad + Context)                          -->
+    <!-- TAB 1: ▶ INTERVIEW (Calm, Switch-Free Launchpad)                  -->
     <!-- ══════════════════════════════════════════════════════════════════ -->
     <div class="tab-pane active" id="tab-live">
       <div class="card">
         <div class="card-title">
-          <span>🎙️ Live Listening &amp; Controls</span>
+          <span>🎙️ Live Interview</span>
           <div class="row" style="gap:6px;">
             <span class="badge" id="liveSttBadge" style="cursor:pointer;" onclick="jumpToSetup('voice')" title="Click to change Voice Listening (STT) engine">🗣️ Gemini Live 1</span>
             <span class="badge" id="activeModelPill" style="cursor:pointer;" onclick="jumpToSetup('ai')" title="Click to switch AI model">ChatGPT · gpt-6-luna</span>
           </div>
         </div>
 
-        <div class="row">
-          <button class="btn btn-primary btn-hero" style="flex:1;" id="listenBtn" onclick="toggleListening()">▶ Start Interview</button>
-          <button class="btn" id="pauseBtn" onclick="toggleMicPause()" disabled>⏸ Pause Mic</button>
-          <button class="btn" onclick="captureScreen()" title="Capture Screen & Hold Question (Ctrl+Shift+C)">📸 Screen</button>
-          <button class="btn" onclick="captureAndSolve()" title="Read Screen & Answer Now (Alt+S)">⚡ Solve</button>
-        </div>
+        <button class="btn btn-primary btn-hero" style="width:100%;" id="listenBtn" onclick="toggleListening()">▶ Start Interview</button>
 
-        <div class="waveform" id="waveformBox">
-          <div class="wf-bar"></div><div class="wf-bar"></div><div class="wf-bar"></div><div class="wf-bar"></div>
-          <div class="wf-bar"></div><div class="wf-bar"></div><div class="wf-bar"></div><div class="wf-bar"></div>
-          <div class="wf-bar"></div><div class="wf-bar"></div><div class="wf-bar"></div><div class="wf-bar"></div>
+        <div class="row" style="gap:6px;">
+          <button class="btn btn-sm" style="flex:1;" id="pauseBtn" onclick="toggleMicPause()" disabled>⏸ Pause Mic</button>
+          <button class="btn btn-sm" style="flex:1;" onclick="captureScreen()" title="Capture screen to review before asking (Ctrl+Shift+C)">📸 Capture Screen</button>
+          <button class="btn btn-sm" style="flex:1;" onclick="captureAndSolve()" title="Capture screen and answer right away (Alt+S)">⚡ Solve Screen</button>
         </div>
 
         <div class="vu-wrap">
-          <div class="vu-box">
-            <div class="vu-head"><span>🔊 Hearing Interviewer</span><span id="sysDbLbl">Quiet</span></div>
-            <div class="vu-track"><div class="vu-fill" id="sysVuFill"></div></div>
+          <div class="vu-box" style="padding:5px 8px;">
+            <div class="vu-head" style="margin-bottom:3px;"><span>🔊 Interviewer</span><span id="sysDbLbl">Quiet</span></div>
+            <div class="vu-track" style="height:4px;"><div class="vu-fill" id="sysVuFill"></div></div>
           </div>
-          <div class="vu-box">
-            <div class="vu-head"><span>🎤 Hearing You</span><span id="micDbLbl">Quiet</span></div>
-            <div class="vu-track"><div class="vu-fill" id="micVuFill"></div></div>
+          <div class="vu-box" style="padding:5px 8px;">
+            <div class="vu-head" style="margin-bottom:3px;"><span>🎤 You</span><span id="micDbLbl">Quiet</span></div>
+            <div class="vu-track" style="height:4px;"><div class="vu-fill" id="micVuFill"></div></div>
           </div>
         </div>
 
-        <div class="row" style="flex-wrap:wrap; gap:10px;">
-          <label class="toggle-row" style="flex:1; min-width:165px;">
-            <span>Answer Automatically</span>
-            <label class="switch"><input type="checkbox" id="autoSendToggle" onchange="savePatch({ autoSend: this.checked })"><span class="slider"></span></label>
-          </label>
-          <label class="toggle-row" style="flex:1; min-width:165px;">
-            <span>Wait for Multi-Part Questions</span>
-            <label class="switch"><input type="checkbox" id="longQToggle" onchange="invoke('set_long_q_mode', { enabled: this.checked })"><span class="slider"></span></label>
-          </label>
-          <label class="toggle-row" style="flex:1; min-width:165px;">
-            <span>Practice Using My Mic</span>
-            <label class="switch"><input type="checkbox" id="practiceModeToggle" onchange="savePatch({ practiceMode: this.checked })"><span class="slider"></span></label>
-          </label>
+        <div class="col">
+          <label class="lbl">When the Interviewer Finishes Speaking:</label>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <button type="button" class="choice-card" id="modeAutoBtn" onclick="setAnswerTriggerMode(true)">
+              <span class="choice-title">⚡ Answer Automatically</span>
+              <span class="choice-sub">Starts answering right away</span>
+            </button>
+            <button type="button" class="choice-card" id="modeReviewBtn" onclick="setAnswerTriggerMode(false)">
+              <span class="choice-title">✋ Let Me Review First</span>
+              <span class="choice-sub">Edit or approve before answering</span>
+            </button>
+          </div>
         </div>
 
         <div class="transcript-box" id="transcriptBox">
-          <div style="color:var(--text3); font-size:11.5px;">Live spoken questions &amp; captions appear smoothly here when you click Start Interview…</div>
+          <div style="color:var(--text3); font-size:11.5px;">Live captions will appear here as soon as you click Start Interview…</div>
         </div>
 
         <div class="pending-inline" id="livePendingBox">
-          <div style="font-size:11px; font-weight:700; color:#fcd34d;">✋ Ready to Answer — Review or Edit Before Sending</div>
+          <div style="font-size:11px; font-weight:700; color:#fcd34d;">✋ Ready to Answer — Edit or Click Send</div>
           <textarea id="livePendingEdit" rows="2" placeholder="Edit question or wait for speaker to finish…"></textarea>
           <div class="row">
             <button class="btn btn-primary btn-sm" style="flex:1;" onclick="answerPendingFromControl()">✋ Answer Now (Alt+A)</button>
@@ -566,91 +560,108 @@
         </div>
 
         <div class="row">
-          <input type="text" id="manualQInput" placeholder="Type any question or prompt here (press Enter)…">
-          <label style="display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;color:var(--text2);">
-            <input type="checkbox" id="manualFollowUpChk"> Follow-up
-          </label>
-          <button class="btn btn-primary btn-sm" onclick="sendManualFromControl()">Ask AI</button>
+          <input type="text" id="manualQInput" placeholder="Ask anything manually (press Enter)…">
+          <button class="btn btn-primary btn-sm" onclick="sendManualFromControl()">Ask</button>
           <button class="btn btn-warn btn-sm" onclick="invoke('abort_ai')">Stop</button>
-        </div>
-        <div class="row">
-          <button class="btn btn-sm" style="flex:1;" onclick="sendTestQuestion()">⚡ Test Live Answer</button>
-          <button class="btn btn-sm" onclick="toggleTestModeBtn()" id="testModeBtn">🧪 Practice (No Cost): OFF</button>
-          <button class="btn btn-sm" onclick="invoke('clear_overlay')">🧹 Clear Screen</button>
-        </div>
-      </div>
-
-      <!-- INTERVIEW SETUP CARD -->
-      <div class="card">
-        <div class="card-title">
-          <span>💼 Tailor Answers for This Interview</span>
-          <span class="badge" id="sessionNamingPreview">Session Preview</span>
-        </div>
-
-        <div class="row">
-          <div class="col">
-            <label class="lbl">Company (Optional)</label>
-            <input type="text" id="companyInput" placeholder="e.g. Google, Stripe, Infosys…" oninput="debouncedSetupSave()">
-          </div>
-          <div class="col">
-            <label class="lbl">Target Job Role</label>
-            <select id="roleSelect" onchange="handleRoleChange()">
-              <option value="Software Engineer">Software Engineer</option>
-              <option value="Senior Backend Engineer">Senior Backend Engineer</option>
-              <option value="Full Stack Developer">Full Stack Developer</option>
-              <option value="Frontend / React Engineer">Frontend / React Engineer</option>
-              <option value="DevOps / SRE / Cloud Engineer">DevOps / SRE / Cloud Engineer</option>
-              <option value="Data Engineer / ML Engineer">Data Engineer / ML Engineer</option>
-              <option value="Solutions Architect">Solutions Architect</option>
-              <option value="System & Product Designer">System &amp; Product Designer</option>
-              <option value="Custom">Custom Role…</option>
-            </select>
-          </div>
-        </div>
-
-        <div id="customRoleWrap" style="display:none;">
-          <label class="lbl">Custom Role Title</label>
-          <input type="text" id="customRoleInput" placeholder="Type exact job title…" oninput="debouncedSetupSave()">
-        </div>
-
-        <div class="row">
-          <div class="col">
-            <label class="lbl">How Should Answers Sound?</label>
-            <select id="styleSelect" onchange="savePatch({ setupStyle: this.value })">
-              <option value="Professional Indian English (Default)">Natural &amp; Confident (Default)</option>
-              <option value="Concise Executive (Short & Direct)">Short &amp; Direct</option>
-              <option value="Deep Technical Architect">Deep Architect Level</option>
-              <option value="Conversational Collaborative">Friendly &amp; Collaborative</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="col">
-          <label class="lbl">Your Resume (PDF, Word DOCX, or Text)</label>
-          <div class="drop-zone" id="resumeDropZone" onclick="pickResumeFromOs()">
-            📄 Click to pick Resume or Drag &amp; Drop here (saved automatically)
-          </div>
-          <div id="resumeListBox"></div>
-        </div>
-
-        <div class="col">
-          <label class="lbl">Job Description (Optional — Paste Role Requirements)</label>
-          <textarea id="jdInput" rows="2" placeholder="Paste the job description so answers match what they are hiring for…" oninput="debouncedSetupSave()"></textarea>
         </div>
 
         <details class="sub-drawer">
-          <summary>▸ Skills &amp; Topics Focus (Optional Tags)</summary>
+          <summary>▸ More Live &amp; Practice Options</summary>
           <div class="drawer-body">
-            <div id="techStackContainer"></div>
+            <label class="toggle-row">
+              <span>Follow-Up Mode (Keep Context of Last Answer)</span>
+              <label class="switch"><input type="checkbox" id="manualFollowUpChk"><span class="slider"></span></label>
+            </label>
+            <label class="toggle-row">
+              <span>Wait for Multi-Part Questions (Hold Until Ready)</span>
+              <label class="switch"><input type="checkbox" id="longQToggle" onchange="invoke('set_long_q_mode', { enabled: this.checked })"><span class="slider"></span></label>
+            </label>
+            <label class="toggle-row">
+              <span>Practice With My Microphone (Speak Questions Yourself)</span>
+              <label class="switch"><input type="checkbox" id="practiceModeToggle" onchange="savePatch({ practiceMode: this.checked })"><span class="slider"></span></label>
+            </label>
+            <input type="checkbox" id="autoSendToggle" style="display:none;" onchange="savePatch({ autoSend: this.checked })">
+            <div class="row" style="padding-top:4px;">
+              <button class="btn btn-sm" style="flex:1;" onclick="sendTestQuestion()">⚡ Test Sample Answer</button>
+              <button class="btn btn-sm" onclick="toggleTestModeBtn()" id="testModeBtn">🧪 Free Demo: OFF</button>
+              <button class="btn btn-sm" onclick="invoke('clear_overlay')">🧹 Clear</button>
+            </div>
           </div>
         </details>
-
-        <div class="row">
-          <span class="badge" id="livePromptStatusBadge">Default Spoken Coaching Rules</span>
-          <button class="btn btn-sm" style="flex:1;" onclick="openPromptModal()">✏️ View / Customize Instructions</button>
-          <button class="btn btn-danger btn-sm" id="liveResetPromptBtn" style="display:none;" onclick="resetCustomPrompt()">Reset</button>
-        </div>
       </div>
+
+      <!-- COLLAPSIBLE INTERVIEW CONTEXT DRAWER -->
+      <details class="drawer" id="interviewContextDrawer" open>
+        <summary>
+          <span id="contextSummaryTitle">💼 Role, Company &amp; Resume Setup</span>
+          <span class="badge" id="sessionNamingPreview">Session Preview</span>
+        </summary>
+        <div class="drawer-body">
+          <div class="row">
+            <div class="col">
+              <label class="lbl">Company (Optional)</label>
+              <input type="text" id="companyInput" placeholder="e.g. Google, Stripe, Infosys…" oninput="debouncedSetupSave()">
+            </div>
+            <div class="col">
+              <label class="lbl">Target Job Role</label>
+              <select id="roleSelect" onchange="handleRoleChange()">
+                <option value="Software Engineer">Software Engineer</option>
+                <option value="Senior Backend Engineer">Senior Backend Engineer</option>
+                <option value="Full Stack Developer">Full Stack Developer</option>
+                <option value="Frontend / React Engineer">Frontend / React Engineer</option>
+                <option value="DevOps / SRE / Cloud Engineer">DevOps / SRE / Cloud Engineer</option>
+                <option value="Data Engineer / ML Engineer">Data Engineer / ML Engineer</option>
+                <option value="Solutions Architect">Solutions Architect</option>
+                <option value="System & Product Designer">System &amp; Product Designer</option>
+                <option value="Custom">Custom Role…</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="customRoleWrap" style="display:none;">
+            <label class="lbl">Custom Role Title</label>
+            <input type="text" id="customRoleInput" placeholder="Type exact job title…" oninput="debouncedSetupSave()">
+          </div>
+
+          <div class="row">
+            <div class="col">
+              <label class="lbl">How Should Answers Sound?</label>
+              <select id="styleSelect" onchange="savePatch({ setupStyle: this.value })">
+                <option value="Professional Indian English (Default)">Natural &amp; Confident (Default)</option>
+                <option value="Concise Executive (Short & Direct)">Short &amp; Direct</option>
+                <option value="Deep Technical Architect">Deep Architect Level</option>
+                <option value="Conversational Collaborative">Friendly &amp; Collaborative</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="col">
+            <label class="lbl">Your Resume (PDF, Word DOCX, or Text)</label>
+            <div class="drop-zone" id="resumeDropZone" onclick="pickResumeFromOs()">
+              📄 Click to pick Resume or Drag &amp; Drop here (saved automatically)
+            </div>
+            <div id="resumeListBox"></div>
+          </div>
+
+          <div class="col">
+            <label class="lbl">Job Description (Optional — Paste Role Requirements)</label>
+            <textarea id="jdInput" rows="2" placeholder="Paste the job description so answers match what they are hiring for…" oninput="debouncedSetupSave()"></textarea>
+          </div>
+
+          <details class="sub-drawer">
+            <summary>▸ Skills &amp; Topics Focus (Optional Tags)</summary>
+            <div class="drawer-body">
+              <div id="techStackContainer"></div>
+            </div>
+          </details>
+
+          <div class="row">
+            <span class="badge" id="livePromptStatusBadge">Default Spoken Coaching Rules</span>
+            <button class="btn btn-sm" style="flex:1;" onclick="openPromptModal()">✏️ Customize Instructions</button>
+            <button class="btn btn-danger btn-sm" id="liveResetPromptBtn" style="display:none;" onclick="resetCustomPrompt()">Reset</button>
+          </div>
+        </div>
+      </details>
     </div>
 
     <!-- ══════════════════════════════════════════════════════════════════ -->
@@ -1238,11 +1249,35 @@ function updateReadinessPills(s) {
   }
 }
 
+let hasResumeSaved = false;
+
+function setAnswerTriggerMode(auto) {
+  savePatch({ autoSend: !!auto });
+}
+
+function updateContextSummaryHeader(s) {
+  const co = (s.setupCompany || '').trim();
+  const role = (s.setupRole === 'Custom' ? (s.setupCustomRole || '') : (s.setupRole || 'Software Engineer')).trim();
+  const hasJd = !!(s.setupJd && s.setupJd.trim());
+  const parts = [];
+  if (co) parts.push(co);
+  if (role) parts.push(role);
+  if (hasResumeSaved) parts.push('Resume ✓');
+  if (hasJd) parts.push('JD ✓');
+  $('contextSummaryTitle').textContent = parts.length
+    ? `💼 Setup: ${parts.join(' · ')}`
+    : '💼 Role, Company & Resume Setup';
+}
+
 function syncUiFromSettings(s) {
   settings = s || {};
-  $('autoSendToggle').checked = s.autoSend !== false;
+  const isAuto = s.autoSend !== false;
+  $('autoSendToggle').checked = isAuto;
+  $('modeAutoBtn').classList.toggle('active', isAuto);
+  $('modeReviewBtn').classList.toggle('active', !isAuto);
   $('practiceModeToggle').checked = !!s.practiceMode;
   $('companyInput').value = s.setupCompany || '';
+  updateContextSummaryHeader(s);
 
   const roleSel = $('roleSelect');
   const knownRoles = Array.from(roleSel.options).map(o => o.value);
@@ -1625,7 +1660,7 @@ function sendTestQuestion() {
 
 function toggleTestModeBtn() {
   testMode = !testMode;
-  $('testModeBtn').textContent = testMode ? '🧪 Practice (No Cost): ON' : '🧪 Practice (No Cost): OFF';
+  $('testModeBtn').textContent = testMode ? '🧪 Free Demo: ON' : '🧪 Free Demo: OFF';
   $('testModeBtn').classList.toggle('btn-warn', testMode);
 }
 
@@ -1654,13 +1689,16 @@ function toggleOverlayWin() {
 function renderDocSummariesData(data) {
   const resBox = $('resumeListBox');
   resBox.innerHTML = '';
-  (data.resumes || []).forEach(r => {
+  const resumes = data.resumes || [];
+  hasResumeSaved = resumes.length > 0;
+  resumes.forEach(r => {
     const el = document.createElement('div');
     el.className = 'doc-item';
     el.innerHTML = `<span>📄 <strong>${esc(r.name)}</strong> <span class="badge">${r.chunkCount} sections</span>${r.warning ? ' · ⚠ ' + esc(r.warning) : ''}</span>
       <button class="btn btn-danger btn-sm" onclick="clearResumeDoc()">✕</button>`;
     resBox.appendChild(el);
   });
+  updateContextSummaryHeader(settings);
 
   const refs = data.refs || [];
   const refBox = $('refDocsListBox');
@@ -2050,8 +2088,11 @@ async function initControl() {
   const s = await invoke('get_settings');
   syncUiFromSettings(s);
   refreshAudioDevices();
-  refreshDocSummaries();
+  await refreshDocSummaries();
   refreshDisplays();
+  if (hasResumeSaved || (s.setupCompany && s.setupCompany.trim()) || (s.setupJd && s.setupJd.trim())) {
+    $('interviewContextDrawer').open = false;
+  }
 
   await listen('settings-updated', (e) => syncUiFromSettings(e.payload));
 
@@ -2077,13 +2118,6 @@ async function initControl() {
     $('micDbLbl').textContent = formatAudioMeterText(micDb);
     $('sysVuFill').style.width = Math.max(0, Math.min(100, (sysDb + 75) * 1.4)) + '%';
     $('micVuFill').style.width = Math.max(0, Math.min(100, (micDb + 75) * 1.4)) + '%';
-
-    const bars = document.querySelectorAll('#waveformBox .wf-bar');
-    const energy = Math.max(d.sysRms || 0, d.micRms || 0);
-    bars.forEach((b, i) => {
-      const h = isListening ? Math.min(18, 4 + energy * 180 * (0.6 + ((i * 7) % 5) * 0.22)) : 4;
-      b.style.height = h + 'px';
-    });
   });
 
   await listen('transcript-update', (e) => {
