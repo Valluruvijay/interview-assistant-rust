@@ -551,33 +551,6 @@
             <button class="btn btn-danger btn-sm" onclick="invoke('reject_pending')">↩ Skip (Alt+X)</button>
           </div>
         </div>
-
-        <div class="row">
-          <input type="text" id="manualQInput" placeholder="Ask anything manually (press Enter)…">
-          <button class="btn btn-primary btn-sm" onclick="sendManualFromControl()">Ask</button>
-          <button class="btn btn-warn btn-sm" onclick="invoke('abort_ai')">Stop</button>
-        </div>
-
-        <details class="sub-drawer">
-          <summary>▸ Extra Live &amp; Demo Options</summary>
-          <div class="drawer-body">
-            <label class="toggle-row">
-              <span>Follow-Up Mode (Keep Context of Last Answer)</span>
-              <label class="switch"><input type="checkbox" id="manualFollowUpChk"><span class="slider"></span></label>
-            </label>
-            <label class="toggle-row">
-              <span>Wait for Multi-Part Questions (Hold Until Ready)</span>
-              <label class="switch"><input type="checkbox" id="longQToggle" onchange="invoke('set_long_q_mode', { enabled: this.checked })"><span class="slider"></span></label>
-            </label>
-            <input type="checkbox" id="practiceModeToggle" style="display:none;" onchange="savePatch({ practiceMode: this.checked })">
-            <input type="checkbox" id="autoSendToggle" style="display:none;" onchange="savePatch({ autoSend: this.checked })">
-            <div class="row" style="padding-top:4px;">
-              <button class="btn btn-sm" style="flex:1;" onclick="sendTestQuestion()">⚡ Test Sample Answer</button>
-              <button class="btn btn-sm" onclick="toggleTestModeBtn()" id="testModeBtn">🧪 Free Demo: OFF</button>
-              <button class="btn btn-sm" onclick="invoke('clear_overlay')">🧹 Clear</button>
-            </div>
-          </div>
-        </details>
       </div>
 
       <!-- UPLOAD RESUME & STUDY FILES IMMEDIATELY ON HOME SCREEN -->
@@ -1168,21 +1141,12 @@ const TECH_CATEGORIES = {
 
 let settings = {};
 let isListening = false;
-let isPaused = false;
-let testMode = false;
 let selectedSessionIndex = 0;
 
 // Drag header cleanly
 $('controlDragBar').addEventListener('mousedown', (e) => {
   if (e.button !== 0 || e.target.closest('button')) return;
   currentWin.startDragging().catch(() => {});
-});
-
-$('manualQInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    sendManualFromControl();
-  }
 });
 
 function setStatus(msg) {
@@ -1272,10 +1236,8 @@ function syncUiFromSettings(s) {
   settings = s || {};
   const isAuto = s.autoSend !== false;
   const isPractice = !!s.practiceMode;
-  $('autoSendToggle').checked = isAuto;
   $('modeAutoBtn').classList.toggle('active', isAuto);
   $('modeReviewBtn').classList.toggle('active', !isAuto);
-  $('practiceModeToggle').checked = isPractice;
   $('modeRealBtn').classList.toggle('active', !isPractice);
   $('modePracticeBtn').classList.toggle('active', isPractice);
   $('liveReadySummary').textContent = isPractice ? '🎯 Practice (Mic Only)' : '🔊 System Audio Only';
@@ -1623,47 +1585,12 @@ async function toggleListening() {
   }
 }
 
-function sendManualFromControl() {
-  const q = ($('manualQInput').value || '').trim();
-  if (!q) return;
-  $('manualQInput').value = '';
-  invoke('ask_ai', {
-    req: {
-      question: q,
-      screenshots: [],
-      testMode,
-      followUp: $('manualFollowUpChk').checked,
-      historyQa: [],
-      modelsToTry: []
-    }
-  }).catch(e => setStatus('Ask error: ' + e));
-}
-
-function sendTestQuestion() {
-  invoke('ask_ai', {
-    req: {
-      question: 'Explain database indexing with B-Trees vs Hash indexes briefly.',
-      screenshots: [],
-      testMode,
-      followUp: false,
-      historyQa: [],
-      modelsToTry: []
-    }
-  }).catch(() => {});
-}
-
-function toggleTestModeBtn() {
-  testMode = !testMode;
-  $('testModeBtn').textContent = testMode ? '🧪 Free Demo: ON' : '🧪 Free Demo: OFF';
-  $('testModeBtn').classList.toggle('btn-warn', testMode);
-}
-
 function answerPendingFromControl() {
   const txt = ($('livePendingEdit').value || '').trim();
   invoke('answer_pending_or_current', {
     editedQuestion: txt || null,
-    followUp: $('manualFollowUpChk').checked,
-    testMode
+    followUp: false,
+    testMode: false
   }).catch(() => {});
 }
 
@@ -1834,7 +1761,7 @@ function askAiFromRagBench() {
     req: {
       question: q,
       screenshots: [],
-      testMode,
+      testMode: false,
       followUp: false,
       historyQa: [],
       modelsToTry: []
@@ -2082,8 +2009,7 @@ async function initControl() {
   await listen('stt-status', (e) => {
     const d = e.payload || {};
     isListening = !!d.listening;
-    isPaused = !!d.paused;
-    $('hdrDot').classList.toggle('live', isListening && !isPaused);
+    $('hdrDot').classList.toggle('live', isListening && !d.paused);
     $('listenBtn').textContent = isListening ? '⏹ End Interview' : '▶ Start Interview';
     $('listenBtn').classList.toggle('btn-danger', isListening);
     $('listenBtn').classList.toggle('btn-primary', !isListening);

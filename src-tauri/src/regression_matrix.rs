@@ -477,6 +477,25 @@ fn contract_ui_commands_args_events_and_mobile_actions_match_rust() {
         }
     }
     assert!(md_js.contains("function renderMarkdown(") && md_js.contains("function escapeHtml("));
+
+    // Keep Interview tab focused: never regress removed clutter buttons/drawers back into control.html
+    for unwanted in [
+        "pauseBtn",
+        "captureScreen",
+        "captureAndSolve",
+        "transcriptBox",
+        "manualQInput",
+        "testModeBtn",
+        "longQToggle",
+        "manualFollowUpChk",
+        "Extra Live",
+        "Live Captions",
+    ] {
+        assert!(
+            !control_html.contains(unwanted),
+            "control.html must not contain removed UI clutter `{unwanted}`"
+        );
+    }
 }
 
 #[test]
