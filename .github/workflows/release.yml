@@ -1,0 +1,85 @@
+name: "Build & Publish Windows + macOS Installers"
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build-installers:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Windows 64-bit (Windows 7 SP1, Windows 8/8.1, Windows 10, Windows 11)
+          - platform: "windows-latest"
+            target: "x86_64-pc-windows-msvc"
+            args: "--target x86_64-pc-windows-msvc"
+            run_tests: true
+
+          # Windows 11 ARM64 (Snapdragon / Surface Pro ARM)
+          - platform: "windows-latest"
+            target: "aarch64-pc-windows-msvc"
+            args: "--target aarch64-pc-windows-msvc"
+            run_tests: false
+
+          # macOS Universal (Apple Silicon M1/M2/M3/M4 + Intel x86_64 · macOS 10.15 Catalina -> macOS 15+)
+          - platform: "macos-latest"
+            target: "universal-apple-darwin"
+            args: "--target universal-apple-darwin"
+            run_tests: true
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Rust toolchain & target architectures
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: >-
+            ${{
+              matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' ||
+              matrix.target
+            }}
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+          key: ${{ matrix.target }}
+
+      - name: Run Rust & cross-layer regression tests
+        if: matrix.run_tests
+        working-directory: src-tauri
+        run: cargo test --locked
+
+      - name: Install Tauri v2 CLI
+        run: npm install -g @tauri-apps/cli@^2
+
+      - name: Build installers & publish GitHub Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tauriScript: "tauri"
+          tagName: "v__VERSION__"
+          releaseName: "Interview Copilot v__VERSION__ (Windows & macOS)"
+          releaseBody: |
+            ### Direct Installers (All Supported Windows & macOS Versions)
+
+            - **Windows 7 / 8 / 8.1 / 10 / 11 (64-bit x64)**: Download `*_x64-setup.exe` (works with or without Admin; includes WebView2 bootstrapper) or `*_x64_en-US.msi`
+            - **Windows 11 ARM64 (Snapdragon / Surface ARM)**: Download `*_arm64-setup.exe` or `*_arm64_en-US.msi`
+            - **macOS 10.15 Catalina -> macOS 15+ Sequoia (Apple Silicon M1-M4 & Intel Universal)**: Download `*_universal.dmg`, drag to Applications, and on first launch Right-Click -> Open if Gatekeeper prompts.
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}

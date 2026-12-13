@@ -837,7 +837,52 @@ impl AudioSttEngine {
                         candidates.push(def);
                     }
 
-                    let mut last_err = "No Windows audio playback output device (headset or speaker) found.".to_string();
+                    let mut last_err = "No audio playback output device (headset or speaker) found.".to_string();
+
+                    #[cfg(target_os = "macos")]
+                    {
+                        // On macOS, CoreAudio loopback requires a virtual input driver (e.g. BlackHole / Loopback);
+                        // auto-detect any virtual loopback input matching user selection or installed drivers first.
+                        let is_loopback_input = |name: &str| {
+                            let l = name.to_lowercase();
+                            l.contains("blackhole")
+                                || l.contains("loopback")
+                                || l.contains("soundflower")
+                                || l.contains("background music")
+                                || l.contains("vb-cable")
+                                || l.contains("existential")
+                        };
+                        if let Ok(devs) = host.input_devices() {
+                            for in_dev in devs {
+                                let name = in_dev.name().unwrap_or_default();
+                                let matched = (!selected_sys.is_empty() && selected_sys != "desktop" && name == selected_sys)
+                                    || is_loopback_input(&name);
+                                if !matched {
+                                    continue;
+                                }
+                                if let Ok(supported) = in_dev.default_input_config() {
+                                    let format = supported.sample_format();
+                                    let rate = supported.sample_rate().0;
+                                    let cfg: StreamConfig = supported.into();
+                                    if let Ok(stream) = build_cpal_capture_stream(
+                                        &in_dev,
+                                        &cfg,
+                                        format,
+                                        rate,
+                                        sys_tx.clone(),
+                                        sys_rms_bits.clone(),
+                                        last_sys_cb_ms.clone(),
+                                        paused_flag.clone(),
+                                        true,
+                                        sys_broken.clone(),
+                                    ) {
+                                        return Ok((stream, format!("System Loopback — {}", name)));
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     for out_dev in candidates {
                         let dev_name = out_dev
                             .name()
@@ -875,6 +920,35 @@ impl AudioSttEngine {
                             }
                         }
                     }
+
+                    #[cfg(target_os = "macos")]
+                    {
+                        // macOS does not support native WASAPI-style output loopback without a virtual driver;
+                        // fall back gracefully to the Mac microphone onto the active sys channel so Mac interviews always work.
+                        if let Some(mac_in) = host.default_input_device() {
+                            let name = mac_in.name().unwrap_or_else(|_| "Mac Microphone".to_string());
+                            if let Ok(supported) = mac_in.default_input_config() {
+                                let format = supported.sample_format();
+                                let rate = supported.sample_rate().0;
+                                let cfg: StreamConfig = supported.into();
+                                if let Ok(stream) = build_cpal_capture_stream(
+                                    &mac_in,
+                                    &cfg,
+                                    format,
+                                    rate,
+                                    sys_tx.clone(),
+                                    sys_rms_bits.clone(),
+                                    last_sys_cb_ms.clone(),
+                                    paused_flag.clone(),
+                                    true,
+                                    sys_broken.clone(),
+                                ) {
+                                    return Ok((stream, format!("Mac Mic ({} · Install BlackHole 2ch for speaker-only)", name)));
+                                }
+                            }
+                        }
+                    }
+
                     Err(last_err)
                 };
 

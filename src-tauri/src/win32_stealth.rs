@@ -18,18 +18,30 @@ fn get_hwnd(window: &WebviewWindow) -> Option<windows::Win32::Foundation::HWND> 
     }
 }
 
-/// Apply Windows 10/11 hardware screen-capture exclusion (`WDA_EXCLUDEFROMCAPTURE`).
+/// Apply OS hardware screen-capture exclusion.
+/// Windows 10 2004+ / Windows 11 uses `WDA_EXCLUDEFROMCAPTURE` (completely invisible on capture);
+/// Windows 7 / 8 / 8.1 / older Windows 10 falls back to `WDA_MONITOR` (blackout on capture);
+/// macOS uses `NSWindow.setSharingType(.none)` via Tauri's `set_content_protected(true)`.
 pub fn apply_content_protection(window: &WebviewWindow) {
     #[cfg(windows)]
     if let Some(hwnd) = get_hwnd(window) {
-        use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR,
+        };
         unsafe {
-            let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+            if SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE).is_err() {
+                let _ = SetWindowDisplayAffinity(hwnd, WDA_MONITOR);
+            }
         }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window.set_content_protected(true);
     }
 }
 
-/// Toggle `WS_EX_NOACTIVATE` + `WS_EX_TOOLWINDOW` so overlay clicks never steal OS foreground focus.
+/// Toggle focus-steal shield (`WS_EX_NOACTIVATE` on Windows, `set_focusable` on macOS/Linux)
+/// so clicking overlay controls never steals OS foreground focus from meetings or editors.
 pub fn set_overlay_no_activate(window: &WebviewWindow, no_activate: bool) {
     #[cfg(windows)]
     if let Some(hwnd) = get_hwnd(window) {
@@ -61,9 +73,14 @@ pub fn set_overlay_no_activate(window: &WebviewWindow, no_activate: bool) {
             }
         }
     }
+    #[cfg(not(windows))]
+    {
+        let _ = window.set_focusable(!no_activate);
+    }
 }
 
-/// Update overlay opacity cleanly via Win32 `WS_EX_LAYERED` + optional mouse click-through.
+/// Update overlay opacity cleanly via Win32 `WS_EX_LAYERED` + optional mouse click-through
+/// (and `set_ignore_cursor_events` on macOS/Linux).
 pub fn set_overlay_opacity_and_clickthrough(window: &WebviewWindow, opacity: f64, click_through: bool) {
     #[cfg(windows)]
     if let Some(hwnd) = get_hwnd(window) {
@@ -87,9 +104,14 @@ pub fn set_overlay_opacity_and_clickthrough(window: &WebviewWindow, opacity: f64
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
         }
     }
+    #[cfg(not(windows))]
+    {
+        let _ = opacity;
+        let _ = window.set_ignore_cursor_events(click_through);
+    }
 }
 
-/// Force a window off (or back onto) the Windows taskbar and Alt+Tab switcher.
+/// Force a window off (or back onto) the OS taskbar / Dock switcher.
 pub fn set_window_taskbar_hidden(window: &WebviewWindow, hidden: bool) {
     #[cfg(windows)]
     if let Some(hwnd) = get_hwnd(window) {
@@ -119,7 +141,14 @@ pub fn set_window_taskbar_hidden(window: &WebviewWindow, hidden: bool) {
             }
         }
     }
+    #[cfg(not(windows))]
+    {
+        let _ = window.set_skip_taskbar(hidden);
+    }
 }
+
+#[cfg(target_os = "macos")]
+static MAC_CAFFEINATE: std::sync::Mutex<Option<std::process::Child>> = std::sync::Mutex::new(None);
 
 pub fn set_keep_awake(active: bool) {
     #[cfg(windows)]
@@ -135,6 +164,60 @@ pub fn set_keep_awake(active: bool) {
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(mut guard) = MAC_CAFFEINATE.lock() {
+            if let Some(mut child) = guard.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            if active {
+                let pid = std::process::id().to_string();
+                if let Ok(child) = std::process::Command::new("/usr/bin/caffeinate")
+                    .args(["-d", "-i", "-m", "-w", &pid])
+                    .spawn()
+                {
+                    *guard = Some(child);
+                }
+            }
+        }
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        let _ = active;
+    }
+}
+
+fn finalize_captured_rgb(
+    screenshots_dir: &Path,
+    shot_id: u64,
+    img: RgbImage,
+) -> Result<StagedScreenshot, String> {
+    let w = img.width().max(1);
+    let h = img.height().max(1);
+    let target_w = 1024u32;
+    let target_h = ((h as f64 / w as f64) * 1024.0).round().max(1.0) as u32;
+    let resized = image::imageops::resize(&img, target_w, target_h, FilterType::Triangle);
+
+    let mut jpeg_bytes = Vec::with_capacity(96 * 1024);
+    resized
+        .write_to(&mut Cursor::new(&mut jpeg_bytes), ImageFormat::Jpeg)
+        .map_err(|e| format!("JPEG encode error: {e}"))?;
+
+    let ts = chrono::Utc::now().format("%Y-%m-%dT%H-%M-%S-%3fZ");
+    let filename = format!("screenshot_{ts}.jpg");
+    let file_path = screenshots_dir.join(&filename);
+    let _ = std::fs::create_dir_all(screenshots_dir);
+    let _ = std::fs::write(&file_path, &jpeg_bytes);
+    prune_old_screenshots(screenshots_dir, 120);
+
+    let data_uri = format!("data:image/jpeg;base64,{}", B64.encode(&jpeg_bytes));
+    Ok(StagedScreenshot {
+        id: shot_id,
+        filename,
+        file_path: file_path.to_string_lossy().to_string(),
+        data_uri,
+    })
 }
 
 pub fn capture_screen_to_jpeg(screenshots_dir: &Path, shot_id: u64) -> Result<StagedScreenshot, String> {
@@ -230,34 +313,33 @@ pub fn capture_screen_to_jpeg(screenshots_dir: &Path, shot_id: u64) -> Result<St
         }
         let img = RgbImage::from_raw(w, h, rgb)
             .ok_or_else(|| "Failed to build RGB image buffer".to_string())?;
-        let target_w = 1024u32;
-        let target_h = ((h as f64 / w as f64) * 1024.0).round().max(1.0) as u32;
-        let resized = image::imageops::resize(&img, target_w, target_h, FilterType::Triangle);
-
-        let mut jpeg_bytes = Vec::with_capacity(96 * 1024);
-        resized
-            .write_to(&mut Cursor::new(&mut jpeg_bytes), ImageFormat::Jpeg)
-            .map_err(|e| format!("JPEG encode error: {e}"))?;
-
-        let ts = chrono::Utc::now().format("%Y-%m-%dT%H-%M-%S-%3fZ");
-        let filename = format!("screenshot_{ts}.jpg");
-        let file_path = screenshots_dir.join(&filename);
-        let _ = std::fs::create_dir_all(screenshots_dir);
-        let _ = std::fs::write(&file_path, &jpeg_bytes);
-        prune_old_screenshots(screenshots_dir, 120);
-
-        let data_uri = format!("data:image/jpeg;base64,{}", B64.encode(&jpeg_bytes));
-        Ok(StagedScreenshot {
-            id: shot_id,
-            filename,
-            file_path: file_path.to_string_lossy().to_string(),
-            data_uri,
-        })
+        finalize_captured_rgb(screenshots_dir, shot_id, img)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let tmp_png = std::env::temp_dir().join(format!(
+            "ia_mac_capture_{}_{}.png",
+            std::process::id(),
+            shot_id
+        ));
+        let status = std::process::Command::new("/usr/sbin/screencapture")
+            .args(["-x", "-t", "png", &tmp_png.to_string_lossy()])
+            .status()
+            .map_err(|e| format!("macOS screencapture launch failed: {e}"))?;
+        if !status.success() || !tmp_png.exists() {
+            let _ = std::fs::remove_file(&tmp_png);
+            return Err("macOS Screen Recording permission needed: allow Interview Copilot under System Settings -> Privacy & Security -> Screen Recording.".to_string());
+        }
+        let img = image::open(&tmp_png)
+            .map(|dyn_img| dyn_img.to_rgb8())
+            .map_err(|e| format!("Failed reading macOS screenshot: {e}"));
+        let _ = std::fs::remove_file(&tmp_png);
+        finalize_captured_rgb(screenshots_dir, shot_id, img?)
+    }
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     {
         let _ = (screenshots_dir, shot_id);
-        Err("Screen capture is supported on Windows".to_string())
+        Err("Screen capture is supported on Windows and macOS".to_string())
     }
 }
 

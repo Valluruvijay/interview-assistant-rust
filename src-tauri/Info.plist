@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>LSMinimumSystemVersion</key>
+  <string>10.15</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Interview Copilot needs audio input access to transcribe interview questions and practice sessions in real time.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Interview Copilot captures meeting system audio during Real Interview sessions.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Interview Copilot captures screen content only when you trigger a manual screen question solve.</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>

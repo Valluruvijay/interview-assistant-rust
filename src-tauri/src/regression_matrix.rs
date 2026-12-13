@@ -1163,3 +1163,57 @@ fn feature_enterprise_rag_multiformat_hybrid_bm25_vector_and_fallback() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn contract_cross_platform_installers_and_stealth_ready() {
+    let root = project_root();
+    let tauri_dir = root.join("src-tauri");
+
+    let conf: Value = serde_json::from_str(
+        &std::fs::read_to_string(tauri_dir.join("tauri.conf.json")).expect("read tauri.conf.json"),
+    )
+    .expect("valid tauri.conf.json");
+
+    assert_eq!(conf.pointer("/bundle/targets").and_then(|v| v.as_str()), Some("all"));
+    assert_eq!(
+        conf.pointer("/bundle/macOS/minimumSystemVersion").and_then(|v| v.as_str()),
+        Some("10.15")
+    );
+    assert_eq!(
+        conf.pointer("/bundle/windows/webviewInstallMode/type").and_then(|v| v.as_str()),
+        Some("embedBootstrapper")
+    );
+    assert_eq!(
+        conf.pointer("/bundle/windows/nsis/installMode").and_then(|v| v.as_str()),
+        Some("both")
+    );
+
+    for rel_icon in ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"] {
+        assert!(
+            tauri_dir.join(rel_icon).is_file(),
+            "Missing bundle icon: {rel_icon}"
+        );
+    }
+
+    let info_plist = std::fs::read_to_string(tauri_dir.join("Info.plist")).expect("read Info.plist");
+    for key in [
+        "LSMinimumSystemVersion",
+        "NSMicrophoneUsageDescription",
+        "NSAudioCaptureUsageDescription",
+        "NSScreenCaptureUsageDescription",
+    ] {
+        assert!(info_plist.contains(key), "Info.plist missing {key}");
+    }
+    assert!(tauri_dir.join("Entitlements.plist").is_file());
+
+    let workflow = std::fs::read_to_string(root.join(".github").join("workflows").join("release.yml"))
+        .expect("read release.yml");
+    for needle in [
+        "x86_64-pc-windows-msvc",
+        "aarch64-pc-windows-msvc",
+        "universal-apple-darwin",
+        "tauri-apps/tauri-action",
+    ] {
+        assert!(workflow.contains(needle), "release.yml missing {needle}");
+    }
+}

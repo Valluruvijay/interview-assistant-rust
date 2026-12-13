@@ -1,58 +1,40 @@
 # Interview Assistant — Native Rust & Tauri v2 Edition
 
-A high-performance, native Windows desktop build of Interview Assistant written in **Rust (Tauri v2)** + lightweight **WebView2 UI**, engineered for ultra-low latency, near-zero idle memory overhead, and stall-free execution during long technical interviews.
+A high-performance, native desktop build of Interview Assistant written in **Rust (Tauri v2)** + lightweight native WebView UI (`WebView2` on Windows, `WKWebView` on macOS), engineered for ultra-low latency, near-zero idle memory overhead, and stall-free execution during long technical interviews.
+
+## Installable Download Links (Windows & macOS — All Versions)
+
+Download ready-to-install packages from **GitHub Releases**:
+
+- **All Releases / Latest Installers**: https://github.com/Valluruvijay/interview-assistant-rust/releases/latest
+- *(Note: Because this repository is private, sign in to GitHub as `Valluruvijay` or an invited collaborator to access the release download links.)*
+
+| OS & Version Coverage | Installer File | Notes |
+| --- | --- | --- |
+| **Windows 11, 10, 8.1, 8, 7 SP1 (64-bit x64)** | `*_x64-setup.exe` or `*_x64_en-US.msi` | Supports per-user (no admin) & system install; includes embedded WebView2 bootstrapper for Windows 7/8/10 |
+| **Windows 11 ARM64 (Snapdragon / Surface ARM)** | `*_arm64-setup.exe` or `*_arm64_en-US.msi` | Native ARM64 binary & installer |
+| **macOS 10.15 Catalina -> macOS 15+ Sequoia (Apple Silicon M1/M2/M3/M4 & Intel)** | `*_universal.dmg` | Single Universal binary supporting both Apple Silicon & Intel Macs |
+
+### macOS First-Launch Tips
+1. Open the downloaded `.dmg` and drag **AMD Audio Service** (Interview Copilot) into **Applications**.
+2. On first launch, if macOS Gatekeeper asks about an unidentified developer, **Right-click (or Control-click) the app -> Open -> Open**.
+3. Grant **Microphone** and **Screen Recording** access under **System Settings -> Privacy & Security** when prompted.
+4. *(Optional for speaker-only capture on macOS)*: Install free **BlackHole 2ch** so Real Interview mode captures meeting audio directly without picking up room noise; otherwise Interview Copilot automatically falls back to your Mac mic cleanly.
 
 ## Architecture
 
 - **Core Runtime (`src-tauri/src/`)**:
-  - `win32_stealth.rs`: Direct Win32 `WDA_EXCLUDEFROMCAPTURE` screen-share exclusion on both Control and Overlay windows, `WS_EX_NOACTIVATE` Anti-Tab-Switch Shield, `WS_EX_LAYERED` / `WS_EX_TRANSPARENT` click-through stealth, and cursor-monitor JPEG BitBlt screen capture.
-  - `audio_stt.rs`: Dedicated native **WASAPI (`cpal`)** dual capture thread (microphone + system desktop loopback without video capture overhead), lock-free atomic dBFS VU metering, linear 16kHz mono PCM resampling, and native `tokio-tungstenite` streaming WebSocket clients for **Gemini Transcribe Live 1 / 3.5 / 3.8** and **Deepgram Nova-3**.
-  - `ai_stream.rs`: Native `reqwest` SSE streaming orchestrator for **OpenAI ChatGPT (GPT-6 Luna / Responses & Fast Service Tier)**, **Google Gemini / Gemini 2 (Gemini 4 Hydrogen)**, **DeepSeek (V4.1 Flash / Reasoner + `/tools/search` & `/tools/fetch`)**, **Sarvam AI**, **Cerebras**, and **Groq**, plus automatic multi-part Vision OCR fallback.
-  - `mobile_mirror.rs`: Embedded **Axum** HTTP + WebSocket LAN server with SVG QR pairing, adapter selection, token regeneration, rate limiting, staged screenshot capture, and remote scroll/prompt controls.
-  - `docs_parser.rs`, `storage.rs`, `export.rs`: In-memory PDF (`pdf-extract`), DOCX (`zip` + `quick-xml`), and TXT/code RAG chunking; atomic JSON persistence under `%APPDATA%\interview-assistant-rust`; TXT, HTML, and headless Edge PDF session exports.
-- **UI (`ui/`)**: Zero-bundler WebView2 frontend (`control.html`, `overlay.html`, `mobile.html`, `markdownRenderer.js`) with Dark, Midnight, and high-contrast Light themes.
+  - `win32_stealth.rs`: Screen-share exclusion on **Windows 10/11 (`WDA_EXCLUDEFROMCAPTURE`)**, **Windows 7/8/older 10 (`WDA_MONITOR`)**, and **macOS (`NSWindow.setSharingType(.none)`)**; focus-steal protection; click-through; keep-awake (`SetThreadExecutionState` / `caffeinate`); and native screen capture (`BitBlt` / `screencapture`).
+  - `audio_stt.rs`: Dedicated native `cpal` audio capture thread (WASAPI loopback on Windows, CoreAudio/virtual loopback on macOS), lock-free atomic dBFS VU metering, linear 16kHz mono PCM resampling, and streaming `tokio-tungstenite` WebSocket clients for **Gemini Transcribe Live 1 / 3.5 / 3.8** (with `sessionResumption` + `goAway` handling) and **Deepgram Nova-3**.
+  - `ai_stream.rs`: Native `reqwest` SSE streaming orchestrator + Hybrid Enterprise RAG (`rag_engine.rs` + multi-format `docs_parser.rs`) across all 7 AI providers (**ChatGPT GPT-6 Luna**, **Google Gemini 4 Hydrogen / 3.5**, **DeepSeek**, **Sarvam AI**, **Cerebras**, and **Groq**).
+  - `mobile_mirror.rs`: Embedded **Axum** HTTP + WebSocket LAN server with SVG QR pairing and remote controls.
+  - `storage.rs`, `export.rs`: Persistent atomic JSON storage (`settings.json`, `sessions.json`, `knowledge_base.json`), Chrome/Edge PDF + HTML + TXT exports.
+- **UI (`ui/`)**: Clean 3-tab WebView frontend (`control.html`, `overlay.html`, `mobile.html`, `markdownRenderer.js`) with Dark, Midnight, and high-contrast Light themes.
 
-## Quick Start
+## Local Build & Verification
 
-1. Double-click `START.bat` (builds `src-tauri\target\release\interview-assistant-rust.exe` on first run and launches the app).
-2. Or run from terminal inside `src-tauri`:
-   ```powershell
-   cargo build --release
-   .\target\release\interview-assistant-rust.exe
-   ```
-3. Build Windows NSIS installer via Tauri CLI (if installed):
-   ```powershell
-   cargo tauri build
-   ```
-
-## Full-Feature Automated Verification (`VERIFY_ALL.bat`)
-
-Run **`VERIFY_ALL.bat`** after any feature change or bug fix to automatically verify zero regressions and zero lag across the entire app:
-
-```powershell
-.\VERIFY_ALL.bat
-```
-
-It runs:
-1. **`cargo test`** (unit tests + `src-tauri/src/regression_matrix.rs` cross-layer checks validating all UI `invoke()` / `listen()` / Mobile WS contracts, Audio & English STT configs, 0ms auto/pending dispatch, all 7 AI providers & HTTP 400 self-healing, DOCX/RAG parsing, storage/Electron key import, HTML/TXT export escaping, and live Mobile Mirror HTTP + WebSocket roundtrips).
-2. **`cargo build --release`** verifying a clean native Windows release binary.
-3. **Live Runtime & Win32 Stealth Probe** launching the built executable to confirm `Responding=True`, Control window visible, Overlay window hidden before Start Interview, and `WDA_EXCLUDEFROMCAPTURE` (`0x11`) active.
-
-## Sync with Private GitHub Repository (`SYNC_GITHUB.bat`)
-
-Run **`SYNC_GITHUB.bat`** anytime (and automatically after verified updates) to commit and push source/UI/rule changes to your private GitHub repository (`Valluruvijay/interview-assistant-rust`) while safely ignoring build caches (`src-tauri/target/`) and private runtime keys/sessions:
-
-```powershell
-.\SYNC_GITHUB.bat
-```
-
-## Keyboard Shortcuts
-
-- `Ctrl+Shift+H` — Ghost Hide / Reveal Overlay
-- `Ctrl+Shift+C` — Capture Active Screen & Open Pending Question Popup
-- `Alt+S` — Quick Capture Screen & Solve Immediately
-- `Alt+A` — Answer Pending Question / Current Speech
-- `Alt+X` — Reject Pending Question or Stop Streaming Answer
-- `Alt+P` — Mute / Resume Microphone
-- `Alt+T` — Toggle Mouse Click-Through
-- `Ctrl+Shift+Up/Down/Left/Right` — Nudge Overlay Position
+1. Double-click `START.bat` on Windows to build and run the desktop binary directly.
+2. Double-click `BUILD_INSTALLER.bat` to package local Windows `.exe` / `.msi` installers.
+3. Run **`VERIFY_ALL.bat`** after any code change to run `cargo test`, `cargo build --release`, and live Win32 stealth probe.
+4. Run **`SYNC_GITHUB.bat`** to commit & push changes to `Valluruvijay/interview-assistant-rust`.
+5. Push a version tag (`git tag v2.0.1 && git push origin v2.0.1`) or click **Actions -> Build & Publish Windows + macOS Installers -> Run workflow** on GitHub to publish updated `.dmg`, `.exe`, and `.msi` download links.

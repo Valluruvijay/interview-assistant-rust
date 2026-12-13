@@ -82,7 +82,7 @@ impl StorageManager {
 
     pub fn import_api_keys_from_electron(&self) -> Result<(AppSettings, usize), String> {
         let Some(legacy_path) = find_electron_settings_path(&self.app_data_root) else {
-            return Err("Could not find Electron settings.json under %APPDATA%\\interviewai-pro.".to_string());
+            return Err("Could not find Electron settings.json under interviewai-pro app data.".to_string());
         };
         let raw = std::fs::read_to_string(&legacy_path).map_err(|e| e.to_string())?;
         let legacy_parsed: AppSettings = serde_json::from_str(&raw).map_err(|e| e.to_string())?;

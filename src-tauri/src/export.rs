@@ -209,10 +209,25 @@ pub fn build_session_report_html(session: &InterviewSession) -> String {
     )
 }
 
-fn find_msedge() -> Option<PathBuf> {
-    let candidates = [
+fn find_headless_pdf_browser() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let candidates: &[&str] = &[
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    ];
+    #[cfg(target_os = "macos")]
+    let candidates: &[&str] = &[
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+    ];
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    let candidates: &[&str] = &[
+        "/usr/bin/google-chrome",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
     ];
     candidates.iter().map(PathBuf::from).find(|p| p.exists())
 }
@@ -241,8 +256,8 @@ pub async fn export_session_to_path(session: InterviewSession, dest_path: &Path)
         return Ok("html".to_string());
     }
 
-    // PDF via headless Microsoft Edge (`msedge.exe` present on all Windows 10/11 machines)
-    if let Some(edge) = find_msedge() {
+    // PDF via headless Edge/Chrome (Windows 7-11 & macOS when Chrome/Edge is installed)
+    if let Some(browser) = find_headless_pdf_browser() {
         let tmp_html = std::env::temp_dir().join(format!(
             "interview_export_{}_{}.html",
             std::process::id(),
@@ -252,9 +267,9 @@ pub async fn export_session_to_path(session: InterviewSession, dest_path: &Path)
             .await
             .map_err(|e| e.to_string())?;
 
-        let html_url = format!("file:///{}", tmp_html.to_string_lossy().replace('\\', "/"));
+        let html_url = format!("file:///{}", tmp_html.to_string_lossy().trim_start_matches('/').replace('\\', "/"));
         let out_arg = format!("--print-to-pdf={}", dest_path.to_string_lossy());
-        let mut cmd = tokio::process::Command::new(edge);
+        let mut cmd = tokio::process::Command::new(browser);
         cmd.args([
             "--headless=new",
             "--disable-gpu",
@@ -294,6 +309,14 @@ pub fn open_file_in_os(path: &Path) {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
         let _ = cmd.spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(path).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(path).spawn();
     }
 }
 
