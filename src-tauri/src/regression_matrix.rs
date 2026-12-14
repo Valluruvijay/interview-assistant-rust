@@ -497,12 +497,28 @@ fn contract_ui_commands_args_events_and_mobile_actions_match_rust() {
         "manualFollowUpChk",
         "Extra Live",
         "Live Captions",
+        "roleSelect",
+        "customRoleInput",
+        "activeAudioSourceLbl",
+        "activeAudioLevelLbl",
+        "activeAudioVuFill",
     ] {
         assert!(
             !control_html.contains(unwanted),
             "control.html must not contain removed UI clutter `{unwanted}`"
         );
     }
+
+    // Start & Practice places Company Name, free-text Target Job Role, and Job Description before Resume/Study files
+    assert!(control_html.contains("id=\"roleInput\""));
+    let company_pos = control_html.find("id=\"companyInput\"").expect("companyInput");
+    let role_pos = control_html.find("id=\"roleInput\"").expect("roleInput");
+    let jd_pos = control_html.find("id=\"jdInput\"").expect("jdInput");
+    let files_pos = control_html.find("id=\"resumeDropZone\"").expect("resumeDropZone");
+    assert!(
+        company_pos < files_pos && role_pos < files_pos && jd_pos < files_pos,
+        "Company, Target Job Role, and Job Description must sit in Start & Practice above Resume & Study Files"
+    );
 }
 
 #[test]

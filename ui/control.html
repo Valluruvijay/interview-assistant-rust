@@ -501,24 +501,24 @@
 
   <div class="main">
     <!-- ══════════════════════════════════════════════════════════════════ -->
-    <!-- TAB 1: ▶ INTERVIEW (Immediate Start, Practice, Resume & Files)    -->
+    <!-- TAB 1: ▶ INTERVIEW (Start & Practice, Job Context, Files & Rules)  -->
     <!-- ══════════════════════════════════════════════════════════════════ -->
     <div class="tab-pane active" id="tab-live">
       <div class="card">
         <div class="card-title">
           <span>🎙️ Start or Practice Interview</span>
-          <span class="badge" id="liveReadySummary">Ready</span>
+          <span class="badge" id="sessionNamingPreview">Session Preview</span>
         </div>
 
         <div class="col">
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
             <button type="button" class="choice-card active" id="modeRealBtn" onclick="setPracticeModeChoice(false)">
               <span class="choice-title">🎙️ Real Interview</span>
-              <span class="choice-sub">Captures system audio only (headset or speaker)</span>
+              <span class="choice-sub">Live call &amp; interviewer listening</span>
             </button>
             <button type="button" class="choice-card" id="modePracticeBtn" onclick="setPracticeModeChoice(true)">
               <span class="choice-title">🎯 Practice Mode</span>
-              <span class="choice-sub">Uses your microphone only</span>
+              <span class="choice-sub">Mock Q&amp;A using your voice</span>
             </button>
           </div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
@@ -535,14 +535,6 @@
 
         <button class="btn btn-primary btn-hero" style="width:100%;" id="listenBtn" onclick="toggleListening()">▶ Start Interview</button>
 
-        <div class="vu-box" style="padding:6px 10px;">
-          <div class="vu-head" style="margin-bottom:4px;">
-            <span id="activeAudioSourceLbl">🔊 System Audio (Headset / Speaker Only)</span>
-            <span id="activeAudioLevelLbl">Quiet</span>
-          </div>
-          <div class="vu-track" style="height:5px;"><div class="vu-fill" id="activeAudioVuFill"></div></div>
-        </div>
-
         <div class="pending-inline" id="livePendingBox">
           <div style="font-size:11px; font-weight:700; color:#fcd34d;">✋ Ready to Answer — Edit or Click Send</div>
           <textarea id="livePendingEdit" rows="2" placeholder="Edit question or wait for speaker to finish…"></textarea>
@@ -551,9 +543,28 @@
             <button class="btn btn-danger btn-sm" onclick="invoke('reject_pending')">↩ Skip (Alt+X)</button>
           </div>
         </div>
+
+        <!-- COMPANY NAME, TARGET JOB ROLE (FREE TEXT), JOB DESCRIPTION -->
+        <div class="col" style="padding-top:8px; border-top:1px solid var(--border); gap:8px;">
+          <div class="row">
+            <div class="col">
+              <label class="lbl">Company Name (Optional)</label>
+              <input type="text" id="companyInput" placeholder="e.g. Google, Stripe, Infosys…" oninput="debouncedSetupSave()">
+            </div>
+            <div class="col">
+              <label class="lbl">Target Job Role</label>
+              <input type="text" id="roleInput" placeholder="Enter any job role (e.g. Java Lead, Architect)…" oninput="debouncedSetupSave()">
+            </div>
+          </div>
+
+          <div class="col">
+            <label class="lbl">Job Description (Optional — Paste Role Requirements)</label>
+            <textarea id="jdInput" rows="2" placeholder="Paste job requirements so answers fit this role…" oninput="debouncedSetupSave()"></textarea>
+          </div>
+        </div>
       </div>
 
-      <!-- UPLOAD RESUME & STUDY FILES IMMEDIATELY ON HOME SCREEN -->
+      <!-- REMAINING ITEMS UNDER START & PRACTICE IN THE SAME TAB -->
       <div class="card">
         <div class="card-title">
           <span>📁 Your Resume &amp; Study Files</span>
@@ -584,41 +595,10 @@
         </div>
       </div>
 
-      <!-- COMPANY, ROLE & JOB DESCRIPTION -->
       <div class="card">
         <div class="card-title">
-          <span id="contextSummaryTitle">💼 Role, Company &amp; Job Description</span>
-          <span class="badge" id="sessionNamingPreview">Session Preview</span>
-        </div>
-        <div class="row">
-          <div class="col">
-            <label class="lbl">Company (Optional)</label>
-            <input type="text" id="companyInput" placeholder="e.g. Google, Stripe, Infosys…" oninput="debouncedSetupSave()">
-          </div>
-          <div class="col">
-            <label class="lbl">Target Job Role</label>
-            <select id="roleSelect" onchange="handleRoleChange()">
-              <option value="Software Engineer">Software Engineer</option>
-              <option value="Senior Backend Engineer">Senior Backend Engineer</option>
-              <option value="Full Stack Developer">Full Stack Developer</option>
-              <option value="Frontend / React Engineer">Frontend / React Engineer</option>
-              <option value="DevOps / SRE / Cloud Engineer">DevOps / SRE / Cloud Engineer</option>
-              <option value="Data Engineer / ML Engineer">Data Engineer / ML Engineer</option>
-              <option value="Solutions Architect">Solutions Architect</option>
-              <option value="System & Product Designer">System &amp; Product Designer</option>
-              <option value="Custom">Custom Role…</option>
-            </select>
-          </div>
-        </div>
-
-        <div id="customRoleWrap" style="display:none;">
-          <label class="lbl">Custom Role Title</label>
-          <input type="text" id="customRoleInput" placeholder="Type exact job title…" oninput="debouncedSetupSave()">
-        </div>
-
-        <div class="col">
-          <label class="lbl">Job Description (Optional — Paste Role Requirements)</label>
-          <textarea id="jdInput" rows="2" placeholder="Paste job requirements so answers fit this role…" oninput="debouncedSetupSave()"></textarea>
+          <span id="contextSummaryTitle">🎛️ Answer Style, Skills &amp; Rules</span>
+          <span class="badge" id="livePromptStatusBadge">Default Spoken Coaching Rules</span>
         </div>
 
         <details class="sub-drawer">
@@ -635,7 +615,6 @@
             </div>
             <div id="techStackContainer"></div>
             <div class="row" style="padding-top:4px;">
-              <span class="badge" id="livePromptStatusBadge">Default Spoken Coaching Rules</span>
               <button class="btn btn-sm" style="flex:1;" onclick="openPromptModal()">✏️ Customize Instructions</button>
               <button class="btn btn-danger btn-sm" id="liveResetPromptBtn" style="display:none;" onclick="resetCustomPrompt()">Reset</button>
             </div>
@@ -1220,7 +1199,9 @@ function setPracticeModeChoice(practice) {
 
 function updateContextSummaryHeader(s) {
   const co = (s.setupCompany || '').trim();
-  const role = (s.setupRole === 'Custom' ? (s.setupCustomRole || '') : (s.setupRole || 'Software Engineer')).trim();
+  const role = ((s.setupRole === 'Custom' || s.setupRole === 'Other')
+    ? (s.setupCustomRole || '')
+    : (s.setupRole || '')).trim();
   const hasJd = !!(s.setupJd && s.setupJd.trim());
   const parts = [];
   if (co) parts.push(co);
@@ -1228,8 +1209,8 @@ function updateContextSummaryHeader(s) {
   if (hasResumeSaved) parts.push('Resume ✓');
   if (hasJd) parts.push('JD ✓');
   $('contextSummaryTitle').textContent = parts.length
-    ? `💼 Setup: ${parts.join(' · ')}`
-    : '💼 Role, Company & Resume Setup';
+    ? `🎛️ Style & Skills (${parts.join(' · ')})`
+    : '🎛️ Answer Style, Skills & Rules';
 }
 
 function syncUiFromSettings(s) {
@@ -1240,22 +1221,16 @@ function syncUiFromSettings(s) {
   $('modeReviewBtn').classList.toggle('active', !isAuto);
   $('modeRealBtn').classList.toggle('active', !isPractice);
   $('modePracticeBtn').classList.toggle('active', isPractice);
-  $('liveReadySummary').textContent = isPractice ? '🎯 Practice (Mic Only)' : '🔊 System Audio Only';
-  $('activeAudioSourceLbl').textContent = isPractice
-    ? '🎤 Microphone Audio (Practice Mode)'
-    : '🔊 System Audio (Headset / Speaker Only)';
-  $('companyInput').value = s.setupCompany || '';
+  if (document.activeElement !== $('companyInput')) {
+    $('companyInput').value = s.setupCompany || '';
+  }
   updateContextSummaryHeader(s);
 
-  const roleSel = $('roleSelect');
-  const knownRoles = Array.from(roleSel.options).map(o => o.value);
-  if (knownRoles.includes(s.setupRole)) {
-    roleSel.value = s.setupRole;
-    $('customRoleWrap').style.display = 'none';
-  } else {
-    roleSel.value = 'Custom';
-    $('customRoleWrap').style.display = 'flex';
-    $('customRoleInput').value = s.setupCustomRole || s.setupRole || '';
+  const resolvedRole = (s.setupRole === 'Custom' || s.setupRole === 'Other')
+    ? (s.setupCustomRole || '')
+    : (s.setupRole || '');
+  if (document.activeElement !== $('roleInput')) {
+    $('roleInput').value = resolvedRole;
   }
 
   $('styleSelect').value = s.setupStyle || 'Professional Indian English (Default)';
@@ -1375,16 +1350,11 @@ function debouncedSetupSave() {
   setupSaveTimer = setTimeout(() => {
     savePatch({
       setupCompany: $('companyInput').value.trim(),
-      setupCustomRole: $('customRoleInput').value.trim(),
+      setupRole: $('roleInput').value.trim(),
+      setupCustomRole: '',
       setupJd: $('jdInput').value
     });
   }, 260);
-}
-
-function handleRoleChange() {
-  const val = $('roleSelect').value;
-  $('customRoleWrap').style.display = val === 'Custom' ? 'flex' : 'none';
-  savePatch({ setupRole: val });
 }
 
 function pickQuickProvider(choice) {
@@ -1988,13 +1958,6 @@ function esc(s) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-function formatAudioMeterText(db) {
-  if (db <= -75) return 'Quiet';
-  if (db <= -48) return 'Soft';
-  if (db <= -25) return 'Clear';
-  return 'Loud';
-}
-
 // ── Init & Event Subscriptions ──
 async function initControl() {
   buildTechChips();
@@ -2015,17 +1978,8 @@ async function initControl() {
     $('listenBtn').classList.toggle('btn-primary', !isListening);
     if (d.error) setStatus('⚠ Audio check: ' + d.error);
     else if (isListening) setStatus(settings.practiceMode
-      ? '🎯 Practice Mode (Mic Only)'
-      : '🔊 Real Interview (System Audio Only)');
-  });
-
-  await listen('audio-level', (e) => {
-    const d = e.payload || {};
-    const sysDb = Math.round(d.sysDb ?? -100);
-    const micDb = Math.round(d.micDb ?? -100);
-    const activeDb = settings.practiceMode ? micDb : sysDb;
-    $('activeAudioLevelLbl').textContent = formatAudioMeterText(activeDb);
-    $('activeAudioVuFill').style.width = Math.max(0, Math.min(100, (activeDb + 75) * 1.4)) + '%';
+      ? '🎯 Practice Mode Active'
+      : '🎙️ Live Interview Active');
   });
 
   await listen('pending-question', (e) => {
