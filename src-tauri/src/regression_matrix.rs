@@ -484,6 +484,13 @@ fn contract_ui_commands_args_events_and_mobile_actions_match_rust() {
         !overlay_html.contains("openControlPanel") && !overlay_html.contains("⚙"),
         "overlay.html must not contain settings gear or openControlPanel control"
     );
+    // Top-start answer reading & click-to-jump behavior (never auto-scrolls to bottom on stream)
+    assert!(overlay_html.contains("function scrollPairToTop("));
+    assert!(overlay_html.contains("userScrolledActive"));
+    assert!(
+        !overlay_html.contains("cc.scrollHeight - cc.scrollTop - cc.clientHeight < 140"),
+        "overlay.html must not force-scroll streaming answers to the bottom"
+    );
 
     // Keep Interview tab focused: never regress removed clutter buttons/drawers back into control.html
     for unwanted in [

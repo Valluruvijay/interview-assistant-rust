@@ -181,6 +181,7 @@
   .icon-btn:hover { color: var(--text); border-color: var(--border); }
 
   .chat-container {
+    position: relative;
     flex: 1;
     overflow-y: auto;
     padding: 10px 12px;
@@ -215,6 +216,8 @@
   }
 
   .qa-pair { display: flex; flex-direction: column; gap: 6px; }
+  .qa-pair .bubble-q { cursor: pointer; }
+  .qa-pair.active-focus .bubble-q { box-shadow: inset 0 0 0 1px var(--accent2); }
   .bubble {
     border-radius: 10px;
     padding: 8px 11px;
@@ -610,8 +613,11 @@ let followUpMode = false;
 let clickThroughOn = false;
 let shieldOn = true;
 let activePairEl = null;
+let focusedPairEl = null;
 let activeAnswerRaw = '';
 let rafPending = false;
+let userScrolledActive = false;
+let programmaticScroll = false;
 let toastTimer = null;
 let userDirtyPending = false;
 let userPrefixText = '';
@@ -857,17 +863,84 @@ function rejectPendingNow() {
   invoke('reject_pending').catch(() => {});
 }
 
-function scrollToCurrentQuestion() {
-  if (activePairEl) {
-    activePairEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+function setProgrammaticScrollTop(cc, top, instant = true) {
+  programmaticScroll = true;
+  if (instant) {
+    const prev = cc.style.scrollBehavior;
+    cc.style.scrollBehavior = 'auto';
+    cc.scrollTop = top;
+    cc.style.scrollBehavior = prev;
   } else {
-    $('chatContainer').scrollTop = 0;
+    cc.scrollTo({ top, behavior: 'smooth' });
+  }
+  setTimeout(() => { programmaticScroll = false; }, instant ? 60 : 320);
+}
+
+function getPairScrollTop(cc, pairEl) {
+  const ccRect = cc.getBoundingClientRect();
+  const pRect = pairEl.getBoundingClientRect();
+  return Math.max(0, Math.round(cc.scrollTop + (pRect.top - ccRect.top) - 8));
+}
+
+function scrollPairToTop(pairEl, instant = false) {
+  const cc = $('chatContainer');
+  if (!cc || !pairEl) return;
+  const target = getPairScrollTop(cc, pairEl);
+  if (Math.abs(cc.scrollTop - target) <= 2) return;
+  setProgrammaticScrollTop(cc, target, instant);
+}
+
+function focusPair(pairEl, instant = false) {
+  if (!pairEl) return;
+  document.querySelectorAll('.qa-pair.active-focus').forEach(el => el.classList.remove('active-focus'));
+  pairEl.classList.add('active-focus');
+  focusedPairEl = pairEl;
+  scrollPairToTop(pairEl, instant);
+}
+
+const chatCc = $('chatContainer');
+['wheel', 'touchstart'].forEach(evt => {
+  chatCc.addEventListener(evt, () => {
+    userScrolledActive = true;
+  }, { passive: true });
+});
+chatCc.addEventListener('scroll', () => {
+  if (!programmaticScroll) userScrolledActive = true;
+}, { passive: true });
+chatCc.addEventListener('pointerdown', (e) => {
+  // Dragging scrollbar thumb or touching container marks manual scroll intent
+  if (e.offsetX >= chatCc.clientWidth - 14) {
+    userScrolledActive = true;
+  }
+});
+chatCc.addEventListener('click', (e) => {
+  if (e.target.closest('button, a, input, textarea')) return;
+  const sel = window.getSelection ? window.getSelection().toString().trim() : '';
+  if (sel) return;
+  const pair = e.target.closest('.qa-pair');
+  if (!pair) return;
+  // Clicking another Q&A card, or clicking any Question header bubble, jumps to the start of that answer
+  if (pair !== focusedPairEl || e.target.closest('.bubble-q')) {
+    if (pair !== activePairEl) {
+      userScrolledActive = true;
+    }
+    focusPair(pair, false);
+  }
+});
+
+function scrollToCurrentQuestion() {
+  const target = focusedPairEl || activePairEl;
+  if (target) {
+    scrollPairToTop(target, false);
+  } else {
+    setProgrammaticScrollTop($('chatContainer'), 0, false);
   }
 }
 
 function scrollToDirectBottom() {
   const cc = $('chatContainer');
-  cc.scrollTop = cc.scrollHeight;
+  userScrolledActive = true;
+  setProgrammaticScrollTop(cc, cc.scrollHeight, false);
 }
 
 function copyCodeBlock(btn) {
@@ -905,9 +978,10 @@ function renderActiveAnswerFrame() {
   const aEl = activePairEl.querySelector('.answer-body');
   if (!aEl) return;
   aEl.innerHTML = window.renderMarkdown(activeAnswerRaw);
-  const cc = $('chatContainer');
-  if (cc.scrollHeight - cc.scrollTop - cc.clientHeight < 140) {
-    cc.scrollTop = cc.scrollHeight;
+  // Keep the user reading from the TOP of the newly generated answer while content streams downward;
+  // once aligned at the top of activePairEl (or after user scrolls manually), never force-scroll to the end.
+  if (!userScrolledActive) {
+    scrollPairToTop(activePairEl, true);
   }
 }
 
@@ -1023,8 +1097,9 @@ async function initOverlay() {
     }
     activePairEl = pair;
     activeAnswerRaw = '';
+    userScrolledActive = false;
     $('orb').classList.add('thinking');
-    cc.scrollTop = cc.scrollHeight;
+    focusPair(pair, true);
   });
 
   await listen('reasoning-status', (e) => {
@@ -1117,7 +1192,9 @@ async function initOverlay() {
     qaCount = 0;
     $('qCount').textContent = '0 Q&As';
     activePairEl = null;
+    focusedPairEl = null;
     activeAnswerRaw = '';
+    userScrolledActive = false;
     updatePendingBanner(false);
   });
 
