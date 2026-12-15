@@ -2014,6 +2014,12 @@ async function initControl() {
   await listen('docs-updated', (e) => {
     renderDocSummariesData(e.payload || {});
   });
+
+  await listen('session-ended', () => {
+    $('livePendingBox').style.display = 'none';
+    loadSessions();
+    setStatus('✅ Interview ended. Next start opens a fresh session.');
+  });
 }
 
 initControl();

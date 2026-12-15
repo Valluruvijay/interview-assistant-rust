@@ -54,6 +54,11 @@ pub struct AppState {
     pub preferred_ip: Mutex<Option<String>>,
 }
 
+pub(crate) fn compute_next_session_id(prev_id: u64, now_ms: i64) -> u64 {
+    let floor = now_ms.max(1) as u64;
+    prev_id.saturating_add(1).max(floor)
+}
+
 impl AppState {
     fn current_session_meta(&self) -> (u64, String) {
         let id = self.session_id.lock().map(|g| *g).unwrap_or(1);
@@ -63,6 +68,34 @@ impl AppState {
             .map(|g| g.clone())
             .unwrap_or_else(|_| Utc::now().to_rfc3339());
         (id, dt)
+    }
+
+    fn rotate_session(&self, company: &str) -> (u64, u64, String, String) {
+        let now_ms = Utc::now().timestamp_millis();
+        let (prev_id, next_id) = if let Ok(mut id_g) = self.session_id.lock() {
+            let prev = *id_g;
+            let next = compute_next_session_id(prev, now_ms);
+            *id_g = next;
+            (prev, next)
+        } else {
+            let next = compute_next_session_id(0, now_ms);
+            (0, next)
+        };
+        let next_date = Utc::now().to_rfc3339();
+        if let Ok(mut dt_g) = self.session_date.lock() {
+            *dt_g = next_date.clone();
+        }
+        let next_name = build_session_name(company, &next_date);
+        (prev_id, next_id, next_date, next_name)
+    }
+
+    fn refresh_session_start_if_empty(&self) {
+        let sid = self.session_id.lock().map(|g| *g).unwrap_or(1);
+        if self.storage.get_session_qa_by_id(sid).is_empty() {
+            if let Ok(mut dt_g) = self.session_date.lock() {
+                *dt_g = Utc::now().to_rfc3339();
+            }
+        }
     }
 
     fn preferred_ip_opt(&self) -> Option<String> {
@@ -605,11 +638,41 @@ fn get_audio_devices() -> AudioDeviceList {
     list_audio_devices()
 }
 
+fn clear_live_session_buffers(app: &AppHandle, state: &AppState) {
+    state.ai.abort_active();
+    state.audio.clear_transcripts(app, &state.mobile);
+    state.mobile.clear_staged_screenshots();
+    state.mobile.on_answer_clear();
+    let _ = app.emit("staged-screenshots-cleared", json!({}));
+    let _ = app.emit("overlay-cleared", json!({}));
+}
+
+fn finish_interview_session(app: &AppHandle, state: &AppState) {
+    state
+        .audio
+        .stop_listening(app, &state.storage, &state.mobile);
+    clear_live_session_buffers(app, state);
+    let s = state.storage.get_settings();
+    let (ended_id, next_id, next_date, next_name) = state.rotate_session(&s.setup_company);
+    let _ = app.emit(
+        "session-ended",
+        json!({
+            "endedSessionId": ended_id,
+            "nextSessionId": next_id,
+            "nextSessionDate": next_date,
+            "nextSessionName": next_name,
+        }),
+    );
+    toggle_overlay_visibility_impl(app, state, Some(false));
+    show_control_window(app);
+}
+
 #[tauri::command]
 fn start_listening(app: AppHandle, state: State<AppState>) -> Result<(), String> {
     state
         .audio
         .start_listening(app.clone(), Arc::clone(&state.storage), Arc::clone(&state.mobile))?;
+    state.refresh_session_start_if_empty();
     hide_control_window(&app);
     toggle_overlay_visibility_impl(&app, &state, Some(true));
     Ok(())
@@ -617,20 +680,12 @@ fn start_listening(app: AppHandle, state: State<AppState>) -> Result<(), String>
 
 #[tauri::command]
 fn stop_listening(app: AppHandle, state: State<AppState>) {
-    state
-        .audio
-        .stop_listening(&app, &state.storage, &state.mobile);
-    toggle_overlay_visibility_impl(&app, &state, Some(false));
-    show_control_window(&app);
+    finish_interview_session(&app, &state);
 }
 
 #[tauri::command]
 fn end_interview(app: AppHandle, state: State<AppState>) {
-    state
-        .audio
-        .stop_listening(&app, &state.storage, &state.mobile);
-    toggle_overlay_visibility_impl(&app, &state, Some(false));
-    show_control_window(&app);
+    finish_interview_session(&app, &state);
 }
 
 #[tauri::command]
@@ -937,17 +992,10 @@ fn get_session_detail(state: State<AppState>, index: usize) -> Option<InterviewS
 }
 
 #[tauri::command]
-fn start_new_session(state: State<AppState>) -> Value {
-    let new_id = Utc::now().timestamp_millis().max(1) as u64;
-    let new_date = Utc::now().to_rfc3339();
-    if let Ok(mut id_g) = state.session_id.lock() {
-        *id_g = new_id;
-    }
-    if let Ok(mut dt_g) = state.session_date.lock() {
-        *dt_g = new_date.clone();
-    }
+fn start_new_session(app: AppHandle, state: State<AppState>) -> Value {
+    clear_live_session_buffers(&app, &state);
     let s = state.storage.get_settings();
-    let name = build_session_name(&s.setup_company, &new_date);
+    let (_prev_id, new_id, new_date, name) = state.rotate_session(&s.setup_company);
     json!({ "id": new_id, "date": new_date, "name": name })
 }
 

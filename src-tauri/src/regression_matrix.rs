@@ -12,7 +12,7 @@ use crate::ai_stream::{
     default_model_for, resolve_provider_key, strip_unsupported_param,
     supports_openai_temperature,
 };
-use crate::compute_webcam_snap_bounds;
+use crate::{compute_next_session_id, compute_webcam_snap_bounds};
 use crate::audio_stt::{
     build_gemini_live_setup_payload, build_gemini_live_setup_payload_ext, clean_question_for_ai,
     deepgram_ws_url, extract_gemini_transcript_events, gemini_live_model_candidates,
@@ -521,6 +521,12 @@ fn contract_ui_commands_args_events_and_mobile_actions_match_rust() {
     );
     assert!(control_html.contains("snapWebcamPreset"));
 
+    // Clicking Finish or End Interview must rotate session_id, clear live buffers, and notify Control Console
+    assert!(lib_rs.contains("fn finish_interview_session("));
+    assert!(lib_rs.contains("state.rotate_session("));
+    assert!(lib_rs.contains("\"session-ended\""));
+    assert!(control_html.contains("listen('session-ended'"));
+
     let (nx, ny, w, h) = compute_webcam_snap_bounds(0, 0, 1920, 1080, 1.0);
     assert!(nx > 0 && ny >= 0 && ny <= 24, "unexpected webcam snap pos ({nx}, {ny})");
     assert!(w >= 800 && w <= 1200, "unexpected webcam snap width {w}");
@@ -968,6 +974,33 @@ async fn feature_docs_storage_migration_and_export_roundtrip() {
     assert_eq!(remaining, 120);
     assert!(!shots_dir.join("screenshot_0000.jpg").exists());
     assert!(shots_dir.join("screenshot_0129.jpg").exists());
+
+    // 5. Ending an interview strictly advances session ID so consecutive interviews never merge
+    assert_eq!(
+        compute_next_session_id(1_700_000_000_000, 1_700_000_000_000),
+        1_700_000_000_001
+    );
+    let next_sid = compute_next_session_id(777, 777);
+    assert!(next_sid > 777);
+    store
+        .save_session(InterviewSession {
+            id: next_sid,
+            name: String::new(),
+            company: "Figma".to_string(),
+            role: "Staff Engineer".to_string(),
+            date: "2026-12-15T12:00:00Z".to_string(),
+            qa: vec![SessionQaItem {
+                question: Some("Explain CRDT conflict resolution".to_string()),
+                answer: Some("State-based and op-based CRDTs converge deterministically.".to_string()),
+                time: Some("12:01".to_string()),
+                ..Default::default()
+            }],
+        })
+        .expect("save rotated session");
+    let all_summaries = store.get_session_summaries();
+    assert_eq!(all_summaries.len(), 2);
+    assert_eq!(store.get_session_qa_by_id(777).len(), 1);
+    assert_eq!(store.get_session_qa_by_id(next_sid).len(), 1);
 
     let _ = std::fs::remove_dir_all(&dir);
 }
