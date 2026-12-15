@@ -873,12 +873,17 @@
           <span>Click Through Window Behind (Alt+T)</span>
           <label class="switch"><input type="checkbox" id="clickThroughToggleApp" onchange="invoke('set_overlay_click_through', { enabled: this.checked })"><span class="slider"></span></label>
         </label>
+        <label class="toggle-row">
+          <span>Focused Single-Card Mode (Show Active Q&amp;A Only)</span>
+          <label class="switch"><input type="checkbox" id="singleCardToggleApp" onchange="savePatch({ singleCardMode: this.checked })"><span class="slider"></span></label>
+        </label>
         <div class="col">
           <label class="lbl">Screen Monitor</label>
           <div class="row">
             <select id="displaySelect"></select>
             <button class="btn btn-sm" onclick="refreshDisplays()">↻</button>
             <button class="btn btn-primary btn-sm" onclick="moveOverlayDisplay()">Move Here</button>
+            <button class="btn btn-sm" onclick="snapWebcamPreset()" title="Snap wide strip directly under webcam">📷 Webcam Snap</button>
           </div>
         </div>
       </div>
@@ -926,6 +931,8 @@
             <kbd>Alt+P</kbd><span>Mute / Resume Microphone</span>
             <kbd>Alt+T</kbd><span>Toggle Click-Through Window</span>
             <kbd>Ctrl+Shift+M</kbd><span>Show / Hide Control Console</span>
+            <kbd>Alt+Up / Alt+Down</kbd><span>Scroll Answer Without Moving Mouse</span>
+            <kbd>Ctrl+Alt+Left / Right</kbd><span>Switch Previous / Next Q&amp;A Card</span>
             <kbd>Ctrl+Shift+Arrows</kbd><span>Nudge Answer Window Position</span>
           </div>
         </div>
@@ -1302,6 +1309,7 @@ function syncUiFromSettings(s) {
   $('appFontSlider').value = fs;
   $('appFontLbl').textContent = fs + ' px';
   $('shieldToggleApp').checked = s.antiTabSwitchShield !== false;
+  $('singleCardToggleApp').checked = s.singleCardMode !== false;
 
   updateReadinessPills(s);
   updateSessionPreviewLabel();
@@ -1794,6 +1802,11 @@ function moveOverlayDisplay() {
   invoke('move_overlay_to_display', { displayIndex: idx }).then(() => {
     setStatus('Moved Answer Window to Display ' + (idx + 1));
   }).catch(e => setStatus('Move error: ' + e));
+}
+function snapWebcamPreset() {
+  invoke('snap_overlay_webcam').then(() => {
+    setStatus('Snapped Answer Window under Webcam (Top-Center)');
+  }).catch(e => setStatus('Webcam snap error: ' + e));
 }
 
 // ── Sessions ──

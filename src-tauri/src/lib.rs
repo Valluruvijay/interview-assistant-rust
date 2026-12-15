@@ -354,6 +354,64 @@ fn move_overlay_to_display(
     Ok(updated)
 }
 
+pub(crate) fn compute_webcam_snap_bounds(
+    mx: i32,
+    my: i32,
+    mw: u32,
+    mh: u32,
+    scale: f64,
+) -> (i32, i32, u32, u32) {
+    let sc = scale.max(1.0);
+    let strip_w = ((mw as f64) * 0.56)
+        .round()
+        .clamp(520.0 * sc, (860.0 * sc).min(mw as f64 - 24.0 * sc))
+        .max(360.0) as u32;
+    let strip_h = ((mh as f64) * 0.27)
+        .round()
+        .clamp(210.0 * sc, (320.0 * sc).min(mh as f64 * 0.45))
+        .max(180.0) as u32;
+    let nx = mx + ((mw as i32 - strip_w as i32) / 2);
+    let ny = my + (10.0 * sc).round() as i32;
+    (nx, ny, strip_w, strip_h)
+}
+
+#[tauri::command]
+fn snap_overlay_webcam(app: AppHandle, state: State<AppState>) -> Result<AppSettings, String> {
+    let overlay = app
+        .get_webview_window("overlay")
+        .ok_or_else(|| "Overlay window not found".to_string())?;
+    let monitor = overlay
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| overlay.primary_monitor().ok().flatten())
+        .or_else(|| overlay.available_monitors().ok().and_then(|v| v.into_iter().next()))
+        .ok_or_else(|| "No active monitor found".to_string())?;
+    let mpos = monitor.position();
+    let msz = monitor.size();
+    let scale = monitor.scale_factor();
+    let (nx, ny, strip_w, strip_h) =
+        compute_webcam_snap_bounds(mpos.x, mpos.y, msz.width, msz.height, scale);
+
+    state.overlay_collapsed.store(false, Ordering::Relaxed);
+    overlay
+        .set_size(Size::Physical(PhysicalSize::new(strip_w, strip_h)))
+        .map_err(|e| e.to_string())?;
+    overlay
+        .set_position(Position::Physical(PhysicalPosition::new(nx, ny)))
+        .map_err(|e| e.to_string())?;
+    apply_content_protection(&overlay);
+    let _ = app.emit("overlay-collapsed", json!({ "collapsed": false }));
+    let updated = state.storage.update_settings_patch(json!({
+        "overlayX": nx,
+        "overlayY": ny,
+        "overlayWidth": strip_w,
+        "overlayHeight": strip_h
+    }))?;
+    let _ = app.emit("settings-updated", &updated);
+    Ok(updated)
+}
+
 #[tauri::command]
 fn save_overlay_bounds(app: AppHandle, state: State<AppState>) -> Result<(), String> {
     let Some(overlay) = app.get_webview_window("overlay") else {
@@ -1035,6 +1093,10 @@ fn register_global_shortcuts(app: &AppHandle) {
         ("Ctrl+Shift+Down", "move-down"),
         ("Ctrl+Shift+Left", "move-left"),
         ("Ctrl+Shift+Right", "move-right"),
+        ("Alt+Up", "scroll-up"),
+        ("Alt+Down", "scroll-down"),
+        ("Ctrl+Alt+Left", "prev-card"),
+        ("Ctrl+Alt+Right", "next-card"),
     ];
 
     let mut id_map: HashMap<u32, &'static str> = HashMap::new();
@@ -1159,6 +1221,18 @@ fn register_global_shortcuts(app: &AppHandle) {
                     "move-down" => nudge_overlay_position(app_handle, &state.storage, 0, 28),
                     "move-left" => nudge_overlay_position(app_handle, &state.storage, -28, 0),
                     "move-right" => nudge_overlay_position(app_handle, &state.storage, 28, 0),
+                    "scroll-up" => {
+                        let _ = app_handle.emit("overlay-scroll", json!({ "delta": -150 }));
+                    }
+                    "scroll-down" => {
+                        let _ = app_handle.emit("overlay-scroll", json!({ "delta": 150 }));
+                    }
+                    "prev-card" => {
+                        let _ = app_handle.emit("overlay-switch-card", json!({ "dir": -1 }));
+                    }
+                    "next-card" => {
+                        let _ = app_handle.emit("overlay-switch-card", json!({ "dir": 1 }));
+                    }
                     "toggle-control" => {
                         let visible = app_handle
                             .get_webview_window("control")
@@ -1498,6 +1572,7 @@ pub fn run() {
             get_system_prompt_preview,
             list_displays,
             move_overlay_to_display,
+            snap_overlay_webcam,
             save_overlay_bounds,
             show_overlay,
             hide_overlay,

@@ -57,6 +57,10 @@ pub struct AppSettings {
     pub setup_jd: String,
     #[serde(default = "default_style")]
     pub setup_style: String,
+    #[serde(default = "default_answer_depth")]
+    pub answer_depth: String,
+    #[serde(default = "default_true")]
+    pub single_card_mode: bool,
     #[serde(default)]
     pub chatgpt_prompt_override: String,
     #[serde(default = "default_temp")]
@@ -92,6 +96,7 @@ fn default_silence_db() -> f64 { -45.0 }
 fn default_silence_ms() -> u64 { 700 }
 fn default_role() -> String { "Software Engineer".to_string() }
 fn default_style() -> String { "Professional Indian English (Default)".to_string() }
+fn default_answer_depth() -> String { "balanced".to_string() }
 fn default_temp() -> f64 { 0.30 }
 fn default_effort() -> String { "none".to_string() }
 fn default_rag_top_k() -> usize { 6 }
@@ -125,6 +130,8 @@ impl Default for AppSettings {
             setup_company: String::new(),
             setup_jd: String::new(),
             setup_style: default_style(),
+            answer_depth: default_answer_depth(),
+            single_card_mode: true,
             chatgpt_prompt_override: String::new(),
             model_temperature: default_temp(),
             reasoning_effort: default_effort(),

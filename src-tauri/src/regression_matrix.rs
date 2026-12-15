@@ -8,9 +8,11 @@ use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::Message as WsMsg;
 
 use crate::ai_stream::{
-    build_request_spec, build_system_prompt, classify_intent, default_model_for,
-    resolve_provider_key, strip_unsupported_param, supports_openai_temperature,
+    build_request_spec, build_system_prompt, build_system_prompt_with_intent, classify_intent,
+    default_model_for, resolve_provider_key, strip_unsupported_param,
+    supports_openai_temperature,
 };
+use crate::compute_webcam_snap_bounds;
 use crate::audio_stt::{
     build_gemini_live_setup_payload, build_gemini_live_setup_payload_ext, clean_question_for_ai,
     deepgram_ws_url, extract_gemini_transcript_events, gemini_live_model_candidates,
@@ -492,6 +494,26 @@ fn contract_ui_commands_args_events_and_mobile_actions_match_rust() {
         "overlay.html must not force-scroll streaming answers to the bottom"
     );
 
+    // Focused Single-Card mode, 1-Tap Answer Depth toggle, Keyboard Scrolling, and Webcam-Anchor Snap
+    assert!(overlay_html.contains("snapWebcamStrip"));
+    assert!(overlay_html.contains("depthGroup"));
+    assert!(overlay_html.contains("singleCardBtn"));
+    assert!(overlay_html.contains("cardPager"));
+    assert!(overlay_html.contains("overlay-scroll"));
+    assert!(overlay_html.contains("overlay-switch-card"));
+    let control_src = include_str!("../../ui/control.html");
+    assert!(control_src.contains("singleCardToggleApp"));
+    assert!(control_src.contains("snapWebcamPreset"));
+
+    let (nx, ny, w, h) = compute_webcam_snap_bounds(0, 0, 1920, 1080, 1.0);
+    assert!(nx > 0 && ny >= 0 && ny <= 24, "unexpected webcam snap pos ({nx}, {ny})");
+    assert!(w >= 800 && w <= 1200, "unexpected webcam snap width {w}");
+    assert!(h >= 220 && h <= 360, "unexpected webcam snap height {h}");
+    assert!(
+        ((nx + (w as i32) / 2) - 960).abs() <= 2,
+        "webcam snap not horizontally centered: nx={nx} w={w}"
+    );
+
     // Keep Interview tab focused: never regress removed clutter buttons/drawers back into control.html
     for unwanted in [
         "pauseBtn",
@@ -791,6 +813,33 @@ fn feature_ai_all_7_providers_payload_contracts_and_400_healing() {
     assert_eq!(classify_intent("Design a geospatial matching architecture"), "Project / Experience");
     assert_eq!(classify_intent("Why am I getting HTTP 502 Bad Gateway timeout?"), "Debugging");
     assert_eq!(classify_intent("Explain ACID vs BASE consistency models"), "Concept / Difference");
+    assert_eq!(
+        classify_intent("Tell me about a time you resolved a team conflict"),
+        "Project / Experience"
+    );
+
+    // 1-Tap Answer Depth & Smart Adaptive STAR contract
+    let mut depth_settings = crate::models::AppSettings::default();
+    depth_settings.answer_depth = "cues".to_string();
+    let cues_prompt = build_system_prompt_with_intent(&depth_settings, "", "Concept / Difference");
+    assert!(cues_prompt.contains("ANSWER DEPTH: SHORT CUES"));
+
+    depth_settings.answer_depth = "star".to_string();
+    let star_beh_prompt =
+        build_system_prompt_with_intent(&depth_settings, "", "Project / Experience");
+    assert!(star_beh_prompt.contains("ANSWER DEPTH: SMART STAR"));
+    assert!(star_beh_prompt.contains("Situation"));
+
+    let star_dbg_prompt = build_system_prompt_with_intent(&depth_settings, "", "Debugging");
+    assert!(star_dbg_prompt.contains("ANSWER DEPTH: SMART STAR"));
+
+    let star_direct_prompt =
+        build_system_prompt_with_intent(&depth_settings, "", "Concept / Difference");
+    assert!(star_direct_prompt.contains("DIRECT MODE"));
+
+    depth_settings.answer_depth = "deep".to_string();
+    let deep_prompt = build_system_prompt_with_intent(&depth_settings, "", "Coding / Query");
+    assert!(deep_prompt.contains("ANSWER DEPTH: FULL / CODE"));
 
     // 400 parameter self-healing
     let mut repair = json!({

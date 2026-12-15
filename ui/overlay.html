@@ -218,6 +218,44 @@
   .qa-pair { display: flex; flex-direction: column; gap: 6px; }
   .qa-pair .bubble-q { cursor: pointer; }
   .qa-pair.active-focus .bubble-q { box-shadow: inset 0 0 0 1px var(--accent2); }
+  body.single-card .qa-pair { display: none; }
+  body.single-card .qa-pair.card-current { display: flex; }
+  .card-pager { display: none; align-items: center; gap: 3px; }
+  .pager-btn {
+    background: rgba(148, 163, 184, 0.14);
+    color: var(--text);
+    border: 1px solid var(--border-soft);
+    border-radius: 5px;
+    padding: 1px 6px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    line-height: 1.3;
+  }
+  .pager-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent2); }
+  .pager-btn:disabled { opacity: 0.35; cursor: default; }
+  .depth-group {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(148, 163, 184, 0.10);
+    border: 1px solid var(--border-soft);
+    border-radius: 6px;
+    padding: 1px;
+    gap: 1px;
+  }
+  .depth-btn {
+    background: transparent;
+    color: var(--text-dim);
+    border: none;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 10px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .depth-btn:hover { color: var(--text); }
+  .depth-btn.active { background: var(--accent); color: #ffffff; }
   .bubble {
     border-radius: 10px;
     padding: 8px 11px;
@@ -522,6 +560,7 @@
     </div>
     <div class="bar-right">
       <span class="status-pill" id="st">Screen-Share Safe</span>
+      <button class="icon-btn" onclick="snapWebcamStrip()" title="Snap top-center under laptop webcam (Eye-Contact Strip)">📷 Webcam</button>
       <button class="icon-btn" onclick="toggleCollapse()" id="collapseBtn" title="Shrink / Expand">[-]</button>
       <button class="icon-btn" onclick="hideOverlayWindow()" title="Hide Overlay (Ctrl+Shift+H)">✕</button>
     </div>
@@ -536,9 +575,9 @@
       <button class="ask-btn" onclick="testLiveAiQuestion()">⚡ Test Sample Answer</button>
       <div class="kbd-row">
         <span><kbd>Ctrl+Shift+H</kbd> Quick Hide</span>
-        <span><kbd>Ctrl+Shift+C</kbd> Read Screen</span>
+        <span><kbd>Alt+Up/Down</kbd> Key Scroll</span>
+        <span><kbd>Ctrl+Alt+Left/Right</kbd> Prev/Next Q&amp;A</span>
         <span><kbd>Alt+A</kbd> Answer</span>
-        <span><kbd>Alt+X</kbd> Skip</span>
       </div>
     </div>
   </div>
@@ -571,8 +610,22 @@
   </div>
 
   <div class="bottom-bar">
-    <span class="hint-text" id="qCount">0 Q&amp;As</span>
+    <div style="display:flex; align-items:center; gap:6px;">
+      <div class="card-pager" id="cardPager">
+        <button class="pager-btn" id="prevCardBtn" onclick="stepCard(-1)" title="Previous Q&amp;A (Ctrl+Alt+Left)">‹</button>
+        <span class="hint-text" id="qCount">0 / 0</span>
+        <button class="pager-btn" id="nextCardBtn" onclick="stepCard(1)" title="Next Q&amp;A (Ctrl+Alt+Right)">›</button>
+      </div>
+      <span class="hint-text" id="qIdleCount">0 Q&amp;As</span>
+    </div>
     <div class="hint-keys">
+      <div class="depth-group" id="depthGroup" title="1-Tap Answer Depth">
+        <button class="depth-btn active" data-depth="balanced" onclick="setAnswerDepth('balanced')">Balanced</button>
+        <button class="depth-btn" data-depth="cues" onclick="setAnswerDepth('cues')">⚡ Cues</button>
+        <button class="depth-btn" data-depth="star" onclick="setAnswerDepth('star')">⭐ STAR</button>
+        <button class="depth-btn" data-depth="deep" onclick="setAnswerDepth('deep')">💻 Full</button>
+      </div>
+      <button class="capture-btn active" id="singleCardBtn" onclick="toggleSingleCardMode()" title="Focused Single-Card view vs full feed">1 Card: ON</button>
       <button class="capture-btn" onclick="captureScreen()" title="Capture screen & hold popup">📸 Screen</button>
       <button class="capture-btn" onclick="captureAndSolveNow()" title="Capture screen & answer right away (Alt+S)">⚡ Solve Now</button>
       <button class="capture-btn active" id="overlayAutoSendBtn" onclick="toggleAutoSendOverlay()">Auto: ON</button>
@@ -614,6 +667,8 @@ let clickThroughOn = false;
 let shieldOn = true;
 let activePairEl = null;
 let focusedPairEl = null;
+let focusedIndex = -1;
+let singleCardMode = true;
 let activeAnswerRaw = '';
 let rafPending = false;
 let userScrolledActive = false;
@@ -702,6 +757,17 @@ function applySettingsToUi(s) {
   const auto = s.autoSend !== false;
   $('overlayAutoSendBtn').textContent = auto ? 'Auto: ON' : 'Auto: OFF';
   $('overlayAutoSendBtn').classList.toggle('active', auto);
+
+  singleCardMode = s.singleCardMode !== false;
+  document.body.classList.toggle('single-card', singleCardMode);
+  $('singleCardBtn').textContent = singleCardMode ? '1 Card: ON' : '1 Card: OFF';
+  $('singleCardBtn').classList.toggle('active', singleCardMode);
+  updateCardPager();
+
+  const depth = ['balanced', 'cues', 'star', 'deep'].includes(s.answerDepth) ? s.answerDepth : 'balanced';
+  document.querySelectorAll('#depthGroup .depth-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-depth') === depth);
+  });
 
   const prov = s.provider === 'zai' ? 'cerebras' : (s.provider || 'chatgpt');
   const modelId = s[prov + 'Model'] || '';
@@ -840,6 +906,68 @@ function toggleShieldOverlay() {
   invoke('update_settings', { patch: { antiTabSwitchShield: next } }).catch(() => {});
 }
 
+function toggleSingleCardMode() {
+  invoke('update_settings', { patch: { singleCardMode: !singleCardMode } }).catch(() => {});
+}
+
+function setAnswerDepth(depth) {
+  document.querySelectorAll('#depthGroup .depth-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-depth') === depth);
+  });
+  invoke('update_settings', { patch: { answerDepth: depth } }).catch(() => {});
+  const labels = {
+    balanced: 'Balanced',
+    cues: '⚡ Short Cues',
+    star: '⭐ Smart STAR',
+    deep: '💻 Full / Code'
+  };
+  showToast('Depth: ' + (labels[depth] || depth));
+}
+
+function snapWebcamStrip() {
+  invoke('snap_overlay_webcam').then(() => {
+    document.body.classList.remove('collapsed');
+    $('collapseBtn').textContent = '[-]';
+    showToast('📷 Snapped under Webcam');
+  }).catch(err => showToast('Snap err: ' + err));
+}
+
+function updateCardPager() {
+  const cc = $('chatContainer');
+  if (!cc) return;
+  const pairs = Array.from(cc.querySelectorAll('.qa-pair'));
+  pairs.forEach(p => p.classList.remove('card-current'));
+  if (!pairs.length) {
+    focusedIndex = -1;
+    $('cardPager').style.display = 'none';
+    $('qIdleCount').style.display = 'inline';
+    $('qIdleCount').textContent = '0 Q&As';
+    return;
+  }
+  if (focusedIndex < 0 || focusedIndex >= pairs.length) {
+    focusedIndex = pairs.length - 1;
+  }
+  const cur = pairs[focusedIndex];
+  cur.classList.add('card-current');
+  $('qIdleCount').style.display = 'none';
+  $('cardPager').style.display = 'flex';
+  $('qCount').textContent = `${focusedIndex + 1} / ${pairs.length}`;
+  $('prevCardBtn').disabled = focusedIndex <= 0;
+  $('nextCardBtn').disabled = focusedIndex >= pairs.length - 1;
+}
+
+function stepCard(dir) {
+  const cc = $('chatContainer');
+  if (!cc || !dir) return;
+  const pairs = Array.from(cc.querySelectorAll('.qa-pair'));
+  if (!pairs.length) return;
+  const nextIdx = Math.max(0, Math.min(pairs.length - 1, focusedIndex + dir));
+  if (nextIdx === focusedIndex) return;
+  const targetPair = pairs[nextIdx];
+  userScrolledActive = targetPair !== activePairEl;
+  focusPair(targetPair, singleCardMode);
+}
+
 function clearChatOverlay() {
   invoke('clear_overlay').catch(() => {});
 }
@@ -895,6 +1023,12 @@ function focusPair(pairEl, instant = false) {
   document.querySelectorAll('.qa-pair.active-focus').forEach(el => el.classList.remove('active-focus'));
   pairEl.classList.add('active-focus');
   focusedPairEl = pairEl;
+  const pairs = Array.from($('chatContainer').querySelectorAll('.qa-pair'));
+  const idx = pairs.indexOf(pairEl);
+  if (idx >= 0) {
+    focusedIndex = idx;
+    updateCardPager();
+  }
   scrollPairToTop(pairEl, instant);
 }
 
@@ -1070,8 +1204,6 @@ async function initOverlay() {
     $('scrollNav').style.display = 'flex';
 
     qaCount += 1;
-    $('qCount').textContent = `${qaCount} Q&A${qaCount === 1 ? '' : 's'}`;
-
     const cc = $('chatContainer');
     const pair = document.createElement('div');
     pair.className = 'qa-pair';
@@ -1099,6 +1231,11 @@ async function initOverlay() {
     activeAnswerRaw = '';
     userScrolledActive = false;
     $('orb').classList.add('thinking');
+    const pairs = Array.from(cc.querySelectorAll('.qa-pair'));
+    focusedIndex = pairs.length - 1;
+    if (singleCardMode) {
+      setProgrammaticScrollTop(cc, 0, true);
+    }
     focusPair(pair, true);
   });
 
@@ -1190,12 +1327,28 @@ async function initOverlay() {
     if (idle) idle.style.display = 'flex';
     $('scrollNav').style.display = 'none';
     qaCount = 0;
-    $('qCount').textContent = '0 Q&As';
     activePairEl = null;
     focusedPairEl = null;
+    focusedIndex = -1;
     activeAnswerRaw = '';
     userScrolledActive = false;
+    updateCardPager();
     updatePendingBanner(false);
+  });
+
+  await listen('overlay-scroll', (e) => {
+    const delta = Number(e.payload?.delta || 0);
+    if (!delta) return;
+    userScrolledActive = true;
+    const cc = $('chatContainer');
+    if (cc) {
+      setProgrammaticScrollTop(cc, Math.max(0, Math.min(cc.scrollHeight, cc.scrollTop + delta)), false);
+    }
+  });
+
+  await listen('overlay-switch-card', (e) => {
+    const dir = Number(e.payload?.dir || 0);
+    if (dir) stepCard(dir);
   });
 
   await listen('follow-up-toggled', (e) => {

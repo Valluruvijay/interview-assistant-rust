@@ -168,7 +168,7 @@ impl AiOrchestrator {
         let detected_intent = if req.follow_up {
             format!("Follow-up · {base_intent}")
         } else {
-            base_intent
+            base_intent.clone()
         };
 
         let q_payload = QuestionEventPayload {
@@ -240,7 +240,7 @@ impl AiOrchestrator {
             }),
         );
 
-        let mut sys_prompt = build_system_prompt(&settings, &resume_ctx);
+        let mut sys_prompt = build_system_prompt_with_intent(&settings, &resume_ctx, &base_intent);
         if !rag_outcome.context_block.is_empty() {
             sys_prompt.push_str(
                 "\n\n[ENTERPRISE RAG GROUNDING POLICY]\n\
@@ -805,7 +805,48 @@ impl AiOrchestrator {
     }
 }
 
+fn build_answer_depth_policy(depth: &str, intent: &str) -> &'static str {
+    let is_behavioral = intent.starts_with("Project") || intent.starts_with("Debugging");
+    match depth.trim().to_lowercase().as_str() {
+        "cues" => {
+            if intent == "Coding / Query" {
+                "\n\n[ANSWER DEPTH: SHORT CUES]\n\
+                - Output ONLY `### 🗣️ Quick Talking Points` with 3 ultra-short memory cue bullets (max 12 words each) + a concise code block under `### 📌 Cheat Sheet / Code`.\n\
+                - Omit long explanations and follow-ups so the candidate can glance in 2 seconds."
+            } else {
+                "\n\n[ANSWER DEPTH: SHORT CUES]\n\
+                - Output ONLY `### 🗣️ Quick Talking Points` with 3 ultra-short memory cue bullets (max 12 words each) containing key facts/numbers.\n\
+                - Do NOT include `📌 Cheat Sheet` or `🔮 Anticipated Follow-Ups` unless essential code was explicitly requested."
+            }
+        }
+        "star" => {
+            if is_behavioral {
+                "\n\n[ANSWER DEPTH: SMART STAR]\n\
+                - This question asks about real experience, a project, debugging, or a scenario.\n\
+                - Format `### 🗣️ Quick Talking Points` cleanly into 4 concise STAR bullets grounded in the candidate's Resume/Notes: **Situation**, **Task**, **Action**, and **Result** (include concrete metrics/outcomes when available)."
+            } else {
+                "\n\n[ANSWER DEPTH: SMART STAR — DIRECT MODE]\n\
+                - This is a straightforward technical/conceptual/coding question, NOT a behavioral prompt.\n\
+                - Do NOT force a fake Situation/Task/Action/Result story. Answer directly and concisely in `### 🗣️ Quick Talking Points` + `### 📌 Cheat Sheet / Code`, adding at most one real project tie-in if present in Resume/Notes."
+            }
+        }
+        "deep" => {
+            "\n\n[ANSWER DEPTH: FULL / CODE]\n\
+            - Keep `### 🗣️ Quick Talking Points` sharp (3-4 spoken summary bullets), then make `### 📌 Cheat Sheet / Code` comprehensive with complete runnable code, time/space complexity, architecture trade-offs, and production edge cases."
+        }
+        _ => "",
+    }
+}
+
 pub fn build_system_prompt(settings: &AppSettings, resume_ctx: &str) -> String {
+    build_system_prompt_with_intent(settings, resume_ctx, "Concept / Difference")
+}
+
+pub fn build_system_prompt_with_intent(
+    settings: &AppSettings,
+    resume_ctx: &str,
+    intent: &str,
+) -> String {
     let custom = settings.chatgpt_prompt_override.trim();
     let role = if settings.setup_role == "Custom" || settings.setup_role == "Other" {
         if settings.setup_custom_role.trim().is_empty() {
@@ -854,6 +895,7 @@ pub fn build_system_prompt(settings: &AppSettings, resume_ctx: &str) -> String {
     if !res.is_empty() && !prompt.contains(res) {
         prompt.push_str(&format!("\n- Candidate Resume Highlights:\n{res}"));
     }
+    prompt.push_str(build_answer_depth_policy(&settings.answer_depth, intent));
     prompt
 }
 
@@ -1062,7 +1104,26 @@ pub fn classify_intent(q: &str) -> String {
             return "Debugging".to_string();
         }
     }
-    for kw in ["built", "developed", "implemented", "project", "experience", "architecture", "design a", "scenario"] {
+    for kw in [
+        "built",
+        "developed",
+        "implemented",
+        "project",
+        "experience",
+        "architecture",
+        "design a",
+        "scenario",
+        "tell me about a time",
+        "worked on",
+        "challenge",
+        "conflict",
+        "disagree",
+        "mistake",
+        "tight deadline",
+        "proud of",
+        "situation",
+        "handle a",
+    ] {
         if l.contains(kw) {
             return "Project / Experience".to_string();
         }
