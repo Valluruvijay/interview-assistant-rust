@@ -494,16 +494,32 @@ fn contract_ui_commands_args_events_and_mobile_actions_match_rust() {
         "overlay.html must not force-scroll streaming answers to the bottom"
     );
 
-    // Focused Single-Card mode, 1-Tap Answer Depth toggle, Keyboard Scrolling, and Webcam-Anchor Snap
-    assert!(overlay_html.contains("snapWebcamStrip"));
+    // Auto 1-card framing without restricting history scrolling, no overlay Webcam/Follow-up/1-Card clutter, 1-Tap Answer Depth & Key Scrolling
+    for removed_overlay in [
+        "snapWebcamStrip",
+        "Webcam",
+        "singleCardBtn",
+        "overlayFollowUpBtn",
+        "followUpInput",
+        "followup-bar",
+        "body.single-card .qa-pair",
+    ] {
+        assert!(
+            !overlay_html.contains(removed_overlay),
+            "overlay.html must not contain removed clutter or scroll restriction `{removed_overlay}`"
+        );
+    }
+    assert!(overlay_html.contains("syncActiveCardHeight"));
+    assert!(overlay_html.contains("syncFocusedFromScroll"));
     assert!(overlay_html.contains("depthGroup"));
-    assert!(overlay_html.contains("singleCardBtn"));
     assert!(overlay_html.contains("cardPager"));
     assert!(overlay_html.contains("overlay-scroll"));
     assert!(overlay_html.contains("overlay-switch-card"));
-    let control_src = include_str!("../../ui/control.html");
-    assert!(control_src.contains("singleCardToggleApp"));
-    assert!(control_src.contains("snapWebcamPreset"));
+    assert!(
+        !control_html.contains("singleCardToggleApp") && !control_html.contains("Webcam Snap"),
+        "control.html must not keep removed singleCardToggleApp or confusing Webcam label"
+    );
+    assert!(control_html.contains("snapWebcamPreset"));
 
     let (nx, ny, w, h) = compute_webcam_snap_bounds(0, 0, 1920, 1080, 1.0);
     assert!(nx > 0 && ny >= 0 && ny <= 24, "unexpected webcam snap pos ({nx}, {ny})");

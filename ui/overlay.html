@@ -215,11 +215,10 @@
     font-family: monospace;
   }
 
-  .qa-pair { display: flex; flex-direction: column; gap: 6px; }
+  .qa-pair { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
   .qa-pair .bubble-q { cursor: pointer; }
   .qa-pair.active-focus .bubble-q { box-shadow: inset 0 0 0 1px var(--accent2); }
-  body.single-card .qa-pair { display: none; }
-  body.single-card .qa-pair.card-current { display: flex; }
+  .qa-pair:last-child { min-height: calc(100% - 2px); }
   .card-pager { display: none; align-items: center; gap: 3px; }
   .pager-btn {
     background: rgba(148, 163, 184, 0.14);
@@ -389,7 +388,7 @@
   .scroll-nav {
     position: absolute;
     right: 12px;
-    bottom: 104px;
+    bottom: 64px;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -468,24 +467,6 @@
   }
   body.theme-light .pending-reject { color: #b91c1c; }
 
-  .followup-bar {
-    display: flex;
-    gap: 6px;
-    padding: 6px 10px;
-    background: var(--bar-bg);
-    border-top: 1px solid var(--border-soft);
-    flex-shrink: 0;
-  }
-  .followup-bar input {
-    flex: 1;
-    background: var(--input-bg);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 5px 8px;
-    font-size: 12px;
-    outline: none;
-  }
   .ask-btn {
     background: var(--accent);
     color: #fff;
@@ -538,7 +519,6 @@
   body.collapsed .chat-container,
   body.collapsed .scroll-nav,
   body.collapsed .pending-panel,
-  body.collapsed .followup-bar,
   body.collapsed .bottom-bar { display: none !important; }
 </style>
 </head>
@@ -560,7 +540,6 @@
     </div>
     <div class="bar-right">
       <span class="status-pill" id="st">Screen-Share Safe</span>
-      <button class="icon-btn" onclick="snapWebcamStrip()" title="Snap top-center under laptop webcam (Eye-Contact Strip)">📷 Webcam</button>
       <button class="icon-btn" onclick="toggleCollapse()" id="collapseBtn" title="Shrink / Expand">[-]</button>
       <button class="icon-btn" onclick="hideOverlayWindow()" title="Hide Overlay (Ctrl+Shift+H)">✕</button>
     </div>
@@ -604,11 +583,6 @@
     </div>
   </div>
 
-  <div class="followup-bar">
-    <input type="text" id="followUpInput" placeholder="Ask a follow-up or type anything (Enter)…">
-    <button class="ask-btn" onclick="sendManualQuestion()">Ask</button>
-  </div>
-
   <div class="bottom-bar">
     <div style="display:flex; align-items:center; gap:6px;">
       <div class="card-pager" id="cardPager">
@@ -625,11 +599,9 @@
         <button class="depth-btn" data-depth="star" onclick="setAnswerDepth('star')">⭐ STAR</button>
         <button class="depth-btn" data-depth="deep" onclick="setAnswerDepth('deep')">💻 Full</button>
       </div>
-      <button class="capture-btn active" id="singleCardBtn" onclick="toggleSingleCardMode()" title="Focused Single-Card view vs full feed">1 Card: ON</button>
       <button class="capture-btn" onclick="captureScreen()" title="Capture screen & hold popup">📸 Screen</button>
       <button class="capture-btn" onclick="captureAndSolveNow()" title="Capture screen & answer right away (Alt+S)">⚡ Solve Now</button>
       <button class="capture-btn active" id="overlayAutoSendBtn" onclick="toggleAutoSendOverlay()">Auto: ON</button>
-      <button class="capture-btn" id="overlayFollowUpBtn" onclick="toggleFollowUpOverlay()">Follow-up: OFF</button>
       <button class="capture-btn active" id="shieldToggleBtn" onclick="toggleShieldOverlay()">🛡️ Focus Safe: ON</button>
       <button class="capture-btn" onclick="clearChatOverlay()">🧹 Clear</button>
       <button class="end-btn" onclick="endInterview()">⏹ Finish</button>
@@ -662,13 +634,11 @@ const OVERLAY_MODELS = [
 
 let settings = {};
 let qaCount = 0;
-let followUpMode = false;
 let clickThroughOn = false;
 let shieldOn = true;
 let activePairEl = null;
 let focusedPairEl = null;
 let focusedIndex = -1;
-let singleCardMode = true;
 let activeAnswerRaw = '';
 let rafPending = false;
 let userScrolledActive = false;
@@ -682,13 +652,12 @@ function setInteractiveFocus(on) {
   invoke('set_overlay_interactive', { interactive: !!on }).catch(() => {});
 }
 
-// Focus management for inputs so Anti-Tab-Switch Shield never blocks typing
-['followUpInput', 'pendingEditInput'].forEach(id => {
-  const el = $(id);
-  if (!el) return;
-  el.addEventListener('focus', () => setInteractiveFocus(true));
-  el.addEventListener('blur', () => setInteractiveFocus(false));
-});
+// Focus management for editable prompt so Anti-Tab-Switch Shield never blocks typing
+const pendingEditEl = $('pendingEditInput');
+if (pendingEditEl) {
+  pendingEditEl.addEventListener('focus', () => setInteractiveFocus(true));
+  pendingEditEl.addEventListener('blur', () => setInteractiveFocus(false));
+}
 
 // Native frameless window drag from non-interactive header areas
 $('dragBar').addEventListener('mousedown', (e) => {
@@ -705,13 +674,6 @@ let resizeSaveTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(resizeSaveTimer);
   resizeSaveTimer = setTimeout(() => invoke('save_overlay_bounds').catch(() => {}), 450);
-});
-
-$('followUpInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    sendManualQuestion();
-  }
 });
 
 $('pendingEditInput').addEventListener('input', () => {
@@ -758,10 +720,6 @@ function applySettingsToUi(s) {
   $('overlayAutoSendBtn').textContent = auto ? 'Auto: ON' : 'Auto: OFF';
   $('overlayAutoSendBtn').classList.toggle('active', auto);
 
-  singleCardMode = s.singleCardMode !== false;
-  document.body.classList.toggle('single-card', singleCardMode);
-  $('singleCardBtn').textContent = singleCardMode ? '1 Card: ON' : '1 Card: OFF';
-  $('singleCardBtn').classList.toggle('active', singleCardMode);
   updateCardPager();
 
   const depth = ['balanced', 'cues', 'star', 'deep'].includes(s.answerDepth) ? s.answerDepth : 'balanced';
@@ -844,24 +802,6 @@ async function testLiveAiQuestion() {
   });
 }
 
-function sendManualQuestion() {
-  const input = $('followUpInput');
-  const q = (input.value || '').trim();
-  if (!q) return;
-  input.value = '';
-  input.blur();
-  invoke('ask_ai', {
-    req: {
-      question: q,
-      screenshots: [],
-      testMode: false,
-      followUp: followUpMode,
-      historyQa: [],
-      modelsToTry: []
-    }
-  }).catch(() => {});
-}
-
 function sendFollowUpFromPill(btn) {
   const q = decodeURIComponent(btn.getAttribute('data-q') || '');
   if (!q) return;
@@ -894,20 +834,9 @@ function toggleAutoSendOverlay() {
   invoke('update_settings', { patch: { autoSend: next } }).catch(() => {});
 }
 
-function toggleFollowUpOverlay() {
-  followUpMode = !followUpMode;
-  $('overlayFollowUpBtn').textContent = followUpMode ? 'Follow-up: ON' : 'Follow-up: OFF';
-  $('overlayFollowUpBtn').classList.toggle('active', followUpMode);
-  invoke('sync_follow_up_mode', { followUp: followUpMode }).catch(() => {});
-}
-
 function toggleShieldOverlay() {
   const next = !shieldOn;
   invoke('update_settings', { patch: { antiTabSwitchShield: next } }).catch(() => {});
-}
-
-function toggleSingleCardMode() {
-  invoke('update_settings', { patch: { singleCardMode: !singleCardMode } }).catch(() => {});
 }
 
 function setAnswerDepth(depth) {
@@ -924,19 +853,17 @@ function setAnswerDepth(depth) {
   showToast('Depth: ' + (labels[depth] || depth));
 }
 
-function snapWebcamStrip() {
-  invoke('snap_overlay_webcam').then(() => {
-    document.body.classList.remove('collapsed');
-    $('collapseBtn').textContent = '[-]';
-    showToast('📷 Snapped under Webcam');
-  }).catch(err => showToast('Snap err: ' + err));
-}
-
-function updateCardPager() {
+function syncActiveCardHeight() {
   const cc = $('chatContainer');
   if (!cc) return;
-  const pairs = Array.from(cc.querySelectorAll('.qa-pair'));
-  pairs.forEach(p => p.classList.remove('card-current'));
+  const pairs = cc.querySelectorAll('.qa-pair');
+  const targetH = Math.max(120, cc.clientHeight - 14);
+  pairs.forEach((p, idx) => {
+    p.style.minHeight = (idx === pairs.length - 1) ? `${targetH}px` : '';
+  });
+}
+
+function renderCardPager(pairs) {
   if (!pairs.length) {
     focusedIndex = -1;
     $('cardPager').style.display = 'none';
@@ -947,13 +874,33 @@ function updateCardPager() {
   if (focusedIndex < 0 || focusedIndex >= pairs.length) {
     focusedIndex = pairs.length - 1;
   }
-  const cur = pairs[focusedIndex];
-  cur.classList.add('card-current');
   $('qIdleCount').style.display = 'none';
   $('cardPager').style.display = 'flex';
   $('qCount').textContent = `${focusedIndex + 1} / ${pairs.length}`;
   $('prevCardBtn').disabled = focusedIndex <= 0;
   $('nextCardBtn').disabled = focusedIndex >= pairs.length - 1;
+}
+
+function updateCardPager() {
+  const cc = $('chatContainer');
+  if (!cc) return;
+  renderCardPager(Array.from(cc.querySelectorAll('.qa-pair')));
+}
+
+function syncFocusedFromScroll() {
+  const cc = $('chatContainer');
+  if (!cc) return;
+  const pairs = Array.from(cc.querySelectorAll('.qa-pair'));
+  if (!pairs.length) return;
+  const ccTop = cc.getBoundingClientRect().top;
+  let visibleIdx = pairs.findIndex(p => p.getBoundingClientRect().bottom >= ccTop + 36);
+  if (visibleIdx < 0) visibleIdx = pairs.length - 1;
+  if (visibleIdx !== focusedIndex) {
+    focusedIndex = visibleIdx;
+    focusedPairEl = pairs[visibleIdx];
+    pairs.forEach((p, i) => p.classList.toggle('active-focus', i === visibleIdx));
+    renderCardPager(pairs);
+  }
 }
 
 function stepCard(dir) {
@@ -965,7 +912,7 @@ function stepCard(dir) {
   if (nextIdx === focusedIndex) return;
   const targetPair = pairs[nextIdx];
   userScrolledActive = targetPair !== activePairEl;
-  focusPair(targetPair, singleCardMode);
+  focusPair(targetPair, false);
 }
 
 function clearChatOverlay() {
@@ -981,7 +928,7 @@ function sendPendingNow() {
   $('pendingEditInput').blur();
   invoke('answer_pending_or_current', {
     editedQuestion: txt || null,
-    followUp: followUpMode,
+    followUp: false,
     testMode: false
   }).catch(() => {});
 }
@@ -1005,9 +952,11 @@ function setProgrammaticScrollTop(cc, top, instant = true) {
 }
 
 function getPairScrollTop(cc, pairEl) {
+  const firstPair = cc.querySelector('.qa-pair');
+  if (pairEl === firstPair) return 0;
   const ccRect = cc.getBoundingClientRect();
   const pRect = pairEl.getBoundingClientRect();
-  return Math.max(0, Math.round(cc.scrollTop + (pRect.top - ccRect.top) - 8));
+  return Math.max(0, Math.round(cc.scrollTop + (pRect.top - ccRect.top) - 4));
 }
 
 function scrollPairToTop(pairEl, instant = false) {
@@ -1020,26 +969,32 @@ function scrollPairToTop(pairEl, instant = false) {
 
 function focusPair(pairEl, instant = false) {
   if (!pairEl) return;
-  document.querySelectorAll('.qa-pair.active-focus').forEach(el => el.classList.remove('active-focus'));
-  pairEl.classList.add('active-focus');
-  focusedPairEl = pairEl;
+  syncActiveCardHeight();
   const pairs = Array.from($('chatContainer').querySelectorAll('.qa-pair'));
   const idx = pairs.indexOf(pairEl);
+  pairs.forEach((p, i) => p.classList.toggle('active-focus', i === idx));
+  focusedPairEl = pairEl;
   if (idx >= 0) {
     focusedIndex = idx;
-    updateCardPager();
+    renderCardPager(pairs);
   }
   scrollPairToTop(pairEl, instant);
 }
 
 const chatCc = $('chatContainer');
+if (window.ResizeObserver) {
+  new ResizeObserver(() => syncActiveCardHeight()).observe(chatCc);
+}
 ['wheel', 'touchstart'].forEach(evt => {
   chatCc.addEventListener(evt, () => {
     userScrolledActive = true;
   }, { passive: true });
 });
 chatCc.addEventListener('scroll', () => {
-  if (!programmaticScroll) userScrolledActive = true;
+  if (!programmaticScroll) {
+    userScrolledActive = true;
+    syncFocusedFromScroll();
+  }
 }, { passive: true });
 chatCc.addEventListener('pointerdown', (e) => {
   // Dragging scrollbar thumb or touching container marks manual scroll intent
@@ -1233,9 +1188,6 @@ async function initOverlay() {
     $('orb').classList.add('thinking');
     const pairs = Array.from(cc.querySelectorAll('.qa-pair'));
     focusedIndex = pairs.length - 1;
-    if (singleCardMode) {
-      setProgrammaticScrollTop(cc, 0, true);
-    }
     focusPair(pair, true);
   });
 
@@ -1343,18 +1295,13 @@ async function initOverlay() {
     const cc = $('chatContainer');
     if (cc) {
       setProgrammaticScrollTop(cc, Math.max(0, Math.min(cc.scrollHeight, cc.scrollTop + delta)), false);
+      setTimeout(syncFocusedFromScroll, 340);
     }
   });
 
   await listen('overlay-switch-card', (e) => {
     const dir = Number(e.payload?.dir || 0);
     if (dir) stepCard(dir);
-  });
-
-  await listen('follow-up-toggled', (e) => {
-    followUpMode = !!e.payload?.followUp;
-    $('overlayFollowUpBtn').textContent = followUpMode ? 'Follow-up: ON' : 'Follow-up: OFF';
-    $('overlayFollowUpBtn').classList.toggle('active', followUpMode);
   });
 
   await listen('click-through-changed', (e) => {

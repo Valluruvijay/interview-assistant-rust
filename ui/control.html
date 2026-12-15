@@ -873,17 +873,13 @@
           <span>Click Through Window Behind (Alt+T)</span>
           <label class="switch"><input type="checkbox" id="clickThroughToggleApp" onchange="invoke('set_overlay_click_through', { enabled: this.checked })"><span class="slider"></span></label>
         </label>
-        <label class="toggle-row">
-          <span>Focused Single-Card Mode (Show Active Q&amp;A Only)</span>
-          <label class="switch"><input type="checkbox" id="singleCardToggleApp" onchange="savePatch({ singleCardMode: this.checked })"><span class="slider"></span></label>
-        </label>
         <div class="col">
           <label class="lbl">Screen Monitor</label>
           <div class="row">
             <select id="displaySelect"></select>
             <button class="btn btn-sm" onclick="refreshDisplays()">↻</button>
             <button class="btn btn-primary btn-sm" onclick="moveOverlayDisplay()">Move Here</button>
-            <button class="btn btn-sm" onclick="snapWebcamPreset()" title="Snap wide strip directly under webcam">📷 Webcam Snap</button>
+            <button class="btn btn-sm" onclick="snapWebcamPreset()" title="Align Answer Window top-center under camera">📌 Top-Center</button>
           </div>
         </div>
       </div>
@@ -1309,7 +1305,6 @@ function syncUiFromSettings(s) {
   $('appFontSlider').value = fs;
   $('appFontLbl').textContent = fs + ' px';
   $('shieldToggleApp').checked = s.antiTabSwitchShield !== false;
-  $('singleCardToggleApp').checked = s.singleCardMode !== false;
 
   updateReadinessPills(s);
   updateSessionPreviewLabel();
@@ -1805,8 +1800,8 @@ function moveOverlayDisplay() {
 }
 function snapWebcamPreset() {
   invoke('snap_overlay_webcam').then(() => {
-    setStatus('Snapped Answer Window under Webcam (Top-Center)');
-  }).catch(e => setStatus('Webcam snap error: ' + e));
+    setStatus('Aligned Answer Window top-center');
+  }).catch(e => setStatus('Top-center align error: ' + e));
 }
 
 // ── Sessions ──
