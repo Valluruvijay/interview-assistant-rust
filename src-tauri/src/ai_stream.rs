@@ -853,8 +853,17 @@ pub fn build_system_prompt(settings: &AppSettings, resume_ctx: &str) -> String {
 pub fn default_model_for(s: &AppSettings, provider: &str) -> String {
     let key = format!("{provider}Model");
     if let Some(m) = s.extra.get(&key).and_then(|v| v.as_str()) {
-        if !m.trim().is_empty() {
-            return m.to_string();
+        let trimmed = m.trim();
+        if !trimmed.is_empty() {
+            if provider == "deepseek"
+                && matches!(
+                    trimmed,
+                    "deepseek-flash" | "deepseek-chat" | "deepseek-v4.1-flash-1017"
+                )
+            {
+                return "deepseek-v4.1-flash-1214".to_string();
+            }
+            return trimmed.to_string();
         }
     }
     match provider {
@@ -862,7 +871,7 @@ pub fn default_model_for(s: &AppSettings, provider: &str) -> String {
         "gemini2" => "gemini-4-hydrogen".to_string(),
         "groq" => "qwen/qwen3.8-27b".to_string(),
         "cerebras" => "qwen-3.8-27b".to_string(),
-        "deepseek" => "deepseek-chat".to_string(),
+        "deepseek" => "deepseek-v4.1-flash-1214".to_string(),
         "sarvam" => "deepseekv4.1-flash-1017-interactive".to_string(),
         _ => "gpt-6-luna".to_string(),
     }
