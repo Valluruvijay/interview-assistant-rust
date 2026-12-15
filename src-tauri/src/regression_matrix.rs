@@ -520,13 +520,13 @@ fn contract_ui_commands_args_events_and_mobile_actions_match_rust() {
         "Company, Target Job Role, and Job Description must sit in Start & Practice above Resume & Study Files"
     );
 
-    // Ensure DeepSeek provider uses DeepSeek V4.1 Flash 1214 and excludes removed legacy Flash IDs
-    assert!(control_html.contains("id: 'deepseek-v4.1-flash-1214'"));
-    assert!(overlay_html.contains("deepseek:deepseek-v4.1-flash-1214"));
-    for old_ds in ["id: 'deepseek-flash'", "id: 'deepseek-chat'", "id: 'deepseek-v4.1-flash-1017'"] {
-        assert!(!control_html.contains(old_ds), "Removed DeepSeek model `{old_ds}` still in control.html");
+    // Ensure DeepSeek provider labels V4.1 Flash 1214 and routes via official `deepseek-flash` API model ID
+    assert!(control_html.contains("{ id: 'deepseek-flash', label: 'DeepSeek V4.1 Flash 1214' }"));
+    assert!(overlay_html.contains("{ value: 'deepseek:deepseek-flash', label: '🔷 DeepSeek V4.1 Flash 1214' }"));
+    for old_ds in ["id: 'deepseek-chat'", "id: 'deepseek-v4.1-flash-1017'", "id: 'deepseek-v4.1-flash-1214'"] {
+        assert!(!control_html.contains(old_ds), "Invalid/legacy DeepSeek model `{old_ds}` still in control.html");
     }
-    assert!(!overlay_html.contains("deepseek:deepseek-flash"));
+    assert!(!overlay_html.contains("deepseek:deepseek-v4.1-flash-1214"));
 }
 
 #[test]
@@ -749,18 +749,20 @@ fn feature_ai_all_7_providers_payload_contracts_and_400_healing() {
         assert!(is_budget_zero || is_level_minimal, "unexpected thinkingConfig for {gp} ({model}): {tc}");
     }
 
-    // 3. deepseek reasoner (no temperature) vs deepseek-v4.1-flash-1214 (plus legacy migration)
-    assert_eq!(default_model_for(&s, "deepseek"), "deepseek-v4.1-flash-1214");
-    for legacy in ["deepseek-flash", "deepseek-chat", "deepseek-v4.1-flash-1017"] {
+    // 3. deepseek reasoner (no temperature) vs official `deepseek-flash` (serving V4.1 Flash 1214)
+    assert_eq!(default_model_for(&s, "deepseek"), "deepseek-flash");
+    for legacy in ["deepseek-chat", "deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1214"] {
         let mut s_old = s.clone();
         s_old.extra.insert("deepseekModel".into(), json!(legacy));
-        assert_eq!(default_model_for(&s_old, "deepseek"), "deepseek-v4.1-flash-1214");
+        assert_eq!(default_model_for(&s_old, "deepseek"), "deepseek-flash");
+        let (_, normalized_body, _) = build_request_spec(&s, "deepseek", legacy, &prompt, &[], "Hi", &[]);
+        assert_eq!(normalized_body.get("model").and_then(|v| v.as_str()), Some("deepseek-flash"));
     }
     let (_, ds_reason, _) = build_request_spec(&s, "deepseek", "deepseek-reasoner", &prompt, &[], "Why deadlock?", &[]);
     assert!(ds_reason.get("temperature").is_none());
-    let (ep_ds, ds_flash, _) = build_request_spec(&s, "deepseek", "deepseek-v4.1-flash-1214", &prompt, &[], "Hi", &[]);
+    let (ep_ds, ds_flash, _) = build_request_spec(&s, "deepseek", "deepseek-flash", &prompt, &[], "Hi", &[]);
     assert!(ep_ds.contains("deepseek.com"));
-    assert_eq!(ds_flash.get("model").and_then(|v| v.as_str()), Some("deepseek-v4.1-flash-1214"));
+    assert_eq!(ds_flash.get("model").and_then(|v| v.as_str()), Some("deepseek-flash"));
     assert!(ds_flash.get("temperature").is_some());
 
     // 4. sarvam

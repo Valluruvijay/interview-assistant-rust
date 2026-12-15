@@ -540,6 +540,13 @@ pub(crate) fn build_request_spec(
         messages.push(json!({ "role": "user", "content": parts }));
     }
 
+    let effective_model = if provider == "deepseek" {
+        canonical_deepseek_model(model)
+    } else {
+        model.to_string()
+    };
+    let model = effective_model.as_str();
+
     let is_openai_restricted = provider == "chatgpt" && !supports_openai_temperature(model);
     let mut body = json!({
         "model": model,
@@ -850,18 +857,25 @@ pub fn build_system_prompt(settings: &AppSettings, resume_ctx: &str) -> String {
     prompt
 }
 
+pub(crate) fn canonical_deepseek_model(model: &str) -> String {
+    let trimmed = model.trim();
+    if matches!(
+        trimmed,
+        "" | "deepseek-flash" | "deepseek-chat" | "deepseek-v4.1-flash-1017" | "deepseek-v4.1-flash-1214"
+    ) {
+        "deepseek-flash".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 pub fn default_model_for(s: &AppSettings, provider: &str) -> String {
     let key = format!("{provider}Model");
     if let Some(m) = s.extra.get(&key).and_then(|v| v.as_str()) {
         let trimmed = m.trim();
         if !trimmed.is_empty() {
-            if provider == "deepseek"
-                && matches!(
-                    trimmed,
-                    "deepseek-flash" | "deepseek-chat" | "deepseek-v4.1-flash-1017"
-                )
-            {
-                return "deepseek-v4.1-flash-1214".to_string();
+            if provider == "deepseek" {
+                return canonical_deepseek_model(trimmed);
             }
             return trimmed.to_string();
         }
@@ -871,7 +885,7 @@ pub fn default_model_for(s: &AppSettings, provider: &str) -> String {
         "gemini2" => "gemini-4-hydrogen".to_string(),
         "groq" => "qwen/qwen3.8-27b".to_string(),
         "cerebras" => "qwen-3.8-27b".to_string(),
-        "deepseek" => "deepseek-v4.1-flash-1214".to_string(),
+        "deepseek" => "deepseek-flash".to_string(),
         "sarvam" => "deepseekv4.1-flash-1017-interactive".to_string(),
         _ => "gpt-6-luna".to_string(),
     }
