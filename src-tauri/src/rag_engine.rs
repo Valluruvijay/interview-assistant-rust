@@ -50,6 +50,34 @@ fn is_local_embedder_loaded(app_data_dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Preloads FastEmbed ONNX weights when an interview starts so Q1 has zero model-load delay.
+pub fn prewarm_local_embedder_async(app_data_dir: PathBuf) {
+    if !is_local_model_ready_on_disk(&app_data_dir) || is_local_embedder_loaded(&app_data_dir) {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let _ = tokio::task::spawn_blocking(move || {
+            let cache_dir = fastembed_cache_dir(&app_data_dir);
+            let Ok(mut guard) = local_embedder_slot().lock() else {
+                return;
+            };
+            let needs_init = match guard.as_ref() {
+                Some((loaded_dir, _)) => *loaded_dir != cache_dir,
+                None => true,
+            };
+            if needs_init {
+                let mut opts = TextInitOptions::new(EmbeddingModel::AllMiniLML6V2Q);
+                opts.cache_dir = cache_dir.clone();
+                opts.show_download_progress = false;
+                if let Ok(model) = TextEmbedding::try_new(opts) {
+                    *guard = Some((cache_dir, model));
+                }
+            }
+        })
+        .await;
+    });
+}
+
 fn embed_local_blocking(app_data_dir: &Path, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
     if texts.is_empty() {
         return Ok(Vec::new());

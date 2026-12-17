@@ -670,6 +670,10 @@ fn finish_interview_session(app: &AppHandle, state: &AppState) {
 
 #[tauri::command]
 fn start_listening(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+    let s = state.storage.get_settings();
+    if s.rag_enabled && s.rag_use_ai_embeddings {
+        crate::rag_engine::prewarm_local_embedder_async(state.storage.data_dir.clone());
+    }
     state
         .audio
         .start_listening(app.clone(), Arc::clone(&state.storage), Arc::clone(&state.mobile))?;

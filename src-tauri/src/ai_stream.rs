@@ -579,6 +579,9 @@ pub(crate) fn build_request_spec(
         }
         if (provider == "groq" || provider == "cerebras") && model.contains("qwen") {
             body["reasoning_effort"] = json!(settings.reasoning_effort);
+        } else if provider == "deepseek" {
+            let deepseek_thinking = model.contains("reasoner") || settings.reasoning_effort != "none";
+            body["thinking"] = json!({ "type": if deepseek_thinking { "enabled" } else { "disabled" } });
         }
     }
     (endpoint, body, false)
@@ -602,6 +605,9 @@ pub(crate) fn strip_unsupported_param(body: &mut Value, err_text: &str) -> bool 
         return true;
     }
     if lower.contains("reasoning_effort") && obj.remove("reasoning_effort").is_some() {
+        return true;
+    }
+    if lower.contains("thinking") && obj.remove("thinking").is_some() {
         return true;
     }
     if lower.contains("max_tokens") {

@@ -826,10 +826,15 @@ fn feature_ai_all_7_providers_payload_contracts_and_400_healing() {
     }
     let (_, ds_reason, _) = build_request_spec(&s, "deepseek", "deepseek-reasoner", &prompt, &[], "Why deadlock?", &[]);
     assert!(ds_reason.get("temperature").is_none());
+    assert_eq!(ds_reason.pointer("/thinking/type").and_then(|v| v.as_str()), Some("enabled"));
     let (ep_ds, ds_flash, _) = build_request_spec(&s, "deepseek", "deepseek-flash", &prompt, &[], "Hi", &[]);
     assert!(ep_ds.contains("deepseek.com"));
     assert_eq!(ds_flash.get("model").and_then(|v| v.as_str()), Some("deepseek-flash"));
     assert!(ds_flash.get("temperature").is_some());
+    assert_eq!(ds_flash.pointer("/thinking/type").and_then(|v| v.as_str()), Some("disabled"));
+    let mut ds_think_probe = ds_flash.clone();
+    assert!(strip_unsupported_param(&mut ds_think_probe, "Unsupported parameter: 'thinking'"));
+    assert!(ds_think_probe.get("thinking").is_none());
 
     // 4. sarvam
     let (ep_sv, body_sv, _) = build_request_spec(&s, "sarvam", &default_model_for(&s, "sarvam"), &prompt, &[], "SQL joins?", &[]);
