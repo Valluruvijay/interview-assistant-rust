@@ -549,8 +549,8 @@
 
   <div class="chat-container" id="chatContainer">
     <div class="idle-box" id="idleBox">
-      <div class="idle-title">🎙️ Ready to Help in Your Live Interview</div>
-      <div>When the interviewer speaks, clear answers appear right here.</div>
+      <div class="idle-title" id="idleTitle">🎙️ Ready to Help in Your Live Interview</div>
+      <div id="idleSub">When the interviewer speaks, clear answers appear right here.</div>
       <button class="ask-btn" onclick="testLiveAiQuestion()">⚡ Test Sample Answer</button>
       <div class="kbd-row">
         <span><kbd>Ctrl+Shift+H</kbd> Quick Hide</span>
@@ -719,6 +719,25 @@ function applySettingsToUi(s) {
   const auto = s.autoSend !== false;
   $('overlayAutoSendBtn').textContent = auto ? 'Auto: ON' : 'Auto: OFF';
   $('overlayAutoSendBtn').classList.toggle('active', auto);
+
+  const practice = !!s.practiceMode;
+  const idleTitle = $('idleTitle');
+  const idleSub = $('idleSub');
+  if (idleTitle && idleSub) {
+    if (practice && auto) {
+      idleTitle.textContent = '🎯 Practice Mode Active (Microphone Listening)';
+      idleSub.textContent = 'Speak any interview question aloud — answers appear right here automatically.';
+    } else if (practice && !auto) {
+      idleTitle.textContent = '🎯 Practice Mode Active (Review Mode: Auto OFF)';
+      idleSub.textContent = 'Speak a question, then press Alt+A below — or click Auto: ON for automatic answers.';
+    } else if (!auto) {
+      idleTitle.textContent = '🎙️ Ready to Help (Review Mode: Auto OFF)';
+      idleSub.textContent = 'Captured questions wait below — press Alt+A or click Auto: ON for automatic answers.';
+    } else {
+      idleTitle.textContent = '🎙️ Ready to Help in Your Live Interview';
+      idleSub.textContent = 'When the interviewer speaks, clear answers appear right here.';
+    }
+  }
 
   updateCardPager();
 

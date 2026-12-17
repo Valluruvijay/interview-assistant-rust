@@ -484,6 +484,11 @@ enum AudioThreadCmd {
     Stop,
 }
 
+pub(crate) fn ensure_tls_crypto_provider() {
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 pub(crate) fn select_capture_channels(practice_mode: bool) -> (bool, bool) {
     if practice_mode {
         (true, false) // Practice Mode: Microphone ONLY
@@ -735,6 +740,7 @@ impl AudioSttEngine {
         mobile: Arc<MobileMirror>,
     ) -> Result<(), String> {
         self.stop_listening(&app, &storage, &mobile);
+        ensure_tls_crypto_provider();
 
         let settings = storage.get_settings();
         let engine_id = settings.stt_engine.trim().to_lowercase();
@@ -1611,6 +1617,7 @@ async fn run_deepgram_session(
     audio_rx: &mut mpsc::Receiver<Vec<u8>>,
     stop_rx: &mut watch::Receiver<bool>,
 ) -> Result<(), SessionErr> {
+    ensure_tls_crypto_provider();
     let url = deepgram_ws_url();
     let mut req = url
         .into_client_request()
@@ -1859,6 +1866,7 @@ async fn run_gemini_live_session(
     audio_rx: &mut mpsc::Receiver<Vec<u8>>,
     stop_rx: &mut watch::Receiver<bool>,
 ) -> Result<(), SessionErr> {
+    ensure_tls_crypto_provider();
     let candidates = gemini_live_model_candidates(engine_id);
     let url = format!(
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key={}",

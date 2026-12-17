@@ -15,9 +15,9 @@ use crate::ai_stream::{
 use crate::{compute_next_session_id, compute_webcam_snap_bounds};
 use crate::audio_stt::{
     build_gemini_live_setup_payload, build_gemini_live_setup_payload_ext, clean_question_for_ai,
-    deepgram_ws_url, extract_gemini_transcript_events, gemini_live_model_candidates,
-    is_valid_question, list_audio_devices, merge_overlapping_phrases, resolve_stt_api_key,
-    select_capture_channels, AudioSttEngine,
+    deepgram_ws_url, ensure_tls_crypto_provider, extract_gemini_transcript_events,
+    gemini_live_model_candidates, is_valid_question, list_audio_devices, merge_overlapping_phrases,
+    resolve_stt_api_key, select_capture_channels, AudioSttEngine,
 };
 use crate::docs_parser::{build_resume_context, parse_reference_bytes};
 use crate::export::{build_session_export_filename, export_session_to_path};
@@ -744,6 +744,21 @@ fn feature_stt_english_lock_and_fast_vad_configs() {
 
     let msg = json!({ "serverContent": { "interimInputTranscription": { "text": "Hello" } } });
     assert_eq!(extract_gemini_transcript_events(&msg, true), vec![("Hello".to_string(), false)]);
+
+    // TLS CryptoProvider must be installed cleanly when both ring and aws-lc-rs exist in dependency graph
+    ensure_tls_crypto_provider();
+    assert!(
+        rustls::crypto::CryptoProvider::get_default().is_some(),
+        "Process-level rustls CryptoProvider must be installed for WSS STT connections"
+    );
+    #[allow(deprecated)]
+    let _cfg = rustls::ClientConfig::builder();
+    let lib_rs = std::fs::read_to_string(project_root().join("src-tauri").join("src").join("lib.rs"))
+        .expect("read lib.rs");
+    assert!(
+        lib_rs.contains("ensure_tls_crypto_provider()"),
+        "lib.rs::run() must install rustls CryptoProvider before WSS STT tasks spawn"
+    );
 }
 
 #[test]

@@ -1532,6 +1532,7 @@ fn spawn_mobile_action_pump(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    audio_stt::ensure_tls_crypto_provider();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(ctrl) = app.get_webview_window("control") {
