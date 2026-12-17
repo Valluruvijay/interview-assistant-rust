@@ -10,9 +10,14 @@ use crate::models::{ParsedReferenceDoc, ReferenceDocSummary};
 
 const MAX_FILE_BYTES: u64 = 25 * 1024 * 1024;
 const MAX_XML_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
-const MAX_CHUNKS_PER_DOC: usize = 600;
+const MAX_CHUNKS_PER_DOC: usize = 2400;
 const CHUNK_TARGET_CHARS: usize = 950;
 const CHUNK_OVERLAP_CHARS: usize = 180;
+const LARGE_DOC_CHAR_THRESHOLD: usize = 250_000;
+const LARGE_CHUNK_TARGET_CHARS: usize = 1450;
+const LARGE_CHUNK_OVERLAP_CHARS: usize = 220;
+const RESUME_CONTEXT_MAX_CHARS: usize = 5500;
+const RESUME_CORE_BUDGET_CHARS: usize = 2600;
 
 pub fn fnv1a_doc_id(name: &str, bytes: &[u8]) -> String {
     let mut hash: u64 = 0xcbf29ce484222325;
@@ -646,28 +651,157 @@ fn format_delimited_text(raw: &str, sep: char) -> String {
     out.join("\n")
 }
 
+fn has_dot_leader(trimmed: &str) -> bool {
+    trimmed.contains(".....")
+        || trimmed.contains(". . . .")
+        || trimmed.contains(".  .  .  .")
+        || (trimmed.matches('.').count() >= 8
+            && trimmed
+                .chars()
+                .filter(|c| *c == '.' || *c == ' ' || c.is_ascii_digit())
+                .count()
+                * 4
+                >= trimmed.len() * 3)
+}
+
+fn is_page_marker_line(trimmed: &str) -> bool {
+    let lower = trimmed.to_lowercase();
+    if let Some(rest) = lower.strip_prefix("page ") {
+        let rest = rest.trim();
+        return !rest.is_empty()
+            && rest
+                .split_whitespace()
+                .all(|w| w == "of" || w.chars().all(|c| c.is_ascii_digit()));
+    }
+    if trimmed.len() <= 12 && trimmed.chars().all(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    if let Some((a, b)) = trimmed.split_once('/') {
+        let a = a.trim();
+        let b = b.trim();
+        if !a.is_empty()
+            && !b.is_empty()
+            && a.len() <= 4
+            && b.len() <= 4
+            && a.chars().all(|c| c.is_ascii_digit())
+            && b.chars().all(|c| c.is_ascii_digit())
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_likely_toc_heading_candidate(trimmed: &str) -> bool {
+    !trimmed.is_empty()
+        && trimmed.chars().count() <= 110
+        && !trimmed.ends_with('.')
+        && !trimmed.ends_with('?')
+        && !trimmed.ends_with('!')
+        && !trimmed.contains('{')
+        && !trimmed.contains(';')
+}
+
 fn normalize_extracted_text(raw: &str) -> String {
+    let normalized_newlines = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let raw_lines: Vec<&str> = normalized_newlines.lines().collect();
+
+    // Identify repetitive running page headers/footers across large documents (>= 120 lines)
+    let mut repeated_headers: std::collections::HashSet<String> = std::collections::HashSet::new();
+    if raw_lines.len() >= 120 {
+        let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for l in &raw_lines {
+            let t = l.trim();
+            if !t.is_empty()
+                && t.chars().count() <= 80
+                && !t.starts_with('-')
+                && !t.starts_with('*')
+                && !t.starts_with('#')
+                && !t.contains('{')
+                && !t.contains(';')
+            {
+                *counts.entry(t.to_string()).or_insert(0) += 1;
+            }
+        }
+        for (line, cnt) in counts {
+            if cnt >= 6 {
+                repeated_headers.insert(line);
+            }
+        }
+    }
+
+    // Pass 1: strip running headers, page markers, dotted TOC leader lines, and paired TOC titles
+    let mut kept_lines: Vec<Option<String>> = Vec::with_capacity(raw_lines.len());
+    for raw_line in raw_lines {
+        let trimmed_end = raw_line.trim_end();
+        let trimmed = trimmed_end.trim();
+        if trimmed.is_empty() {
+            kept_lines.push(Some(String::new()));
+            continue;
+        }
+        if is_page_marker_line(trimmed) || repeated_headers.contains(trimmed) {
+            continue;
+        }
+        if has_dot_leader(trimmed) {
+            if let Some(Some(prev)) = kept_lines.last() {
+                if is_likely_toc_heading_candidate(prev.trim()) {
+                    kept_lines.pop();
+                }
+            }
+            continue;
+        }
+        let collapsed_spaces: String = trimmed_end
+            .split('\t')
+            .map(str::trim_end)
+            .collect::<Vec<_>>()
+            .join("  ");
+        kept_lines.push(Some(collapsed_spaces));
+    }
+
     let mut out = String::with_capacity(raw.len());
     let mut blank_run = 0usize;
-    for line in raw.replace("\r\n", "\n").replace('\r', "\n").lines() {
-        let trimmed_end = line.trim_end();
-        if trimmed_end.trim().is_empty() {
+    for item in kept_lines.into_iter().flatten() {
+        if item.trim().is_empty() {
             blank_run += 1;
             if blank_run == 1 && !out.is_empty() {
                 out.push('\n');
             }
         } else {
             blank_run = 0;
-            let collapsed_spaces: String = trimmed_end
-                .split('\t')
-                .map(str::trim_end)
-                .collect::<Vec<_>>()
-                .join("  ");
-            out.push_str(&collapsed_spaces);
+            out.push_str(&item);
             out.push('\n');
         }
     }
     out.trim().to_string()
+}
+
+fn is_numbered_section_heading(t: &str) -> bool {
+    let char_count = t.chars().count();
+    if !(6..=95).contains(&char_count)
+        || t.ends_with('.')
+        || t.ends_with(',')
+        || t.ends_with(';')
+        || t.contains("http")
+    {
+        return false;
+    }
+    let Some((num_part, title_part)) = t.split_once(char::is_whitespace) else {
+        return false;
+    };
+    let num_clean = num_part.trim_end_matches('.');
+    if !num_clean.contains('.')
+        || !num_clean
+            .split('.')
+            .all(|seg| !seg.is_empty() && seg.len() <= 3 && seg.chars().all(|c| c.is_ascii_digit()))
+    {
+        return false;
+    }
+    title_part
+        .trim_start()
+        .chars()
+        .next()
+        .map(|c| c.is_ascii_uppercase())
+        .unwrap_or(false)
 }
 
 fn detect_heading_line(line: &str) -> Option<String> {
@@ -677,6 +811,15 @@ fn detect_heading_line(line: &str) -> Option<String> {
         if !clean.is_empty() && clean.len() <= 100 {
             return Some(clean.to_string());
         }
+    }
+    if (t.starts_with("Chapter ") || t.starts_with("CHAPTER ") || t.starts_with("PART "))
+        && t.chars().count() <= 100
+        && !has_dot_leader(t)
+    {
+        return Some(t.to_string());
+    }
+    if is_numbered_section_heading(t) {
+        return Some(t.to_string());
     }
     if t.len() >= 4
         && t.len() <= 72
@@ -693,6 +836,11 @@ pub fn chunk_structured_sections(text: &str) -> Vec<(String, String)> {
     if text.trim().is_empty() {
         return Vec::new();
     }
+    let (target_chars, overlap_chars) = if text.chars().count() > LARGE_DOC_CHAR_THRESHOLD {
+        (LARGE_CHUNK_TARGET_CHARS, LARGE_CHUNK_OVERLAP_CHARS)
+    } else {
+        (CHUNK_TARGET_CHARS, CHUNK_OVERLAP_CHARS)
+    };
 
     // Split text into logical blocks keyed by nearest active section heading
     let mut blocks: Vec<(String, String)> = Vec::new();
@@ -726,13 +874,13 @@ pub fn chunk_structured_sections(text: &str) -> Vec<(String, String)> {
         blocks.push((current_heading, current_block.trim().to_string()));
     }
 
-    // Pack blocks cleanly into CHUNK_TARGET_CHARS windows with CHUNK_OVERLAP_CHARS tail continuity
+    // Pack blocks cleanly into adaptive chunk windows with overlap tail continuity
     let mut out: Vec<(String, String)> = Vec::new();
     let mut acc = String::new();
     let mut acc_heading = String::new();
 
     for (heading, block) in blocks {
-        if block.chars().count() > CHUNK_TARGET_CHARS + 250 {
+        if block.chars().count() > target_chars + 250 {
             if !acc.trim().is_empty() {
                 out.push((acc_heading.clone(), acc.trim().to_string()));
                 acc.clear();
@@ -741,10 +889,10 @@ pub fn chunk_structured_sections(text: &str) -> Vec<(String, String)> {
                 }
             }
             let b_chars: Vec<char> = block.chars().collect();
-            let step = CHUNK_TARGET_CHARS - CHUNK_OVERLAP_CHARS;
+            let step = target_chars - overlap_chars;
             let mut i = 0usize;
             while i < b_chars.len() && out.len() < MAX_CHUNKS_PER_DOC {
-                let mut end = (i + CHUNK_TARGET_CHARS).min(b_chars.len());
+                let mut end = (i + target_chars).min(b_chars.len());
                 // Snap cleanly to whitespace/newline boundary when near end
                 if end < b_chars.len() {
                     let look_back = end.saturating_sub(80);
@@ -767,7 +915,7 @@ pub fn chunk_structured_sections(text: &str) -> Vec<(String, String)> {
         }
 
         let projected = acc.chars().count() + block.chars().count() + 2;
-        if !acc.is_empty() && projected > CHUNK_TARGET_CHARS {
+        if !acc.is_empty() && projected > target_chars {
             out.push((acc_heading.clone(), acc.trim().to_string()));
             if out.len() >= MAX_CHUNKS_PER_DOC {
                 acc.clear();
@@ -777,7 +925,7 @@ pub fn chunk_structured_sections(text: &str) -> Vec<(String, String)> {
             let tail: String = acc
                 .chars()
                 .rev()
-                .take(CHUNK_OVERLAP_CHARS)
+                .take(overlap_chars)
                 .collect::<Vec<_>>()
                 .into_iter()
                 .rev()
@@ -811,21 +959,73 @@ pub fn build_resume_context(docs: &[ParsedReferenceDoc], query: &str) -> String 
     if doc.chunks.is_empty() {
         return String::new();
     }
-    if doc.summary.preview_text.len() <= 5500 && doc.chunks.len() <= 4 {
-        return doc.summary.preview_text.clone();
+
+    let total_chars: usize = doc.chunks.iter().map(|c| c.chars().count()).sum();
+    if total_chars <= RESUME_CONTEXT_MAX_CHARS && doc.chunks.len() <= 8 {
+        return doc
+            .chunks
+            .join("\n\n")
+            .chars()
+            .take(RESUME_CONTEXT_MAX_CHARS)
+            .collect();
     }
-    let outcome = crate::rag_engine::retrieve_lexical_only(docs, query, &[], 4);
-    if !outcome.context_block.is_empty() {
-        return outcome.context_block.chars().take(5500).collect();
-    }
-    doc.chunks
+
+    // Complete Resume Core: ALWAYS preserve candidate summary/skills/headline experience from the opening sections
+    let core_raw: String = doc
+        .chunks
         .iter()
-        .take(3)
+        .take(2)
         .cloned()
         .collect::<Vec<_>>()
+        .join("\n\n");
+    let core_section: String = core_raw.chars().take(RESUME_CORE_BUDGET_CHARS).collect();
+    let core_chars = core_section.chars().count();
+
+    let mut sections = vec![format!("[RESUME CORE PROFILE]\n{core_section}")];
+    let mut used_chars = core_chars + 24;
+    let mut seen_chunks: std::collections::HashSet<usize> = [0usize, 1usize].into_iter().collect();
+
+    if !query.trim().is_empty() {
+        let outcome = crate::rag_engine::retrieve_lexical_only(docs, query, &[], 6);
+        for hit in outcome.hits {
+            if seen_chunks.contains(&hit.chunk_index) {
+                continue;
+            }
+            let addition_len = hit.full_text.chars().count() + 4;
+            if used_chars + addition_len > RESUME_CONTEXT_MAX_CHARS {
+                let avail = RESUME_CONTEXT_MAX_CHARS.saturating_sub(used_chars + 4);
+                if avail >= 180 {
+                    let partial: String = hit.full_text.chars().take(avail).collect();
+                    sections.push(partial);
+                    seen_chunks.insert(hit.chunk_index);
+                }
+                break;
+            }
+            used_chars += addition_len;
+            sections.push(hit.full_text);
+            seen_chunks.insert(hit.chunk_index);
+        }
+    }
+
+    // Fill any spare budget with subsequent sequential resume experience chunks
+    for (idx, chunk) in doc.chunks.iter().enumerate().skip(2) {
+        if seen_chunks.contains(&idx) {
+            continue;
+        }
+        let avail = RESUME_CONTEXT_MAX_CHARS.saturating_sub(used_chars + 4);
+        if avail < 180 {
+            break;
+        }
+        let slice: String = chunk.chars().take(avail).collect();
+        used_chars += slice.chars().count() + 4;
+        sections.push(slice);
+        seen_chunks.insert(idx);
+    }
+
+    sections
         .join("\n\n")
         .chars()
-        .take(5500)
+        .take(RESUME_CONTEXT_MAX_CHARS)
         .collect()
 }
 
@@ -858,5 +1058,75 @@ mod tests {
     fn decodes_data_uri_base64_payload() {
         let raw = decode_base64_payload("data:text/plain;base64,SGVsbG8=").expect("b64 ok");
         assert_eq!(raw, b"Hello");
+    }
+
+    #[test]
+    fn strips_toc_leaders_and_headers_and_indexes_huge_books_past_600_chunks() {
+        let mut raw = String::new();
+        raw.push_str("Salesforce Interview Preparation Guide\nZ.ai · 2026 Edition\nPage 2\nTable of Contents\n");
+        for i in 1..=25 {
+            raw.push_str(&format!("1.{i} Fundamental Topic {i}\n .  .  .  .  .  .  .  .  .  .  .  .  {i}\n"));
+        }
+        for ch in 1..=280 {
+            raw.push_str(&format!(
+                "Salesforce Interview Preparation Guide\nZ.ai · 2026 Edition\nPage {}\nChapter {ch} — Enterprise Pattern {ch}\n{ch}.1 Deep Implementation {ch}\n",
+                20 + ch
+            ));
+            for p in 0..16 {
+                raw.push_str(&format!(
+                    "Paragraph {p} in chapter {ch}: Use bulkified Queueable Apex, Composite Graph APIs, Change Data Capture, and idempotent External ID upserts to scale cleanly across millions of records.\n\n"
+                ));
+            }
+        }
+        raw.push_str("Chapter 281 — Master Batch Troubleshooting\n281.1 Nightly batch job fails\nRoot cause: Mixed DML or non-selective SOQL query without indexed filter.\n");
+
+        let parsed = parse_reference_bytes("salesforce_611p_sim.txt", raw.as_bytes());
+        assert!(
+            parsed.chunks.len() > 600 && parsed.chunks.len() < MAX_CHUNKS_PER_DOC,
+            "Expected > 600 chunks (proving old 600 cap no longer truncates) and < {}, got {}",
+            MAX_CHUNKS_PER_DOC,
+            parsed.chunks.len()
+        );
+        let joined = parsed.chunks.join("\n");
+        assert!(!joined.contains(".  .  .  ."), "TOC dotted leaders leaked into chunks");
+        assert!(!joined.contains("Z.ai · 2026 Edition"), "Repeating footer leaked into chunks");
+        assert!(joined.contains("Chapter 281 — Master Batch Troubleshooting"), "Book tail was truncated!");
+        assert!(joined.contains("Mixed DML or non-selective SOQL query"));
+        assert!(
+            parsed.chunk_headings.iter().any(|h| h.contains("281.1 Nightly batch job fails") || h.contains("Chapter 281")),
+            "Expected structured chapter/numbered heading detection, got sample: {:?}",
+            parsed.chunk_headings.iter().rev().take(3).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn complete_resume_core_stays_present_even_on_long_resume_and_unrelated_questions() {
+        let mut long_resume = String::from(
+            "# Candidate Core Profile\nJane Doe — Principal Salesforce Architect, 10x Salesforce Certified, Acme Cloud Inc.\nCore Stack: Apex, LWC, Flows, MuleSoft, Data Cloud.\n\n",
+        );
+        for i in 1..=8 {
+            long_resume.push_str(&format!(
+                "Project {i}: Architected global enterprise CRM billing automation handling 250k daily transactions with zero downtime.\n\n"
+            ));
+            for _ in 0..8 {
+                long_resume.push_str("Delivered strict governor-limit optimization, automated CI/CD DevOps pipelines, and clean test coverage above 94%.\n");
+            }
+        }
+        long_resume.push_str(
+            "\n# Recent Integration Project\nBuilt Platform Event Idempotency Gateway processing 120k webhook events per hour using Redis dedup keys.\n",
+        );
+
+        let doc = parse_reference_bytes("principal_resume.txt", long_resume.as_bytes());
+        assert!(doc.chunks.len() > 4, "Expected > 4 chunks to exercise multi-chunk resume path");
+
+        let targeted = build_resume_context(&[doc.clone()], "How did you build Platform Event idempotency?");
+        assert!(targeted.contains("[RESUME CORE PROFILE]"));
+        assert!(targeted.contains("Principal Salesforce Architect"));
+        assert!(targeted.contains("Platform Event Idempotency Gateway"));
+
+        let general = build_resume_context(&[doc], "Explain OWD versus Sharing Rules");
+        assert!(general.contains("[RESUME CORE PROFILE]"));
+        assert!(general.contains("Principal Salesforce Architect"));
+        assert!(general.contains("10x Salesforce Certified"));
     }
 }

@@ -2,7 +2,7 @@ use chrono::{DateTime, Local, Utc};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::models::{
     AppSettings, InterviewSession, ParsedReferenceDoc, PersistedKnowledgeBase, ReferenceDocSummary,
@@ -23,7 +23,8 @@ pub struct StorageManager {
     settings: Mutex<AppSettings>,
     sessions: Mutex<Vec<InterviewSession>>,
     pub resume_docs: Mutex<Vec<ParsedReferenceDoc>>,
-    pub reference_docs: Mutex<Vec<ParsedReferenceDoc>>,
+    pub reference_docs: Mutex<Vec<Arc<ParsedReferenceDoc>>>,
+    kb_write_lock: Mutex<()>,
 }
 
 impl StorageManager {
@@ -76,7 +77,8 @@ impl StorageManager {
             settings: Mutex::new(settings),
             sessions: Mutex::new(sessions),
             resume_docs: Mutex::new(kb.resumes),
-            reference_docs: Mutex::new(kb.refs),
+            reference_docs: Mutex::new(kb.refs.into_iter().map(Arc::new).collect()),
+            kb_write_lock: Mutex::new(()),
         }
     }
 
@@ -198,6 +200,7 @@ impl StorageManager {
     }
 
     fn persist_kb(&self) {
+        let _io_guard = self.kb_write_lock.lock().ok();
         let resumes = self
             .resume_docs
             .lock()
@@ -206,12 +209,27 @@ impl StorageManager {
         let refs = self
             .reference_docs
             .lock()
-            .map(|g| g.clone())
+            .map(|g| g.iter().map(|d| d.as_ref().clone()).collect())
             .unwrap_or_default();
         let kb = PersistedKnowledgeBase { resumes, refs };
         if let Ok(json_str) = serde_json::to_string(&kb) {
             let _ = write_file_atomic_sync(&self.kb_file, &json_str);
         }
+    }
+
+    pub fn persist_kb_snapshot(&self) {
+        self.persist_kb();
+    }
+
+    pub fn has_reference_docs(&self) -> bool {
+        self.reference_docs.lock().map(|g| !g.is_empty()).unwrap_or(false)
+    }
+
+    pub fn get_reference_docs_arc(&self) -> Vec<Arc<ParsedReferenceDoc>> {
+        self.reference_docs
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
     }
 
     pub fn set_resume_doc(&self, doc: Option<ParsedReferenceDoc>) -> Vec<ReferenceDocSummary> {
@@ -235,13 +253,13 @@ impl StorageManager {
                     .iter()
                     .position(|x| x.summary.name.eq_ignore_ascii_case(&d.summary.name))
                 {
-                    guard[existing_pos] = d;
+                    guard[existing_pos] = Arc::new(d);
                     continue;
                 }
                 if guard.len() >= MAX_REFERENCE_DOCS {
                     break;
                 }
-                guard.push(d);
+                guard.push(Arc::new(d));
             }
             guard.iter().map(|d| d.summary.clone()).collect()
         } else {
@@ -252,6 +270,7 @@ impl StorageManager {
     }
 
     pub fn remove_reference_doc(&self, index: usize) -> Vec<ReferenceDocSummary> {
+        crate::rag_engine::cancel_active_indexing();
         let out = if let Ok(mut guard) = self.reference_docs.lock() {
             if index < guard.len() {
                 guard.remove(index);
@@ -266,8 +285,8 @@ impl StorageManager {
 
     pub fn toggle_reference_doc(&self, index: usize, enabled: bool) -> Vec<ReferenceDocSummary> {
         let out = if let Ok(mut guard) = self.reference_docs.lock() {
-            if let Some(doc) = guard.get_mut(index) {
-                doc.summary.enabled = enabled;
+            if let Some(doc_arc) = guard.get_mut(index) {
+                Arc::make_mut(doc_arc).summary.enabled = enabled;
             }
             guard.iter().map(|d| d.summary.clone()).collect()
         } else {
@@ -278,6 +297,7 @@ impl StorageManager {
     }
 
     pub fn clear_reference_docs(&self) -> Vec<ReferenceDocSummary> {
+        crate::rag_engine::cancel_active_indexing();
         if let Ok(mut guard) = self.reference_docs.lock() {
             guard.clear();
         }
@@ -288,7 +308,7 @@ impl StorageManager {
     pub fn get_reference_docs_cloned(&self) -> Vec<ParsedReferenceDoc> {
         self.reference_docs
             .lock()
-            .map(|g| g.clone())
+            .map(|g| g.iter().map(|d| d.as_ref().clone()).collect())
             .unwrap_or_default()
     }
 
@@ -319,9 +339,10 @@ impl StorageManager {
             .collect()
     }
 
-    pub fn apply_doc_embeddings(&self, doc_id: &str, provider: &str, vecs: &[(usize, Vec<f32>)]) {
+    pub fn apply_doc_embeddings_mem(&self, doc_id: &str, provider: &str, vecs: &[(usize, Vec<f32>)]) {
         if let Ok(mut guard) = self.reference_docs.lock() {
-            if let Some(doc) = guard.iter_mut().find(|d| d.summary.doc_id == doc_id) {
+            if let Some(doc_arc) = guard.iter_mut().find(|d| d.summary.doc_id == doc_id) {
+                let doc = Arc::make_mut(doc_arc);
                 if doc.summary.embedding_provider != provider || doc.chunk_embeddings.len() != doc.chunks.len() {
                     doc.chunk_embeddings = vec![Vec::new(); doc.chunks.len()];
                 }
@@ -338,6 +359,10 @@ impl StorageManager {
                 doc.summary.embedding_provider = provider.to_string();
             }
         }
+    }
+
+    pub fn apply_doc_embeddings(&self, doc_id: &str, provider: &str, vecs: &[(usize, Vec<f32>)]) {
+        self.apply_doc_embeddings_mem(doc_id, provider, vecs);
         self.persist_kb();
     }
 

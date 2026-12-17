@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter};
 use tokio::sync::oneshot;
 
 use crate::docs_parser::build_resume_context;
-use crate::rag_engine::retrieve_enterprise_rag;
+use crate::rag_engine::retrieve_enterprise_rag_refs;
 use crate::mobile_mirror::MobileMirror;
 use crate::models::{AppSettings, InterviewSession, SessionQaItem};
 use crate::storage::StorageManager;
@@ -200,14 +200,16 @@ impl AiOrchestrator {
             return;
         }
 
-        let (resume_ctx, ref_docs) = {
+        let (resume_ctx, ref_docs_arc) = {
             let res_guard = storage.resume_docs.lock().ok();
             let rc = res_guard
                 .map(|d| build_resume_context(&d, &question))
                 .unwrap_or_default();
-            let refs = storage.get_reference_docs_cloned();
+            let refs = storage.get_reference_docs_arc();
             (rc, refs)
         };
+        let ref_docs: Vec<&crate::models::ParsedReferenceDoc> =
+            ref_docs_arc.iter().map(|d| d.as_ref()).collect();
 
         let rag_outcome = if settings.rag_enabled && !ref_docs.is_empty() {
             let rag_res = tokio::select! {
@@ -217,7 +219,7 @@ impl AiOrchestrator {
                     mobile.on_answer_done();
                     return;
                 }
-                r = retrieve_enterprise_rag(&self.http, &settings, &ref_docs, &question, &settings.setup_techs) => r
+                r = retrieve_enterprise_rag_refs(&self.http, &settings, &ref_docs, &question, &settings.setup_techs) => r
             };
             rag_res
         } else {

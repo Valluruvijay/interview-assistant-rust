@@ -186,6 +186,24 @@
   }
   .badge.warn { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
   .badge.err { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+  .badge.loading {
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .mini-spin {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border: 2px solid rgba(56, 189, 248, 0.28);
+    border-top-color: #38bdf8;
+    border-radius: 50%;
+    animation: spin 0.75s linear infinite;
+    flex-shrink: 0;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
 
   .row { display: flex; gap: 8px; align-items: center; }
   .col { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 0; }
@@ -1570,12 +1588,53 @@ function toggleOverlayWin() {
 }
 
 // ── Docs (Resume & Study Notes Knowledge Base) ──
+let lastDocData = { resumes: [], refs: [] };
+const ragProgressState = {
+  indexing: false,
+  activeDocId: '',
+  docEmbedded: 0,
+  docTotal: 0,
+  retrying: false,
+  parsingResume: '',
+  parsingNames: []
+};
+
+function addPendingFileNames(names) {
+  for (const n of names) {
+    if (n && !ragProgressState.parsingNames.includes(n)) {
+      ragProgressState.parsingNames.push(n);
+    }
+  }
+  renderDocSummariesData(lastDocData);
+}
+
+function removePendingFileName(name) {
+  ragProgressState.parsingNames = ragProgressState.parsingNames.filter(n => n !== name);
+  renderDocSummariesData(lastDocData);
+}
+
 function renderDocSummariesData(data) {
+  const safeData = data || { resumes: [], refs: [] };
+  lastDocData = {
+    resumes: Array.isArray(safeData.resumes) ? safeData.resumes : (lastDocData.resumes || []),
+    refs: Array.isArray(safeData.refs) ? safeData.refs : (lastDocData.refs || [])
+  };
   const resBox = $('resumeListBox');
   resBox.innerHTML = '';
-  const resumes = data.resumes || [];
+  const resumes = lastDocData.resumes;
   hasResumeSaved = resumes.length > 0;
+  if (ragProgressState.parsingResume) {
+    const spinRow = document.createElement('div');
+    spinRow.className = 'doc-item';
+    spinRow.innerHTML = `<span style="display:flex; align-items:center; gap:7px; min-width:0;">
+      <span class="mini-spin"></span>
+      <strong style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(ragProgressState.parsingResume)}</strong>
+    </span>
+    <span class="badge loading"><span class="mini-spin"></span> Reading…</span>`;
+    resBox.appendChild(spinRow);
+  }
   resumes.forEach(r => {
+    if (ragProgressState.parsingResume && r.name === ragProgressState.parsingResume) return;
     const el = document.createElement('div');
     el.className = 'doc-item';
     el.innerHTML = `<span>📄 <strong>${esc(r.name)}</strong> <span class="badge">${r.chunkCount} sections</span>${r.warning ? ' · ⚠ ' + esc(r.warning) : ''}</span>
@@ -1584,10 +1643,18 @@ function renderDocSummariesData(data) {
   });
   updateContextSummaryHeader(settings);
 
-  const refs = data.refs || [];
+  const refs = lastDocData.refs;
+  if (refs.length === 0) {
+    ragProgressState.indexing = false;
+    ragProgressState.activeDocId = '';
+    ragProgressState.retrying = false;
+  }
   const refBox = $('refDocsListBox');
   refBox.innerHTML = '';
   $('clearRefDocsBtn').style.display = refs.length ? 'inline-block' : 'none';
+
+  const parsingSet = new Set(ragProgressState.parsingNames);
+  const existingNames = new Set(refs.map(r => (r.name || '').toLowerCase()));
 
   let totalChunks = 0;
   let totalEmbedded = 0;
@@ -1595,23 +1662,41 @@ function renderDocSummariesData(data) {
   refs.forEach((r, idx) => {
     const enabled = r.enabled !== false;
     if (enabled) activeDocs += 1;
-    totalChunks += Number(r.chunkCount || 0);
-    totalEmbedded += Number(r.embeddedChunks || 0);
+    const cCount = Number(r.chunkCount || 0);
+    const isActivelyIndexing = ragProgressState.indexing && ragProgressState.activeDocId && ragProgressState.activeDocId === r.docId;
+    const liveEmbedded = isActivelyIndexing ? Number(ragProgressState.docEmbedded || 0) : Number(r.embeddedChunks || 0);
+    const liveTotal = isActivelyIndexing && ragProgressState.docTotal ? Number(ragProgressState.docTotal) : cCount;
+    totalChunks += cCount;
+    totalEmbedded += liveEmbedded;
 
     const el = document.createElement('div');
     el.className = 'doc-item';
     el.style.opacity = enabled ? '1' : '0.52';
-    const vecLbl = r.embeddedChunks > 0
-      ? `⚡ Smart Ready (${r.chunkCount})`
-      : `🔤 ${r.chunkCount} sections`;
+
+    const isReparsing = parsingSet.has(r.name);
+    let vecBadgeHtml;
+    if (isReparsing) {
+      vecBadgeHtml = `<span class="badge loading"><span class="mini-spin"></span> Reading…</span>`;
+    } else if (isActivelyIndexing) {
+      const verb = ragProgressState.retrying ? 'Rate-limit pause' : 'Indexing';
+      vecBadgeHtml = `<span class="badge loading"><span class="mini-spin"></span> ${verb} ${liveEmbedded}/${liveTotal}</span>`;
+    } else if (ragProgressState.indexing && cCount > 0 && liveEmbedded < cCount) {
+      vecBadgeHtml = `<span class="badge warn"><span class="mini-spin"></span> Queued (${liveEmbedded}/${cCount})</span>`;
+    } else if (cCount > 0 && liveEmbedded >= cCount) {
+      vecBadgeHtml = `<span class="badge">⚡ Smart Ready (${cCount})</span>`;
+    } else if (liveEmbedded > 0) {
+      vecBadgeHtml = `<span class="badge">🔤 ${cCount} sections (⚡ ${liveEmbedded})</span>`;
+    } else {
+      vecBadgeHtml = `<span class="badge">🔤 ${cCount} sections</span>`;
+    }
+
     el.innerHTML = `
       <label style="display:flex; align-items:center; gap:7px; flex:1; min-width:0; cursor:pointer;">
         <input type="checkbox" ${enabled ? 'checked' : ''} onchange="toggleRefDocEnabled(${idx}, this.checked)">
-        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-          📑 <strong>${esc(r.name)}</strong>
-          <span class="badge" style="margin-left:4px;">${vecLbl}</span>
-          ${r.warning ? ' · <span style="color:var(--warn);">⚠ ' + esc(r.warning) + '</span>' : ''}
-        </span>
+        ${isReparsing || isActivelyIndexing ? '<span class="mini-spin"></span>' : '<span>📑</span>'}
+        <strong style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(r.name)}</strong>
+        ${vecBadgeHtml}
+        ${r.warning ? '<span style="color:var(--warn);">⚠ ' + esc(r.warning) + '</span>' : ''}
       </label>
       <div class="row" style="gap:4px;">
         <button class="btn btn-sm rag-chunks-btn">View</button>
@@ -1621,9 +1706,27 @@ function renderDocSummariesData(data) {
     refBox.appendChild(el);
   });
 
+  // Render newly uploaded files currently being parsed before they enter refs[]
+  ragProgressState.parsingNames.forEach(pname => {
+    if (existingNames.has(pname.toLowerCase())) return;
+    const row = document.createElement('div');
+    row.className = 'doc-item';
+    row.innerHTML = `
+      <div style="display:flex; align-items:center; gap:7px; flex:1; min-width:0;">
+        <span class="mini-spin"></span>
+        <strong style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(pname)}</strong>
+      </div>
+      <span class="badge loading"><span class="mini-spin"></span> Processing…</span>`;
+    refBox.appendChild(row);
+  });
+
   $('ragStrategyBadge').textContent = `${activeDocs} active file${activeDocs === 1 ? '' : 's'}`;
-  if (totalChunks > 0 && totalEmbedded >= totalChunks) {
+  if (ragProgressState.indexing || ragProgressState.parsingNames.length || ragProgressState.parsingResume) {
+    // Keep live progress message emitted by rag-index-status untouched
+  } else if (totalChunks > 0 && totalEmbedded >= totalChunks) {
     $('ragIndexStatusText').textContent = `⚡ Smart Meaning Search Ready across ${activeDocs} file(s) (${totalChunks} indexed sections).`;
+  } else if (totalChunks > 0 && totalEmbedded > 0) {
+    $('ragIndexStatusText').textContent = `🔤 Keyword Search Ready (${totalChunks} sections · ${totalEmbedded} AI vectors saved).`;
   } else if (totalChunks > 0) {
     $('ragIndexStatusText').textContent = `🔤 Keyword Search Ready (${totalChunks} sections). Connect a Gemini or OpenAI key for AI Meaning Search.`;
   } else {
@@ -1637,16 +1740,24 @@ async function refreshDocSummaries() {
 }
 
 async function pickResumeFromOs() {
-  await invoke('pick_resume_file');
-  refreshDocSummaries();
+  try {
+    await invoke('pick_resume_file');
+  } finally {
+    ragProgressState.parsingResume = '';
+    refreshDocSummaries();
+  }
 }
 async function clearResumeDoc() {
   await invoke('clear_resume');
   refreshDocSummaries();
 }
 async function pickReferenceFromOs() {
-  await invoke('pick_reference_files');
-  refreshDocSummaries();
+  try {
+    await invoke('pick_reference_files');
+  } finally {
+    ragProgressState.parsingNames = [];
+    refreshDocSummaries();
+  }
 }
 async function removeRefDoc(index) {
   await invoke('remove_reference_doc', { index });
@@ -1757,12 +1868,23 @@ function setupDropZone(zoneId, onFile) {
 }
 
 setupDropZone('resumeDropZone', async (name, b64) => {
-  await invoke('upload_resume_base64', { name, base64Data: b64 });
-  refreshDocSummaries();
+  ragProgressState.parsingResume = name;
+  renderDocSummariesData(lastDocData);
+  try {
+    await invoke('upload_resume_base64', { name, base64Data: b64 });
+  } finally {
+    ragProgressState.parsingResume = '';
+    refreshDocSummaries();
+  }
 });
 setupDropZone('refDropZone', async (name, b64) => {
-  await invoke('upload_reference_base64', { name, base64Data: b64 });
-  refreshDocSummaries();
+  addPendingFileNames([name]);
+  try {
+    await invoke('upload_reference_base64', { name, base64Data: b64 });
+  } finally {
+    removePendingFileName(name);
+    refreshDocSummaries();
+  }
 });
 
 // ── Look & Displays ──
@@ -2009,7 +2131,21 @@ async function initControl() {
   });
   await listen('rag-index-status', (e) => {
     const d = e.payload || {};
+    if (typeof d.indexing === 'boolean') {
+      ragProgressState.indexing = d.indexing;
+      ragProgressState.activeDocId = d.indexing ? (d.activeDocId || '') : '';
+      ragProgressState.docEmbedded = Number(d.docEmbedded || 0);
+      ragProgressState.docTotal = Number(d.docTotal || 0);
+      ragProgressState.retrying = !!d.retrying;
+    }
+    if ('parsingResume' in d) {
+      ragProgressState.parsingResume = d.parsingResume || '';
+    }
+    if (Array.isArray(d.parsingNames)) {
+      ragProgressState.parsingNames = d.parsingNames;
+    }
     if (d.message) $('ragIndexStatusText').textContent = d.message;
+    renderDocSummariesData(lastDocData);
   });
   await listen('docs-updated', (e) => {
     renderDocSummariesData(e.payload || {});

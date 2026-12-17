@@ -820,8 +820,10 @@ fn get_doc_summaries(state: State<AppState>) -> Value {
 
 #[tauri::command]
 async fn pick_resume_file(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
+    let app_dlg = app.clone();
     let picked = tokio::task::spawn_blocking(move || {
-        app.dialog()
+        app_dlg
+            .dialog()
             .file()
             .set_title("Upload Candidate Resume")
             .add_filter("Documents", &["pdf", "docx", "txt", "md"])
@@ -838,24 +840,54 @@ async fn pick_resume_file(app: AppHandle, state: State<'_, AppState>) -> Result<
         FilePath::Path(p) => p,
         _ => return Err("Unsupported file path URI".to_string()),
     };
-    let parsed = tokio::task::spawn_blocking(move || parse_reference_file_path(&path))
-        .await
-        .map_err(|e| e.to_string())??;
-    let resumes = state.storage.set_resume_doc(Some(parsed));
+    let fname = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("Resume")
+        .to_string();
+    let _ = app.emit(
+        "rag-index-status",
+        json!({
+            "parsing": true,
+            "parsingResume": fname.clone(),
+            "message": format!("⏳ Reading resume {fname}…")
+        }),
+    );
+    let storage = Arc::clone(&state.storage);
+    let resumes = tokio::task::spawn_blocking(move || {
+        let parsed = parse_reference_file_path(&path)?;
+        Ok::<Vec<ReferenceDocSummary>, String>(storage.set_resume_doc(Some(parsed)))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingResume": "" }));
     Ok(json!({ "cancelled": false, "resumes": resumes }))
 }
 
 #[tauri::command]
 async fn upload_resume_base64(
+    app: AppHandle,
     state: State<'_, AppState>,
     name: String,
     base64_data: String,
 ) -> Result<Value, String> {
-    let bytes = decode_base64_payload(&base64_data)?;
-    let parsed = tokio::task::spawn_blocking(move || parse_reference_bytes(&name, &bytes))
-        .await
-        .map_err(|e| e.to_string())?;
-    let resumes = state.storage.set_resume_doc(Some(parsed));
+    let _ = app.emit(
+        "rag-index-status",
+        json!({
+            "parsing": true,
+            "parsingResume": name.clone(),
+            "message": format!("⏳ Reading resume {name}…")
+        }),
+    );
+    let storage = Arc::clone(&state.storage);
+    let resumes = tokio::task::spawn_blocking(move || {
+        let bytes = decode_base64_payload(&base64_data)?;
+        let parsed = parse_reference_bytes(&name, &bytes);
+        Ok::<Vec<ReferenceDocSummary>, String>(storage.set_resume_doc(Some(parsed)))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingResume": "" }));
     Ok(json!({ "resumes": resumes }))
 }
 
@@ -897,7 +929,26 @@ async fn pick_reference_files(app: AppHandle, state: State<'_, AppState>) -> Res
         return Ok(json!({ "cancelled": true, "refs": refs }));
     };
 
-    let parsed_list = tokio::task::spawn_blocking(move || {
+    let parsing_names: Vec<String> = files
+        .iter()
+        .filter_map(|fp| match fp {
+            FilePath::Path(p) => p.file_name().and_then(|n| n.to_str()).map(str::to_string),
+            _ => None,
+        })
+        .collect();
+    if !parsing_names.is_empty() {
+        let _ = app.emit(
+            "rag-index-status",
+            json!({
+                "parsing": true,
+                "parsingNames": parsing_names,
+                "message": format!("⏳ Extracting & indexing {} file(s)…", parsing_names.len())
+            }),
+        );
+    }
+
+    let storage = Arc::clone(&state.storage);
+    let refs = tokio::task::spawn_blocking(move || {
         let mut out = Vec::new();
         for fp in files {
             if let FilePath::Path(p) = fp {
@@ -906,12 +957,12 @@ async fn pick_reference_files(app: AppHandle, state: State<'_, AppState>) -> Res
                 }
             }
         }
-        out
+        storage.add_reference_docs(out)
     })
     .await
     .map_err(|e| e.to_string())?;
+    let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingNames": Vec::<String>::new() }));
 
-    let refs = state.storage.add_reference_docs(parsed_list);
     spawn_rag_indexing(app, state.ai.http.clone(), Arc::clone(&state.storage));
     Ok(json!({ "cancelled": false, "refs": refs }))
 }
@@ -923,11 +974,23 @@ async fn upload_reference_base64(
     name: String,
     base64_data: String,
 ) -> Result<Value, String> {
-    let bytes = decode_base64_payload(&base64_data)?;
-    let parsed = tokio::task::spawn_blocking(move || parse_reference_bytes(&name, &bytes))
-        .await
-        .map_err(|e| e.to_string())?;
-    let refs = state.storage.add_reference_docs(vec![parsed]);
+    let _ = app.emit(
+        "rag-index-status",
+        json!({
+            "parsing": true,
+            "parsingNames": [name.clone()],
+            "message": format!("⏳ Extracting & indexing {}…", name)
+        }),
+    );
+    let storage = Arc::clone(&state.storage);
+    let refs = tokio::task::spawn_blocking(move || {
+        let bytes = decode_base64_payload(&base64_data)?;
+        let parsed = parse_reference_bytes(&name, &bytes);
+        Ok::<Vec<ReferenceDocSummary>, String>(storage.add_reference_docs(vec![parsed]))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingNames": Vec::<String>::new() }));
     spawn_rag_indexing(app, state.ai.http.clone(), Arc::clone(&state.storage));
     Ok(json!({ "refs": refs }))
 }
@@ -968,9 +1031,11 @@ async fn search_rag_knowledge_base(
     if let Some(k) = top_k {
         settings.rag_top_k = k.clamp(2, 10);
     }
-    let docs = state.storage.get_reference_docs_cloned();
+    let docs_arc = state.storage.get_reference_docs_arc();
+    let docs: Vec<&crate::models::ParsedReferenceDoc> =
+        docs_arc.iter().map(|d| d.as_ref()).collect();
     Ok(
-        crate::rag_engine::retrieve_enterprise_rag(
+        crate::rag_engine::retrieve_enterprise_rag_refs(
             &state.ai.http,
             &settings,
             &docs,
@@ -1607,7 +1672,7 @@ pub fn run() {
 
             register_global_shortcuts(app.handle());
             spawn_mobile_action_pump(app.handle().clone(), action_rx);
-            if !kb_storage.get_reference_docs_cloned().is_empty() {
+            if kb_storage.has_reference_docs() {
                 spawn_rag_indexing(app.handle().clone(), kb_http, kb_storage);
             }
 

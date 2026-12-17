@@ -1356,3 +1356,31 @@ fn contract_cross_platform_installers_and_stealth_ready() {
         assert!(workflow.contains(needle), "release.yml missing {needle}");
     }
 }
+
+#[test]
+fn contract_rag_per_file_loading_ui_and_events_present() {
+    let root = project_root();
+    let control_html = std::fs::read_to_string(root.join("ui").join("control.html")).expect("read control.html");
+    let rag_rs = std::fs::read_to_string(root.join("src-tauri").join("src").join("rag_engine.rs")).expect("read rag_engine.rs");
+
+    for ui_needle in [
+        "mini-spin",
+        "ragProgressState",
+        "parsingNames",
+        "parsingResume",
+        "activeDocId",
+    ] {
+        assert!(control_html.contains(ui_needle), "control.html missing per-file loading UI token `{ui_needle}`");
+    }
+
+    for rust_needle in [
+        "activeDocId",
+        "docEmbedded",
+        "docTotal",
+        "retrying",
+        "doc_has_reliable_vectors",
+        "GEMINI_SAFE_TOKENS_PER_MIN",
+    ] {
+        assert!(rag_rs.contains(rust_needle), "rag_engine.rs missing `{rust_needle}`");
+    }
+}
