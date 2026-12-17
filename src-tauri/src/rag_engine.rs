@@ -537,6 +537,10 @@ pub async fn index_storage_embeddings(app: Option<AppHandle>, storage: Arc<Stora
                 .map_err(|e| format!("Local embed task error: {e}"))
                 .and_then(|r| r);
 
+            if INDEX_JOB_GEN.load(Ordering::SeqCst) != my_gen {
+                return;
+            }
+
             match res {
                 Ok(vecs) => {
                     let mut batch_pairs = Vec::with_capacity(vecs.len());

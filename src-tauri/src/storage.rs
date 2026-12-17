@@ -222,6 +222,10 @@ impl StorageManager {
         write_file_atomic_sync(&self.sessions_file, &snapshot)
     }
 
+    pub fn checkpoint_kb(&self) {
+        self.kb_db.checkpoint_wal();
+    }
+
     pub fn search_fts5_scores(&self, query: &str, limit: usize) -> HashMap<(String, usize), f32> {
         self.kb_db.search_fts5_scores(query, limit)
     }

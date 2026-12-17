@@ -551,6 +551,7 @@ async fn close_app(app: AppHandle, state: State<'_, AppState>) -> Result<(), Str
         .audio
         .stop_listening(&app, &state.storage, &state.mobile);
     state.mobile.stop().await;
+    state.storage.checkpoint_kb();
     set_keep_awake(false);
     app.exit(0);
     Ok(())
@@ -1001,8 +1002,18 @@ async fn upload_reference_base64(
 }
 
 #[tauri::command]
-fn remove_reference_doc(state: State<AppState>, index: usize) -> Vec<ReferenceDocSummary> {
-    state.storage.remove_reference_doc(index)
+fn remove_reference_doc(app: AppHandle, state: State<AppState>, index: usize) -> Vec<ReferenceDocSummary> {
+    let refs = state.storage.remove_reference_doc(index);
+    let _ = app.emit(
+        "rag-index-status",
+        json!({
+            "indexing": false,
+            "activeDocId": "",
+            "docEmbedded": 0,
+            "docTotal": 0
+        }),
+    );
+    refs
 }
 
 #[tauri::command]
@@ -1011,8 +1022,19 @@ fn toggle_reference_doc(state: State<AppState>, index: usize, enabled: bool) -> 
 }
 
 #[tauri::command]
-fn clear_reference_docs(state: State<AppState>) -> Vec<ReferenceDocSummary> {
-    state.storage.clear_reference_docs()
+fn clear_reference_docs(app: AppHandle, state: State<AppState>) -> Vec<ReferenceDocSummary> {
+    let refs = state.storage.clear_reference_docs();
+    let _ = app.emit(
+        "rag-index-status",
+        json!({
+            "indexing": false,
+            "activeDocId": "",
+            "docEmbedded": 0,
+            "docTotal": 0,
+            "message": "All study files cleared and local database space reclaimed."
+        }),
+    );
+    refs
 }
 
 #[tauri::command]
@@ -1626,10 +1648,12 @@ pub fn run() {
                         st.audio
                             .stop_listening(&app_ctrl, &st.storage, &st.mobile);
                         let mobile_stop = Arc::clone(&st.mobile);
+                        let storage_chk = Arc::clone(&st.storage);
                         let app_exit = app_ctrl.clone();
                         set_keep_awake(false);
                         tauri::async_runtime::spawn(async move {
                             mobile_stop.stop().await;
+                            storage_chk.checkpoint_kb();
                             app_exit.exit(0);
                         });
                     }

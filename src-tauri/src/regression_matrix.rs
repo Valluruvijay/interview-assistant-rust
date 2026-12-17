@@ -1480,5 +1480,22 @@ fn feature_sqlite_fts5_incremental_chunk_diff_and_migration_persist() {
     let fts_after_restart = reloaded.search_fts5_scores("Transaction Finalizers", 10);
     assert!(!fts_after_restart.is_empty(), "FTS5 index must persist across app restarts");
 
+    // 5. Removing / clearing files physically reclaims SQLite DB + WAL space (no stale file payload left on disk)
+    let db_path = dir.join("interview-assistant-rust").join("knowledge_base.db");
+    let wal_path = dir.join("interview-assistant-rust").join("knowledge_base.db-wal");
+    reloaded.checkpoint_kb();
+    let size_before = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0)
+        + std::fs::metadata(&wal_path).map(|m| m.len()).unwrap_or(0);
+    let after_clear = reloaded.clear_reference_docs();
+    assert!(after_clear.is_empty());
+    let size_after = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0)
+        + std::fs::metadata(&wal_path).map(|m| m.len()).unwrap_or(0);
+    assert!(size_after < size_before, "Clearing files must shrink SQLite DB+WAL on disk ({size_before} -> {size_after})");
+    assert!(reloaded.search_fts5_scores("Governor Limits", 10).is_empty());
+    drop(reloaded);
+    let reopened = StorageManager::new(&dir);
+    assert!(reopened.get_reference_docs_cloned().is_empty());
+    drop(reopened);
+
     let _ = std::fs::remove_dir_all(&dir);
 }

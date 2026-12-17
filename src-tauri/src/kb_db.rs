@@ -219,7 +219,11 @@ impl KbDatabase {
             Self::insert_doc_in_tx(&tx, kind, order, doc)?;
         }
 
-        tx.commit().map_err(|e| e.to_string())
+        tx.commit().map_err(|e| e.to_string())?;
+        if docs.is_empty() {
+            Self::reclaim_space_locked(&guard);
+        }
+        Ok(())
     }
 
     pub fn upsert_ref_doc(&self, order: usize, doc: &ParsedReferenceDoc) -> Result<(), String> {
@@ -245,7 +249,23 @@ impl KbDatabase {
         let mut guard = self.conn.lock().map_err(|e| e.to_string())?;
         let tx = guard.transaction().map_err(|e| e.to_string())?;
         Self::delete_doc_in_tx(&tx, "ref", doc_id)?;
-        tx.commit().map_err(|e| e.to_string())
+        tx.commit().map_err(|e| e.to_string())?;
+        Self::reclaim_space_locked(&guard);
+        Ok(())
+    }
+
+    pub fn checkpoint_wal(&self) {
+        if let Ok(guard) = self.conn.lock() {
+            let _ = guard.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        }
+    }
+
+    fn reclaim_space_locked(conn: &Connection) {
+        let _ = conn.execute_batch(
+            "PRAGMA wal_checkpoint(TRUNCATE);
+             VACUUM;
+             PRAGMA wal_checkpoint(TRUNCATE);",
+        );
     }
 
     pub fn save_chunk_embeddings(
