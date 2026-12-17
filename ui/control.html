@@ -1721,12 +1721,20 @@ function renderDocSummariesData(data) {
   });
 
   $('ragStrategyBadge').textContent = `${activeDocs} active file${activeDocs === 1 ? '' : 's'}`;
+  const vectorsEnabled = settings?.ragUseAiEmbeddings !== false;
+  const hasEmbedKey = Boolean(
+    (settings?.geminiSttApiKey || settings?.apiKeys?.gemini2 || settings?.apiKeys?.gemini || settings?.apiKeys?.chatgpt || '').trim()
+  );
   if (ragProgressState.indexing || ragProgressState.parsingNames.length || ragProgressState.parsingResume) {
     // Keep live progress message emitted by rag-index-status untouched
   } else if (totalChunks > 0 && totalEmbedded >= totalChunks) {
     $('ragIndexStatusText').textContent = `⚡ Smart Meaning Search Ready across ${activeDocs} file(s) (${totalChunks} indexed sections).`;
   } else if (totalChunks > 0 && totalEmbedded > 0) {
     $('ragIndexStatusText').textContent = `🔤 Keyword Search Ready (${totalChunks} sections · ${totalEmbedded} AI vectors saved).`;
+  } else if (totalChunks > 0 && !vectorsEnabled) {
+    $('ragIndexStatusText').textContent = `🔤 Fast Keyword Search Ready (${totalChunks} sections · AI embeddings paused).`;
+  } else if (totalChunks > 0 && hasEmbedKey) {
+    $('ragIndexStatusText').textContent = `⏳ Keyword Search Ready (${totalChunks} sections) — starting AI Meaning indexing…`;
   } else if (totalChunks > 0) {
     $('ragIndexStatusText').textContent = `🔤 Keyword Search Ready (${totalChunks} sections). Connect a Gemini or OpenAI key for AI Meaning Search.`;
   } else {
