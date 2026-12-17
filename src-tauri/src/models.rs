@@ -225,6 +225,8 @@ pub struct ParsedReferenceDoc {
     #[serde(default)]
     pub chunk_headings: Vec<String>,
     #[serde(default)]
+    pub chunk_hashes: Vec<String>,
+    #[serde(default)]
     pub chunk_embeddings: Vec<Vec<f32>>,
 }
 

@@ -2,6 +2,7 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use chrono::Utc;
 use quick_xml::events::Event;
 use quick_xml::Reader;
+use rayon::prelude::*;
 use std::io::{Cursor, Read};
 use std::path::Path;
 use zip::ZipArchive;
@@ -18,6 +19,21 @@ const LARGE_CHUNK_TARGET_CHARS: usize = 1450;
 const LARGE_CHUNK_OVERLAP_CHARS: usize = 220;
 const RESUME_CONTEXT_MAX_CHARS: usize = 5500;
 const RESUME_CORE_BUDGET_CHARS: usize = 2600;
+
+pub fn fnv1a_text_hash(heading: &str, text: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in heading.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash ^= 0xfe;
+    hash = hash.wrapping_mul(0x100000001b3);
+    for b in text.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
 
 pub fn fnv1a_doc_id(name: &str, bytes: &[u8]) -> String {
     let mut hash: u64 = 0xcbf29ce484222325;
@@ -64,6 +80,7 @@ pub fn parse_reference_bytes(name: &str, bytes: &[u8]) -> ParsedReferenceDoc {
             chunks: Vec::new(),
             chunks_lower: Vec::new(),
             chunk_headings: Vec::new(),
+            chunk_hashes: Vec::new(),
             chunk_embeddings: Vec::new(),
         };
     }
@@ -110,6 +127,11 @@ pub fn parse_reference_bytes(name: &str, bytes: &[u8]) -> ParsedReferenceDoc {
     let chunks: Vec<String> = sections.iter().map(|(_, c)| c.clone()).collect();
     let chunk_headings: Vec<String> = sections.iter().map(|(h, _)| h.clone()).collect();
     let chunks_lower: Vec<String> = chunks.iter().map(|c| c.to_lowercase()).collect();
+    let chunk_hashes: Vec<String> = chunks
+        .iter()
+        .zip(chunk_headings.iter())
+        .map(|(c, h)| fnv1a_text_hash(h, c))
+        .collect();
     let preview_text: String = clean_text.chars().take(5500).collect();
 
     if clean_text.trim().is_empty() && warning.is_empty() {
@@ -137,6 +159,7 @@ pub fn parse_reference_bytes(name: &str, bytes: &[u8]) -> ParsedReferenceDoc {
         chunks,
         chunks_lower,
         chunk_headings,
+        chunk_hashes,
         chunk_embeddings: Vec::new(),
     }
 }
@@ -170,6 +193,7 @@ pub fn parse_reference_file_path(path: &Path) -> Result<ParsedReferenceDoc, Stri
             chunks: Vec::new(),
             chunks_lower: Vec::new(),
             chunk_headings: Vec::new(),
+            chunk_hashes: Vec::new(),
             chunk_embeddings: Vec::new(),
         });
     }
@@ -182,7 +206,42 @@ pub fn decode_base64_payload(b64: &str) -> Result<Vec<u8>, String> {
     B64.decode(raw.trim()).map_err(|e| e.to_string())
 }
 
+fn is_readable_spaced_text(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.len() < 40 {
+        return false;
+    }
+    let words = trimmed.split_whitespace().count();
+    words >= 5 && (words * 24 >= trimmed.len() || trimmed.len() < 120)
+}
+
+fn extract_pdf_text_parallel(bytes: &[u8]) -> Option<String> {
+    let doc = lopdf::Document::load_mem(bytes).ok()?;
+    let pages: Vec<u32> = doc.get_pages().keys().copied().collect();
+    if pages.is_empty() {
+        return None;
+    }
+    let per_page: Vec<String> = pages
+        .par_iter()
+        .map(|&page_num| doc.extract_text(&[page_num]).unwrap_or_default())
+        .collect();
+    let joined = per_page
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    if is_readable_spaced_text(&joined) {
+        Some(joined)
+    } else {
+        None
+    }
+}
+
 fn extract_pdf_text(bytes: &[u8]) -> Result<String, String> {
+    if let Some(parallel_text) = extract_pdf_text_parallel(bytes) {
+        return Ok(parallel_text);
+    }
     let primary = pdf_extract::extract_text_from_mem(bytes)
         .map(|s| s.trim().to_string())
         .unwrap_or_default();

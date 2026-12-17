@@ -2,6 +2,7 @@ mod ai_stream;
 mod audio_stt;
 mod docs_parser;
 mod export;
+mod kb_db;
 mod mobile_mirror;
 mod models;
 mod rag_engine;
@@ -897,9 +898,9 @@ fn clear_resume(state: State<AppState>) -> Value {
     json!({ "resumes": resumes })
 }
 
-fn spawn_rag_indexing(app: AppHandle, http: reqwest::Client, storage: Arc<StorageManager>) {
+fn spawn_rag_indexing(app: AppHandle, storage: Arc<StorageManager>) {
     tauri::async_runtime::spawn(async move {
-        crate::rag_engine::index_storage_embeddings(http, Some(app), storage).await;
+        crate::rag_engine::index_storage_embeddings(Some(app), storage).await;
     });
 }
 
@@ -963,7 +964,7 @@ async fn pick_reference_files(app: AppHandle, state: State<'_, AppState>) -> Res
     .map_err(|e| e.to_string())?;
     let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingNames": Vec::<String>::new() }));
 
-    spawn_rag_indexing(app, state.ai.http.clone(), Arc::clone(&state.storage));
+    spawn_rag_indexing(app, Arc::clone(&state.storage));
     Ok(json!({ "cancelled": false, "refs": refs }))
 }
 
@@ -991,7 +992,7 @@ async fn upload_reference_base64(
     .await
     .map_err(|e| e.to_string())??;
     let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingNames": Vec::<String>::new() }));
-    spawn_rag_indexing(app, state.ai.http.clone(), Arc::clone(&state.storage));
+    spawn_rag_indexing(app, Arc::clone(&state.storage));
     Ok(json!({ "refs": refs }))
 }
 
@@ -1012,7 +1013,7 @@ fn clear_reference_docs(state: State<AppState>) -> Vec<ReferenceDocSummary> {
 
 #[tauri::command]
 fn reindex_rag_embeddings(app: AppHandle, state: State<AppState>) -> bool {
-    spawn_rag_indexing(app, state.ai.http.clone(), Arc::clone(&state.storage));
+    spawn_rag_indexing(app, Arc::clone(&state.storage));
     true
 }
 
@@ -1034,11 +1035,13 @@ async fn search_rag_knowledge_base(
     let docs_arc = state.storage.get_reference_docs_arc();
     let docs: Vec<&crate::models::ParsedReferenceDoc> =
         docs_arc.iter().map(|d| d.as_ref()).collect();
+    let fts5 = state.storage.search_fts5_scores(&query, 40);
     Ok(
         crate::rag_engine::retrieve_enterprise_rag_refs(
-            &state.ai.http,
+            &state.storage.data_dir,
             &settings,
             &docs,
+            Some(&fts5),
             &query,
             &settings.setup_techs,
         )
@@ -1666,15 +1669,11 @@ pub fn run() {
             }
 
             set_keep_awake(true);
-            let kb_http = state.ai.http.clone();
-            let kb_storage = Arc::clone(&state.storage);
             app.manage(state);
 
             register_global_shortcuts(app.handle());
             spawn_mobile_action_pump(app.handle().clone(), action_rx);
-            if kb_storage.has_reference_docs() {
-                spawn_rag_indexing(app.handle().clone(), kb_http, kb_storage);
-            }
+            // Persist-once policy: NEVER regenerate embeddings on app launch; SQLite already holds saved vectors.
 
             Ok(())
         })

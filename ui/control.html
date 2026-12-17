@@ -753,7 +753,7 @@
           <label class="switch"><input type="checkbox" id="ragEnabledToggle" onchange="savePatch({ ragEnabled: this.checked })"><span class="slider"></span></label>
         </label>
         <label class="toggle-row">
-          <span>Smart Meaning Search (AI Embeddings)</span>
+          <span>Smart Meaning Search (Local Offline Rust AI)</span>
           <label class="switch"><input type="checkbox" id="ragVectorsToggle" onchange="onToggleRagVectors(this.checked)"><span class="slider"></span></label>
         </label>
         <details class="sub-drawer">
@@ -1463,9 +1463,6 @@ function debouncedProviderKeySave() {
       patch.geminiSttApiKey = key;
     }
     await savePatch(patch);
-    if (key && (prov === 'chatgpt' || prov === 'gemini' || prov === 'gemini2')) {
-      invoke('reindex_rag_embeddings').catch(() => {});
-    }
   }, 220);
 }
 
@@ -1478,7 +1475,6 @@ function debouncedApiSave() {
       geminiSttApiKey: gemKey,
       deepgramApiKey: $('deepgramKeyInput').value.trim()
     });
-    if (gemKey) invoke('reindex_rag_embeddings').catch(() => {});
   }, 220);
 }
 
@@ -1499,7 +1495,6 @@ async function importKeysFromElectron() {
     setStatus(n > 0
       ? `✅ Imported ${n} saved key field(s) automatically.`
       : '✓ Your saved keys are already synced.');
-    if (n > 0) invoke('reindex_rag_embeddings').catch(() => {});
   } catch (e) {
     setStatus('⚠ Import note: ' + e);
   }
@@ -1595,6 +1590,7 @@ const ragProgressState = {
   docEmbedded: 0,
   docTotal: 0,
   retrying: false,
+  justStarted: false,
   parsingResume: '',
   parsingNames: []
 };
@@ -1722,23 +1718,20 @@ function renderDocSummariesData(data) {
 
   $('ragStrategyBadge').textContent = `${activeDocs} active file${activeDocs === 1 ? '' : 's'}`;
   const vectorsEnabled = settings?.ragUseAiEmbeddings !== false;
-  const hasEmbedKey = Boolean(
-    (settings?.geminiSttApiKey || settings?.apiKeys?.gemini2 || settings?.apiKeys?.gemini || settings?.apiKeys?.chatgpt || '').trim()
-  );
   if (ragProgressState.indexing || ragProgressState.parsingNames.length || ragProgressState.parsingResume) {
     // Keep live progress message emitted by rag-index-status untouched
   } else if (totalChunks > 0 && totalEmbedded >= totalChunks) {
-    $('ragIndexStatusText').textContent = `⚡ Smart Meaning Search Ready across ${activeDocs} file(s) (${totalChunks} indexed sections).`;
+    $('ragIndexStatusText').textContent = `⚡ Local Offline AI & SQLite Search Ready across ${activeDocs} file(s) (${totalChunks} sections).`;
   } else if (totalChunks > 0 && totalEmbedded > 0) {
-    $('ragIndexStatusText').textContent = `🔤 Keyword Search Ready (${totalChunks} sections · ${totalEmbedded} AI vectors saved).`;
+    $('ragIndexStatusText').textContent = `🔤 SQLite Keyword Ready (${totalChunks} sections · ${totalEmbedded} Local AI vectors saved).`;
   } else if (totalChunks > 0 && !vectorsEnabled) {
-    $('ragIndexStatusText').textContent = `🔤 Fast Keyword Search Ready (${totalChunks} sections · AI embeddings paused).`;
-  } else if (totalChunks > 0 && hasEmbedKey) {
-    $('ragIndexStatusText').textContent = `⏳ Keyword Search Ready (${totalChunks} sections) — starting AI Meaning indexing…`;
+    $('ragIndexStatusText').textContent = `🔤 Instant SQLite Keyword Search Ready (${totalChunks} sections · Offline AI paused).`;
+  } else if (totalChunks > 0 && ragProgressState.justStarted) {
+    $('ragIndexStatusText').textContent = `⏳ Keyword Ready (${totalChunks} sections) — starting Local Rust AI indexing…`;
   } else if (totalChunks > 0) {
-    $('ragIndexStatusText').textContent = `🔤 Keyword Search Ready (${totalChunks} sections). Connect a Gemini or OpenAI key for AI Meaning Search.`;
+    $('ragIndexStatusText').textContent = `🔤 SQLite Keyword Ready (${totalChunks} sections). Toggle Smart Meaning Search ON to build offline AI vectors once.`;
   } else {
-    $('ragIndexStatusText').textContent = 'Drop PDFs, Word docs, PowerPoint slides, Excel sheets, or code. Saved permanently across restarts.';
+    $('ragIndexStatusText').textContent = 'Drop PDFs, Word docs, PowerPoint slides, Excel sheets, or code. Persisted in local SQLite — processed once per file.';
   }
 }
 
@@ -1760,6 +1753,7 @@ async function clearResumeDoc() {
   refreshDocSummaries();
 }
 async function pickReferenceFromOs() {
+  ragProgressState.justStarted = (settings?.ragUseAiEmbeddings !== false);
   try {
     await invoke('pick_reference_files');
   } finally {
@@ -1886,6 +1880,7 @@ setupDropZone('resumeDropZone', async (name, b64) => {
   }
 });
 setupDropZone('refDropZone', async (name, b64) => {
+  ragProgressState.justStarted = (settings?.ragUseAiEmbeddings !== false);
   addPendingFileNames([name]);
   try {
     await invoke('upload_reference_base64', { name, base64Data: b64 });
@@ -2141,6 +2136,7 @@ async function initControl() {
     const d = e.payload || {};
     if (typeof d.indexing === 'boolean') {
       ragProgressState.indexing = d.indexing;
+      if (!d.indexing) ragProgressState.justStarted = false;
       ragProgressState.activeDocId = d.indexing ? (d.activeDocId || '') : '';
       ragProgressState.docEmbedded = Number(d.docEmbedded || 0);
       ragProgressState.docTotal = Number(d.docTotal || 0);

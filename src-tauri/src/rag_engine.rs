@@ -1,57 +1,89 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
-use reqwest::Client;
-use serde_json::{json, Value};
+use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};
+use serde_json::json;
 use tauri::{AppHandle, Emitter};
 
 use crate::models::{AppSettings, ParsedReferenceDoc, RagHit, RagRetrievalOutcome};
 use crate::storage::StorageManager;
 
+pub const LOCAL_EMBED_PROVIDER_ID: &str = "fastembed-minilm-l6-v2-q";
 const MAX_CONTEXT_CHARS: usize = 7500;
 const MIN_LEXICAL_BM25_THRESHOLD: f32 = 0.85;
 const MIN_VECTOR_COS_THRESHOLD: f32 = 0.36;
-const QUERY_EMBED_TIMEOUT_MS: u64 = 950;
-const GEMINI_EMBED_BATCH_MAX_ITEMS: usize = 10;
-const GEMINI_EMBED_BATCH_MAX_TOKENS: usize = 3600;
-const GEMINI_SAFE_TOKENS_PER_MIN: usize = 21_000;
-const OPENAI_EMBED_BATCH_MAX_ITEMS: usize = 24;
-const OPENAI_EMBED_BATCH_MAX_TOKENS: usize = 8000;
-const MAX_EMBED_RETRIES: usize = 4;
+const LOCAL_EMBED_BATCH_SIZE: usize = 32;
 
 static INDEX_JOB_GEN: AtomicU64 = AtomicU64::new(0);
-static EMBED_COOLDOWN_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
-
-fn now_epoch_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
+static LOCAL_EMBEDDER: OnceLock<Mutex<Option<(PathBuf, TextEmbedding)>>> = OnceLock::new();
 
 pub fn cancel_active_indexing() {
     INDEX_JOB_GEN.fetch_add(1, Ordering::SeqCst);
 }
 
-fn is_embed_cooldown_active() -> bool {
-    now_epoch_ms() < EMBED_COOLDOWN_UNTIL_MS.load(Ordering::Relaxed)
+fn local_embedder_slot() -> &'static Mutex<Option<(PathBuf, TextEmbedding)>> {
+    LOCAL_EMBEDDER.get_or_init(|| Mutex::new(None))
 }
 
-fn set_embed_cooldown_ms(wait_ms: u64) {
-    let until = now_epoch_ms().saturating_add(wait_ms);
-    let _ = EMBED_COOLDOWN_UNTIL_MS.fetch_max(until, Ordering::Relaxed);
+pub fn fastembed_cache_dir(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join("fastembed_cache")
 }
 
-#[cfg(test)]
-pub(crate) fn set_test_embed_cooldown_for(wait_ms: u64) {
-    if wait_ms == 0 {
-        EMBED_COOLDOWN_UNTIL_MS.store(0, Ordering::Relaxed);
-    } else {
-        set_embed_cooldown_ms(wait_ms);
+pub fn is_local_model_ready_on_disk(app_data_dir: &Path) -> bool {
+    let dir = fastembed_cache_dir(app_data_dir);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return false;
+    };
+    entries.flatten().next().is_some()
+}
+
+fn is_local_embedder_loaded(app_data_dir: &Path) -> bool {
+    let target = fastembed_cache_dir(app_data_dir);
+    local_embedder_slot()
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|(p, _)| *p == target))
+        .unwrap_or(false)
+}
+
+fn embed_local_blocking(app_data_dir: &Path, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+    if texts.is_empty() {
+        return Ok(Vec::new());
     }
+    let cache_dir = fastembed_cache_dir(app_data_dir);
+    let _ = std::fs::create_dir_all(&cache_dir);
+    let mut guard = local_embedder_slot()
+        .lock()
+        .map_err(|_| "Local embedder lock poisoned".to_string())?;
+
+    let needs_init = match guard.as_ref() {
+        Some((loaded_dir, _)) => *loaded_dir != cache_dir,
+        None => true,
+    };
+    if needs_init {
+        let mut opts = TextInitOptions::new(EmbeddingModel::AllMiniLML6V2Q);
+        opts.cache_dir = cache_dir.clone();
+        opts.show_download_progress = false;
+        let model = TextEmbedding::try_new(opts)
+            .map_err(|e| format!("Local FastEmbed init failed: {e}"))?;
+        *guard = Some((cache_dir, model));
+    }
+
+    let (_, model) = guard
+        .as_mut()
+        .ok_or_else(|| "Local embedder unavailable".to_string())?;
+    let clipped: Vec<String> = texts
+        .iter()
+        .map(|t| t.chars().take(2400).collect())
+        .collect();
+    let raw_vecs = model
+        .embed(clipped, Some(LOCAL_EMBED_BATCH_SIZE))
+        .map_err(|e| format!("Local FastEmbed error: {e}"))?;
+    Ok(raw_vecs.into_iter().map(l2_normalize).collect())
 }
 
 pub fn doc_has_reliable_vectors(doc: &ParsedReferenceDoc, provider: &str) -> bool {
@@ -323,256 +355,6 @@ fn l2_normalize(mut v: Vec<f32>) -> Vec<f32> {
     v
 }
 
-pub fn select_embedding_provider(settings: &AppSettings) -> Option<(String, String)> {
-    let gem_key = if !settings.gemini_stt_api_key.trim().is_empty() {
-        settings.gemini_stt_api_key.trim().to_string()
-    } else if let Some(k) = settings.api_keys.get("gemini2").filter(|s| !s.trim().is_empty()) {
-        k.trim().to_string()
-    } else if let Some(k) = settings.api_keys.get("gemini").filter(|s| !s.trim().is_empty()) {
-        k.trim().to_string()
-    } else {
-        String::new()
-    };
-    if !gem_key.is_empty() {
-        return Some(("gemini".to_string(), gem_key));
-    }
-    if let Some(oai_key) = settings.api_keys.get("chatgpt").filter(|s| !s.trim().is_empty()) {
-        return Some(("openai".to_string(), oai_key.trim().to_string()));
-    }
-    None
-}
-
-#[derive(Debug, Clone)]
-enum EmbedError {
-    RateLimited { retry_ms: u64, message: String },
-    Transient(String),
-    Fatal(String),
-}
-
-impl EmbedError {
-    #[allow(dead_code)]
-    fn message(&self) -> &str {
-        match self {
-            Self::RateLimited { message, .. } => message,
-            Self::Transient(m) | Self::Fatal(m) => m,
-        }
-    }
-}
-
-fn parse_retry_delay_ms(headers: Option<&reqwest::header::HeaderMap>, body: &str, attempt: usize) -> u64 {
-    if let Some(hdrs) = headers {
-        if let Some(secs) = hdrs
-            .get("retry-after")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.trim().parse::<f64>().ok())
-        {
-            return ((secs * 1000.0) as u64 + 400).clamp(2500, 65_000);
-        }
-    }
-    if let Ok(v) = serde_json::from_str::<Value>(body) {
-        if let Some(details) = v.pointer("/error/details").and_then(|x| x.as_array()) {
-            for d in details {
-                if let Some(rd) = d.get("retryDelay").and_then(|x| x.as_str()) {
-                    let num = rd.trim().trim_end_matches('s');
-                    if let Ok(secs) = num.parse::<f64>() {
-                        return ((secs * 1000.0) as u64 + 500).clamp(2500, 65_000);
-                    }
-                }
-            }
-        }
-    }
-    if let Some(pos) = body.to_lowercase().find("retry in ") {
-        let tail = &body[pos + 9..];
-        let num_str: String = tail
-            .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == '.')
-            .collect();
-        if let Ok(secs) = num_str.parse::<f64>() {
-            return ((secs * 1000.0) as u64 + 500).clamp(2500, 65_000);
-        }
-    }
-    let backoff = [5000u64, 14_000, 28_000, 48_000];
-    backoff[attempt.min(backoff.len() - 1)]
-}
-
-async fn read_embed_http_error(label: &str, resp: reqwest::Response, attempt: usize) -> EmbedError {
-    let status = resp.status();
-    let headers = resp.headers().clone();
-    let body = resp.text().await.unwrap_or_default();
-    if status.as_u16() == 429 {
-        let retry_ms = parse_retry_delay_ms(Some(&headers), &body, attempt);
-        return EmbedError::RateLimited {
-            retry_ms,
-            message: format!("{label} embed HTTP {status}: {body}"),
-        };
-    }
-    if status.is_server_error() {
-        return EmbedError::Transient(format!("{label} embed HTTP {status}: {body}"));
-    }
-    EmbedError::Fatal(format!("{label} embed HTTP {status}: {body}"))
-}
-
-fn estimate_tokens_clipped(text: &str) -> usize {
-    (text.chars().take(6000).count() / 4).max(1)
-}
-
-fn build_token_batches(
-    idxs: &[usize],
-    texts: &[String],
-    max_items: usize,
-    max_tokens: usize,
-) -> Vec<(Vec<usize>, Vec<String>, usize)> {
-    let mut batches = Vec::new();
-    let mut cur_idxs = Vec::new();
-    let mut cur_texts = Vec::new();
-    let mut cur_tokens = 0usize;
-
-    for (pos, text) in texts.iter().enumerate() {
-        let tok = estimate_tokens_clipped(text);
-        if !cur_idxs.is_empty() && (cur_idxs.len() >= max_items || cur_tokens + tok > max_tokens) {
-            batches.push((
-                std::mem::take(&mut cur_idxs),
-                std::mem::take(&mut cur_texts),
-                cur_tokens,
-            ));
-            cur_tokens = 0;
-        }
-        cur_idxs.push(idxs[pos]);
-        cur_texts.push(text.clone());
-        cur_tokens += tok;
-    }
-    if !cur_idxs.is_empty() {
-        batches.push((cur_idxs, cur_texts, cur_tokens));
-    }
-    batches
-}
-
-async fn embed_texts_detailed(
-    http: &Client,
-    provider: &str,
-    api_key: &str,
-    texts: &[String],
-    attempt: usize,
-) -> Result<Vec<Vec<f32>>, EmbedError> {
-    if texts.is_empty() {
-        return Ok(Vec::new());
-    }
-    if provider == "gemini" {
-        let url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents";
-        let reqs: Vec<Value> = texts
-            .iter()
-            .map(|t| {
-                let clipped: String = t.chars().take(6000).collect();
-                json!({
-                    "model": "models/gemini-embedding-001",
-                    "content": { "parts": [{ "text": clipped }] }
-                })
-            })
-            .collect();
-        let resp = http
-            .post(url)
-            .header("x-goog-api-key", api_key)
-            .header("Content-Type", "application/json")
-            .json(&json!({ "requests": reqs }))
-            .send()
-            .await
-            .map_err(|e| EmbedError::Transient(format!("Gemini embed network error: {e}")))?;
-        if !resp.status().is_success() {
-            return Err(read_embed_http_error("Gemini", resp, attempt).await);
-        }
-        let v: Value = resp
-            .json()
-            .await
-            .map_err(|e| EmbedError::Transient(e.to_string()))?;
-        let arr = v
-            .get("embeddings")
-            .and_then(|x| x.as_array())
-            .ok_or_else(|| EmbedError::Fatal("Gemini embed response missing embeddings array".to_string()))?;
-        let mut out = Vec::with_capacity(arr.len());
-        for item in arr {
-            let vec: Vec<f32> = item
-                .get("values")
-                .and_then(|x| x.as_array())
-                .map(|vs| vs.iter().filter_map(|n| n.as_f64().map(|f| f as f32)).collect())
-                .unwrap_or_default();
-            out.push(l2_normalize(vec));
-        }
-        if out.len() != texts.len() {
-            return Err(EmbedError::Fatal(format!(
-                "Gemini embed count mismatch ({} vs {})",
-                out.len(),
-                texts.len()
-            )));
-        }
-        return Ok(out);
-    }
-
-    if provider == "openai" {
-        let url = "https://api.openai.com/v1/embeddings";
-        let inputs: Vec<String> = texts.iter().map(|t| t.chars().take(6000).collect()).collect();
-        let resp = http
-            .post(url)
-            .bearer_auth(api_key)
-            .header("Content-Type", "application/json")
-            .json(&json!({
-                "model": "text-embedding-3-small",
-                "input": inputs,
-                "encoding_format": "float"
-            }))
-            .send()
-            .await
-            .map_err(|e| EmbedError::Transient(format!("OpenAI embed network error: {e}")))?;
-        if !resp.status().is_success() {
-            return Err(read_embed_http_error("OpenAI", resp, attempt).await);
-        }
-        let v: Value = resp
-            .json()
-            .await
-            .map_err(|e| EmbedError::Transient(e.to_string()))?;
-        let arr = v
-            .get("data")
-            .and_then(|x| x.as_array())
-            .ok_or_else(|| EmbedError::Fatal("OpenAI embed response missing data array".to_string()))?;
-        let mut indexed: Vec<(usize, Vec<f32>)> = Vec::with_capacity(arr.len());
-        for item in arr {
-            let idx = item
-                .get("index")
-                .and_then(|x| x.as_u64())
-                .unwrap_or(indexed.len() as u64) as usize;
-            let vec: Vec<f32> = item
-                .get("embedding")
-                .and_then(|x| x.as_array())
-                .map(|vs| vs.iter().filter_map(|n| n.as_f64().map(|f| f as f32)).collect())
-                .unwrap_or_default();
-            indexed.push((idx, l2_normalize(vec)));
-        }
-        indexed.sort_by_key(|(idx, _)| *idx);
-        let out: Vec<Vec<f32>> = indexed.into_iter().map(|(_, v)| v).collect();
-        if out.len() != texts.len() {
-            return Err(EmbedError::Fatal(format!(
-                "OpenAI embed count mismatch ({} vs {})",
-                out.len(),
-                texts.len()
-            )));
-        }
-        return Ok(out);
-    }
-
-    Err(EmbedError::Fatal(format!("Unsupported embedding provider: {provider}")))
-}
-
-#[allow(dead_code)]
-pub async fn embed_texts(
-    http: &Client,
-    provider: &str,
-    api_key: &str,
-    texts: &[String],
-) -> Result<Vec<Vec<f32>>, String> {
-    embed_texts_detailed(http, provider, api_key, texts, 0)
-        .await
-        .map_err(|e| e.message().to_string())
-}
-
 fn emit_rag_status(
     app: &Option<AppHandle>,
     indexing: bool,
@@ -582,7 +364,6 @@ fn emit_rag_status(
     active_doc_id: &str,
     doc_embedded: usize,
     doc_total: usize,
-    retrying: bool,
     message: String,
 ) {
     if let Some(a) = app {
@@ -596,18 +377,16 @@ fn emit_rag_status(
                 "activeDocId": active_doc_id,
                 "docEmbedded": doc_embedded,
                 "docTotal": doc_total,
-                "retrying": retrying,
+                "retrying": false,
                 "message": message
             }),
         );
     }
 }
 
-pub async fn index_storage_embeddings(
-    http: Client,
-    app: Option<AppHandle>,
-    storage: Arc<StorageManager>,
-) {
+/// Processes ONLY new or modified chunks (empty `chunk_embeddings` or mismatched local model ID)
+/// via Local Rust FastEmbed + persists directly into SQLite (`knowledge_base.db`). Zero cloud APIs!
+pub async fn index_storage_embeddings(app: Option<AppHandle>, storage: Arc<StorageManager>) {
     let my_gen = INDEX_JOB_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let settings = storage.get_settings();
     if !settings.rag_enabled || !settings.rag_use_ai_embeddings {
@@ -620,27 +399,12 @@ pub async fn index_storage_embeddings(
             "",
             0,
             0,
-            false,
-            "BM25+ fast keyword search active (AI embeddings turned off).".to_string(),
+            "SQLite FTS5 + BM25+ local keyword search active (AI embeddings turned off).".to_string(),
         );
         return;
     }
-    let Some((provider, api_key)) = select_embedding_provider(&settings) else {
-        emit_rag_status(
-            &app,
-            false,
-            "",
-            0,
-            0,
-            "",
-            0,
-            0,
-            false,
-            "BM25+ local index ready (add a Gemini or OpenAI key for AI Vector Search).".to_string(),
-        );
-        return;
-    };
 
+    let provider = LOCAL_EMBED_PROVIDER_ID.to_string();
     let docs_snapshot = storage.get_reference_docs_arc();
     let mut pending_tasks: Vec<(String, String, usize, usize, Vec<usize>, Vec<String>)> = Vec::new();
     let mut total_chunks = 0usize;
@@ -693,29 +457,32 @@ pub async fn index_storage_embeddings(
             "",
             0,
             0,
-            false,
-            format!(
-                "AI Vector Index ({}) ready: {}/{} sections",
-                provider.to_uppercase(),
-                already_embedded,
-                total_chunks
-            ),
+            format!("Local AI & SQLite Vector Index ready: {already_embedded}/{total_chunks} sections"),
         );
         return;
     }
 
-    let (max_items, max_tokens) = if provider == "gemini" {
-        (GEMINI_EMBED_BATCH_MAX_ITEMS, GEMINI_EMBED_BATCH_MAX_TOKENS)
-    } else {
-        (OPENAI_EMBED_BATCH_MAX_ITEMS, OPENAI_EMBED_BATCH_MAX_TOKENS)
-    };
-    let mut tpm_window: VecDeque<(Instant, usize)> = VecDeque::new();
+    let first_time_download =
+        !is_local_embedder_loaded(&storage.data_dir) && !is_local_model_ready_on_disk(&storage.data_dir);
     let mut embedded_now = already_embedded;
 
-    for (doc_id, doc_name, mut doc_done, doc_total, idxs, texts) in pending_tasks {
+    for (doc_idx_loop, (doc_id, doc_name, mut doc_done, doc_total, idxs, texts)) in
+        pending_tasks.into_iter().enumerate()
+    {
         if INDEX_JOB_GEN.load(Ordering::SeqCst) != my_gen {
             return;
         }
+        let init_msg = if doc_idx_loop == 0 && first_time_download {
+            format!(
+                "Downloading offline Rust AI model (~23 MB once) & indexing {} ({}/{})…",
+                doc_name, doc_done, doc_total
+            )
+        } else {
+            format!(
+                "Vectorizing {} ({}/{} sections) locally in Rust…",
+                doc_name, doc_done, doc_total
+            )
+        };
         emit_rag_status(
             &app,
             true,
@@ -725,46 +492,33 @@ pub async fn index_storage_embeddings(
             &doc_id,
             doc_done,
             doc_total,
-            false,
-            format!(
-                "Indexing {} ({}/{} sections) via {}…",
-                doc_name, doc_done, doc_total, provider.to_uppercase()
-            ),
+            init_msg,
         );
 
-        let batches = build_token_batches(&idxs, &texts, max_items, max_tokens);
-        let mut unsaved_count = 0usize;
         let mut had_err: Option<String> = None;
-
-        for (batch_idxs, batch_texts, batch_tokens) in batches {
+        for (batch_idx, batch_texts) in texts.chunks(LOCAL_EMBED_BATCH_SIZE).enumerate() {
             if INDEX_JOB_GEN.load(Ordering::SeqCst) != my_gen {
-                if unsaved_count > 0 {
-                    storage.persist_kb_snapshot();
-                }
                 return;
             }
+            let start = batch_idx * LOCAL_EMBED_BATCH_SIZE;
+            let data_dir = storage.data_dir.clone();
+            let batch_owned: Vec<String> = batch_texts.to_vec();
 
-            // Sliding 60s token budget guard for Gemini Free Tier (prevents 429 on 600+ page PDFs)
-            if provider == "gemini" {
-                loop {
-                    let now = Instant::now();
-                    while let Some((ts, _)) = tpm_window.front() {
-                        if now.duration_since(*ts) >= Duration::from_secs(61) {
-                            tpm_window.pop_front();
-                        } else {
-                            break;
-                        }
+            let res = tokio::task::spawn_blocking(move || embed_local_blocking(&data_dir, &batch_owned))
+                .await
+                .map_err(|e| format!("Local embed task error: {e}"))
+                .and_then(|r| r);
+
+            match res {
+                Ok(vecs) => {
+                    let mut batch_pairs = Vec::with_capacity(vecs.len());
+                    for (offset, v) in vecs.into_iter().enumerate() {
+                        batch_pairs.push((idxs[start + offset], v));
+                        embedded_now += 1;
+                        doc_done += 1;
                     }
-                    let used_tokens: usize = tpm_window.iter().map(|(_, t)| *t).sum();
-                    if used_tokens == 0 || used_tokens + batch_tokens <= GEMINI_SAFE_TOKENS_PER_MIN {
-                        break;
-                    }
-                    let wait_dur = tpm_window
-                        .front()
-                        .map(|(ts, _)| Duration::from_secs(61).saturating_sub(now.duration_since(*ts)))
-                        .unwrap_or_else(|| Duration::from_secs(5))
-                        .clamp(Duration::from_millis(500), Duration::from_secs(61));
-                    let wait_sec = wait_dur.as_secs().max(1);
+                    // Incremental SQLite + in-memory save on every batch (<1ms, crash-safe)
+                    storage.apply_doc_embeddings(&doc_id, &provider, &batch_pairs);
                     emit_rag_status(
                         &app,
                         true,
@@ -774,115 +528,19 @@ pub async fn index_storage_embeddings(
                         &doc_id,
                         doc_done,
                         doc_total,
-                        true,
                         format!(
-                            "Indexing {} ({}/{} sections) — smart Free-Tier pace ({}s)…",
-                            doc_name, doc_done, doc_total, wait_sec
+                            "Vectorizing {} ({}/{} sections) locally in Rust…",
+                            doc_name, doc_done, doc_total
                         ),
                     );
-                    tokio::time::sleep(wait_dur).await;
-                    if INDEX_JOB_GEN.load(Ordering::SeqCst) != my_gen {
-                        if unsaved_count > 0 {
-                            storage.persist_kb_snapshot();
-                        }
-                        return;
-                    }
                 }
-            }
-
-            let mut attempt = 0usize;
-            loop {
-                if INDEX_JOB_GEN.load(Ordering::SeqCst) != my_gen {
-                    if unsaved_count > 0 {
-                        storage.persist_kb_snapshot();
-                    }
-                    return;
+                Err(e) => {
+                    had_err = Some(e);
+                    break;
                 }
-                match embed_texts_detailed(&http, &provider, &api_key, &batch_texts, attempt).await {
-                    Ok(vecs) => {
-                        if provider == "gemini" {
-                            tpm_window.push_back((Instant::now(), batch_tokens));
-                        }
-                        let mut batch_pairs = Vec::with_capacity(vecs.len());
-                        for (offset, v) in vecs.into_iter().enumerate() {
-                            batch_pairs.push((batch_idxs[offset], v));
-                            embedded_now += 1;
-                            doc_done += 1;
-                            unsaved_count += 1;
-                        }
-                        storage.apply_doc_embeddings_mem(&doc_id, &provider, &batch_pairs);
-                        if unsaved_count >= 120 {
-                            storage.persist_kb_snapshot();
-                            unsaved_count = 0;
-                        }
-                        emit_rag_status(
-                            &app,
-                            true,
-                            &provider,
-                            embedded_now,
-                            total_chunks,
-                            &doc_id,
-                            doc_done,
-                            doc_total,
-                            false,
-                            format!(
-                                "Indexing {} ({}/{} sections) via {}…",
-                                doc_name, doc_done, doc_total, provider.to_uppercase()
-                            ),
-                        );
-                        break;
-                    }
-                    Err(EmbedError::RateLimited { retry_ms, message }) => {
-                        set_embed_cooldown_ms(retry_ms);
-                        if attempt < MAX_EMBED_RETRIES {
-                            attempt += 1;
-                            let wait_sec = ((retry_ms + 500) / 1000).max(1);
-                            emit_rag_status(
-                                &app,
-                                true,
-                                &provider,
-                                embedded_now,
-                                total_chunks,
-                                &doc_id,
-                                doc_done,
-                                doc_total,
-                                true,
-                                format!(
-                                    "Rate limit pause — retrying {} in {}s ({}/{} sections)…",
-                                    doc_name, wait_sec, doc_done, doc_total
-                                ),
-                            );
-                            tokio::time::sleep(Duration::from_millis(retry_ms)).await;
-                            tpm_window.clear();
-                            continue;
-                        }
-                        had_err = Some(message);
-                        break;
-                    }
-                    Err(EmbedError::Transient(message)) => {
-                        if attempt < 2 {
-                            attempt += 1;
-                            tokio::time::sleep(Duration::from_millis(1800 * attempt as u64)).await;
-                            continue;
-                        }
-                        had_err = Some(message);
-                        break;
-                    }
-                    Err(EmbedError::Fatal(message)) => {
-                        had_err = Some(message);
-                        break;
-                    }
-                }
-            }
-
-            if had_err.is_some() {
-                break;
             }
         }
 
-        if unsaved_count > 0 {
-            storage.persist_kb_snapshot();
-        }
         if let Some(a) = &app {
             let (resumes, refs) = storage.get_doc_summaries();
             let _ = a.emit("docs-updated", json!({ "resumes": resumes, "refs": refs }));
@@ -897,8 +555,7 @@ pub async fn index_storage_embeddings(
                 &doc_id,
                 doc_done,
                 doc_total,
-                false,
-                format!("BM25+ active ({}/{} vectors saved; paused on limit: {err})", doc_done, doc_total),
+                format!("SQLite Keyword active ({doc_done}/{doc_total} local vectors; note: {err})"),
             );
             return;
         }
@@ -913,13 +570,7 @@ pub async fn index_storage_embeddings(
         "",
         0,
         0,
-        false,
-        format!(
-            "AI Vector Index ({}) ready: {}/{} sections",
-            provider.to_uppercase(),
-            embedded_now,
-            total_chunks
-        ),
+        format!("Local AI & SQLite Vector Index ready: {embedded_now}/{total_chunks} sections"),
     );
     if let Some(a) = &app {
         let (resumes, refs) = storage.get_doc_summaries();
@@ -935,14 +586,23 @@ pub fn retrieve_lexical_only(
     top_k: usize,
 ) -> RagRetrievalOutcome {
     let refs: Vec<&ParsedReferenceDoc> = docs.iter().collect();
-    retrieve_with_optional_query_vector_refs(&refs, question, techs, top_k, None, "bm25_plus_structural")
+    retrieve_with_optional_query_vector_refs(
+        &refs,
+        None,
+        question,
+        techs,
+        top_k,
+        None,
+        "bm25_plus_structural",
+    )
 }
 
-/// Zero-copy Enterprise Hybrid RAG Retrieval over slice of doc references.
+/// Zero-copy Local Enterprise Hybrid RAG Retrieval: FastEmbed offline vectors + SQLite FTS5 + BM25+ via RRF.
 pub async fn retrieve_enterprise_rag_refs(
-    http: &Client,
+    cache_root: &Path,
     settings: &AppSettings,
     docs: &[&ParsedReferenceDoc],
+    fts5_scores: Option<&HashMap<(String, usize), f32>>,
     question: &str,
     techs: &[String],
 ) -> RagRetrievalOutcome {
@@ -970,36 +630,28 @@ pub async fn retrieve_enterprise_rag_refs(
 
     let mut q_vec: Option<(String, Vec<f32>)> = None;
     if settings.rag_use_ai_embeddings {
-        if let Some((provider, api_key)) = select_embedding_provider(settings) {
-            let has_reliable_vectors = enabled_docs
-                .iter()
-                .any(|d| doc_has_reliable_vectors(d, &provider));
-            if has_reliable_vectors {
-                let cache_key = format!("{provider}::{}", question.trim().to_lowercase());
-                let cached = cache().lock().ok().and_then(|c| c.get(&cache_key));
-                if let Some(vec) = cached {
-                    q_vec = Some((provider.clone(), vec));
-                } else if !is_embed_cooldown_active() {
-                    let q_slice = [question.trim().to_string()];
-                    match tokio::time::timeout(
-                        Duration::from_millis(QUERY_EMBED_TIMEOUT_MS),
-                        embed_texts_detailed(http, &provider, &api_key, &q_slice, 0),
-                    )
-                    .await
-                    {
-                        Ok(Ok(mut vecs)) => {
-                            if let Some(vec) = vecs.pop() {
-                                if let Ok(mut c) = cache().lock() {
-                                    c.insert(cache_key, vec.clone());
-                                }
-                                q_vec = Some((provider.clone(), vec));
-                            }
+        let provider = LOCAL_EMBED_PROVIDER_ID;
+        let has_reliable_vectors = enabled_docs
+            .iter()
+            .any(|d| doc_has_reliable_vectors(d, provider));
+        if has_reliable_vectors {
+            let cache_key = format!("{provider}::{}", question.trim().to_lowercase());
+            let cached = cache().lock().ok().and_then(|c| c.get(&cache_key));
+            if let Some(vec) = cached {
+                q_vec = Some((provider.to_string(), vec));
+            } else if is_local_embedder_loaded(cache_root) || is_local_model_ready_on_disk(cache_root) {
+                let root_owned = cache_root.to_path_buf();
+                let q_slice = vec![question.trim().to_string()];
+                if let Ok(Ok(mut vecs)) = tokio::task::spawn_blocking(move || {
+                    embed_local_blocking(&root_owned, &q_slice)
+                })
+                .await
+                {
+                    if let Some(vec) = vecs.pop() {
+                        if let Ok(mut c) = cache().lock() {
+                            c.insert(cache_key, vec.clone());
                         }
-                        Ok(Err(EmbedError::RateLimited { retry_ms, .. })) => {
-                            // Engage Zero-Lag Query Fallback immediately so next questions skip HTTP wait
-                            set_embed_cooldown_ms(retry_ms);
-                        }
-                        _ => {}
+                        q_vec = Some((provider.to_string(), vec));
                     }
                 }
             }
@@ -1013,6 +665,7 @@ pub async fn retrieve_enterprise_rag_refs(
     };
     retrieve_with_optional_query_vector_refs(
         &enabled_docs,
+        fts5_scores,
         question,
         techs,
         top_k,
@@ -1021,17 +674,16 @@ pub async fn retrieve_enterprise_rag_refs(
     )
 }
 
-/// Full Enterprise Hybrid RAG Retrieval: embeds query cleanly within strict latency guard and fuses Vector + BM25+ via RRF.
 #[allow(dead_code)]
 pub async fn retrieve_enterprise_rag(
-    http: &Client,
+    cache_root: &Path,
     settings: &AppSettings,
     docs: &[ParsedReferenceDoc],
     question: &str,
     techs: &[String],
 ) -> RagRetrievalOutcome {
     let refs: Vec<&ParsedReferenceDoc> = docs.iter().collect();
-    retrieve_enterprise_rag_refs(http, settings, &refs, question, techs).await
+    retrieve_enterprise_rag_refs(cache_root, settings, &refs, None, question, techs).await
 }
 
 static CORPUS_CACHE: OnceLock<Mutex<CorpusCache>> = OnceLock::new();
@@ -1151,11 +803,20 @@ pub fn retrieve_with_optional_query_vector(
     strategy_name: &str,
 ) -> RagRetrievalOutcome {
     let refs: Vec<&ParsedReferenceDoc> = docs.iter().collect();
-    retrieve_with_optional_query_vector_refs(&refs, question, techs, top_k, query_vec, strategy_name)
+    retrieve_with_optional_query_vector_refs(
+        &refs,
+        None,
+        question,
+        techs,
+        top_k,
+        query_vec,
+        strategy_name,
+    )
 }
 
 pub fn retrieve_with_optional_query_vector_refs(
     docs: &[&ParsedReferenceDoc],
+    fts5_scores: Option<&HashMap<(String, usize), f32>>,
     question: &str,
     techs: &[String],
     top_k: usize,
@@ -1245,6 +906,11 @@ pub fn retrieve_with_optional_query_vector_refs(
     for (d_idx, doc) in enabled_docs.iter().enumerate() {
         for (c_idx, chunk_text) in doc.chunks.iter().enumerate() {
             let mut bm25 = bm25_scores[gidx];
+            if let Some(fts_map) = fts5_scores {
+                if let Some(&fts_s) = fts_map.get(&(doc.summary.doc_id.clone(), c_idx)) {
+                    bm25 += fts_s.min(8.0) * 0.2;
+                }
+            }
             let heading = doc.chunk_headings.get(c_idx).map(String::as_str).unwrap_or("");
             let mut reasons = Vec::new();
             let mut phrase_hits = 0usize;
@@ -1450,24 +1116,7 @@ mod tests {
     use crate::docs_parser::parse_reference_bytes;
 
     #[test]
-    fn retry_delay_parser_and_token_batches_respect_gemini_limits() {
-        let gemini_429_body = r#"{ "error": { "code": 429, "message": "Quota exceeded. Please retry in 2.898416384s.", "details": [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "2s" }] } }"#;
-        let delay = parse_retry_delay_ms(None, gemini_429_body, 0);
-        assert!((2500..=5000).contains(&delay), "Expected RetryInfo delay ~2.5s..5s, got {delay}ms");
-
-        let idxs: Vec<usize> = (0..30).collect();
-        let texts: Vec<String> = (0..30).map(|i| format!("chunk {i} {}", "apex ".repeat(350))).collect();
-        let batches = build_token_batches(&idxs, &texts, GEMINI_EMBED_BATCH_MAX_ITEMS, GEMINI_EMBED_BATCH_MAX_TOKENS);
-        assert!(batches.len() >= 4, "Should split 30 big chunks cleanly into multiple token-safe batches");
-        for (b_idxs, b_texts, b_toks) in &batches {
-            assert_eq!(b_idxs.len(), b_texts.len());
-            assert!(b_idxs.len() <= GEMINI_EMBED_BATCH_MAX_ITEMS);
-            assert!(*b_toks <= GEMINI_EMBED_BATCH_MAX_TOKENS || b_idxs.len() == 1);
-        }
-    }
-
-    #[test]
-    fn partial_vector_doc_does_not_skew_ranking_and_cooldown_skips_http_wait() {
+    fn partial_vector_doc_does_not_skew_ranking_and_local_fallback_works_offline() {
         let mut raw = String::new();
         for i in 0..20 {
             raw.push_str(&format!("# Section {i}\nNotice topic {i}: "));
@@ -1476,11 +1125,11 @@ mod tests {
         }
         let mut doc = parse_reference_bytes("large_guide.txt", raw.as_bytes());
         assert!(doc.chunks.len() > 12);
-        doc.summary.embedding_provider = "gemini".to_string();
+        doc.summary.embedding_provider = LOCAL_EMBED_PROVIDER_ID.to_string();
         doc.chunk_embeddings = vec![Vec::new(); doc.chunks.len()];
         // Only chunk 0 has a vector (well below 85% coverage)
         doc.chunk_embeddings[0] = vec![1.0, 0.0, 0.0];
-        assert!(!doc_has_reliable_vectors(&doc, "gemini"));
+        assert!(!doc_has_reliable_vectors(&doc, LOCAL_EMBED_PROVIDER_ID));
 
         let qvec = [1.0f32, 0.0, 0.0];
         let out = retrieve_with_optional_query_vector(
@@ -1488,37 +1137,35 @@ mod tests {
             "Completely unrelated question with zero keyword hits",
             &[],
             5,
-            Some(("gemini", &qvec)),
+            Some((LOCAL_EMBED_PROVIDER_ID, &qvec)),
             "hybrid_ai_vector_bm25",
         );
         assert!(out.hits.is_empty(), "Partial <85% vector coverage should not bias un-indexed large books");
 
-        // Cooldown gate must trigger Zero-Lag Query Fallback (< 40ms even if reliable vectors exist)
+        // When no local model cache exists on disk in unit test env, retrieval skips download cleanly in <25ms using BM25+
         let small = parse_reference_bytes("small.txt", b"# Apex\nGovernor limits cap SOQL queries at 100 per synchronous transaction.");
         let mut small_doc = small;
-        small_doc.summary.embedding_provider = "gemini".to_string();
+        small_doc.summary.embedding_provider = LOCAL_EMBED_PROVIDER_ID.to_string();
         small_doc.chunk_embeddings = vec![vec![1.0, 0.0, 0.0]; small_doc.chunks.len()];
-        assert!(doc_has_reliable_vectors(&small_doc, "gemini"));
+        assert!(doc_has_reliable_vectors(&small_doc, LOCAL_EMBED_PROVIDER_ID));
 
         let mut settings = AppSettings::default();
         settings.rag_enabled = true;
         settings.rag_use_ai_embeddings = true;
-        settings.gemini_stt_api_key = "AIzaTestFakeKeyForCooldownTest".to_string();
 
-        set_test_embed_cooldown_for(15_000);
+        let empty_cache_root = std::env::temp_dir().join(format!("ia_empty_fe_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&empty_cache_root);
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let client = Client::new();
         let outcome = rt.block_on(retrieve_enterprise_rag(
-            &client,
+            &empty_cache_root,
             &settings,
             &[small_doc],
             "What is the synchronous SOQL governor limit?",
             &[],
         ));
-        set_test_embed_cooldown_for(0);
 
         assert_eq!(outcome.strategy, "bm25_plus_structural");
-        assert!(outcome.query_ms < 100, "Zero-Lag cooldown fallback should return immediately, took {}ms", outcome.query_ms);
+        assert!(outcome.query_ms < 100);
         assert!(outcome.context_block.contains("100 per synchronous transaction"));
     }
 }

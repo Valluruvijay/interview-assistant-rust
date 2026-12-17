@@ -200,13 +200,18 @@ impl AiOrchestrator {
             return;
         }
 
-        let (resume_ctx, ref_docs_arc) = {
+        let (resume_ctx, ref_docs_arc, fts5_scores) = {
             let res_guard = storage.resume_docs.lock().ok();
             let rc = res_guard
                 .map(|d| build_resume_context(&d, &question))
                 .unwrap_or_default();
             let refs = storage.get_reference_docs_arc();
-            (rc, refs)
+            let fts5 = if settings.rag_enabled && !refs.is_empty() {
+                Some(storage.search_fts5_scores(&question, 40))
+            } else {
+                None
+            };
+            (rc, refs, fts5)
         };
         let ref_docs: Vec<&crate::models::ParsedReferenceDoc> =
             ref_docs_arc.iter().map(|d| d.as_ref()).collect();
@@ -219,7 +224,14 @@ impl AiOrchestrator {
                     mobile.on_answer_done();
                     return;
                 }
-                r = retrieve_enterprise_rag_refs(&self.http, &settings, &ref_docs, &question, &settings.setup_techs) => r
+                r = retrieve_enterprise_rag_refs(
+                    &storage.data_dir,
+                    &settings,
+                    &ref_docs,
+                    fts5_scores.as_ref(),
+                    &question,
+                    &settings.setup_techs,
+                ) => r
             };
             rag_res
         } else {

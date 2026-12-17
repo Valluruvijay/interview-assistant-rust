@@ -29,6 +29,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 zip = { version = "2", default-features = false, features = ["deflate"] }
 quick-xml = "0.37"
 pdf-extract = "0.8"
+lopdf = "0.48"
+rayon = "1.12"
+rusqlite = { version = "0.39", features = ["bundled"] }
+fastembed = { version = "8.0", default-features = false, features = ["onnx", "ort-download-binaries-rustls-tls", "hf-hub-rustls-tls", "fancy-regex"] }
 cpal = "0.15"
 chrono = { version = "0.4", features = ["serde"] }
 base64 = "0.22"

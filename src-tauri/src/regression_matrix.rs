@@ -1362,6 +1362,7 @@ fn contract_rag_per_file_loading_ui_and_events_present() {
     let root = project_root();
     let control_html = std::fs::read_to_string(root.join("ui").join("control.html")).expect("read control.html");
     let rag_rs = std::fs::read_to_string(root.join("src-tauri").join("src").join("rag_engine.rs")).expect("read rag_engine.rs");
+    let lib_rs = std::fs::read_to_string(root.join("src-tauri").join("src").join("lib.rs")).expect("read lib.rs");
 
     for ui_needle in [
         "mini-spin",
@@ -1377,10 +1378,87 @@ fn contract_rag_per_file_loading_ui_and_events_present() {
         "activeDocId",
         "docEmbedded",
         "docTotal",
-        "retrying",
         "doc_has_reliable_vectors",
-        "GEMINI_SAFE_TOKENS_PER_MIN",
+        "LOCAL_EMBED_PROVIDER_ID",
+        "TextEmbedding",
     ] {
         assert!(rag_rs.contains(rust_needle), "rag_engine.rs missing `{rust_needle}`");
     }
+
+    // Cloud embedding endpoints must be completely removed
+    assert!(!rag_rs.contains("batchEmbedContents"), "Cloud Gemini embedding URL still present!");
+    assert!(!rag_rs.contains("api.openai.com/v1/embeddings"), "Cloud OpenAI embedding URL still present!");
+
+    // App startup must NOT regenerate embeddings automatically
+    let setup_idx = lib_rs.find(".setup(").expect("setup hook exists");
+    let invoke_idx = lib_rs.find(".invoke_handler(").expect("invoke_handler exists");
+    let setup_block = &lib_rs[setup_idx..invoke_idx];
+    assert!(
+        !setup_block.contains("spawn_rag_indexing"),
+        "App setup() must NOT auto-regenerate embeddings on launch"
+    );
+}
+
+#[test]
+fn feature_sqlite_fts5_incremental_chunk_diff_and_migration_persist() {
+    let dir = temp_test_dir("sqlite_fts5_incremental");
+    {
+        let store = StorageManager::new(&dir);
+        assert!(dir.join("interview-assistant-rust").join("knowledge_base.db").is_file());
+
+        // 1. Upload initial doc (> CHUNK_TARGET_CHARS so it spans 2 chunks) and attach local vectors
+        let sec1 = format!(
+            "# Governor Limits\nSOQL queries are capped at 100 per synchronous transaction. {}\n\n",
+            "Always bulkify loops and move callouts into Queueable Apex jobs safely. ".repeat(14)
+        );
+        let sec2 = format!(
+            "# Triggers\nUse one trigger per object with handler pattern and C++ style guards. {}",
+            "Maintain idempotent trigger helper state across recursion boundaries cleanly. ".repeat(14)
+        );
+        let doc_v1_txt = format!("{sec1}{sec2}");
+        let v1 = parse_reference_bytes("apex_notes.md", doc_v1_txt.as_bytes());
+        assert_eq!(v1.chunks.len(), 2);
+        assert_eq!(v1.chunk_hashes.len(), 2);
+        let id1 = v1.summary.doc_id.clone();
+        store.add_reference_docs(vec![v1]);
+        store.apply_doc_embeddings(
+            &id1,
+            crate::rag_engine::LOCAL_EMBED_PROVIDER_ID,
+            &[(0, vec![0.1, 0.9, 0.0]), (1, vec![0.8, 0.2, 0.0])],
+        );
+
+        // 2. Modify ONLY chunk 1 and add chunk 2 -> unchanged chunk 0 keeps persisted vector!
+        let sec2_mod = format!(
+            "# Async Apex\nUse Queueable Apex with Transaction Finalizers for reliable retries. {}\n\n",
+            "Monitor async Apex flex queue depth cleanly inside Enterprise orgs. ".repeat(14)
+        );
+        let sec3 = format!(
+            "# Bulk API\nUse Bulk API 2.0 for 50k+ records with automated batching. {}",
+            "Verify ingest job completion states cleanly. ".repeat(12)
+        );
+        let doc_v2_txt = format!("{sec1}{sec2_mod}{sec3}");
+        let v2 = parse_reference_bytes("apex_notes.md", doc_v2_txt.as_bytes());
+        assert!(v2.chunks.len() >= 3);
+        let summary_after = store.add_reference_docs(vec![v2]);
+        assert_eq!(summary_after[0].embedded_chunks, 1, "Unchanged chunk 0 must keep its persisted vector without re-embedding!");
+        let updated_docs = store.get_reference_docs_cloned();
+        assert_eq!(updated_docs[0].chunk_embeddings[0], vec![0.1, 0.9, 0.0]);
+        assert!(updated_docs[0].chunk_embeddings[1].is_empty(), "Modified chunk 1 must be marked pending embed");
+        assert!(updated_docs[0].chunk_embeddings[2].is_empty(), "New chunk 2 must be marked pending embed");
+
+        // 3. FTS5 search handles punctuation-heavy queries cleanly without SQLite syntax errors
+        let fts_hits = store.search_fts5_scores("What are SOQL governor limits & C++?", 10);
+        assert!(!fts_hits.is_empty(), "Expected SQLite FTS5 keyword hits across punctuation");
+    }
+
+    // 4. Reload StorageManager from disk -> SQLite retains chunks, hashes, FTS5 index, and partial vectors
+    let reloaded = StorageManager::new(&dir);
+    let r_docs = reloaded.get_reference_docs_cloned();
+    assert_eq!(r_docs.len(), 1);
+    assert_eq!(r_docs[0].summary.embedded_chunks, 1);
+    assert_eq!(r_docs[0].chunk_embeddings[0], vec![0.1, 0.9, 0.0]);
+    let fts_after_restart = reloaded.search_fts5_scores("Transaction Finalizers", 10);
+    assert!(!fts_after_restart.is_empty(), "FTS5 index must persist across app restarts");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

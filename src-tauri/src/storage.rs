@@ -1,9 +1,11 @@
 use chrono::{DateTime, Local, Utc};
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::kb_db::KbDatabase;
 use crate::models::{
     AppSettings, InterviewSession, ParsedReferenceDoc, PersistedKnowledgeBase, ReferenceDocSummary,
     SessionSummary,
@@ -19,12 +21,11 @@ pub struct StorageManager {
     pub screenshots_dir: PathBuf,
     settings_file: PathBuf,
     sessions_file: PathBuf,
-    kb_file: PathBuf,
+    kb_db: KbDatabase,
     settings: Mutex<AppSettings>,
     sessions: Mutex<Vec<InterviewSession>>,
     pub resume_docs: Mutex<Vec<ParsedReferenceDoc>>,
     pub reference_docs: Mutex<Vec<Arc<ParsedReferenceDoc>>>,
-    kb_write_lock: Mutex<()>,
 }
 
 impl StorageManager {
@@ -37,6 +38,8 @@ impl StorageManager {
         let settings_file = data_dir.join("settings.json");
         let sessions_file = data_dir.join("sessions.json");
         let kb_file = data_dir.join("knowledge_base.json");
+        let db_path = KbDatabase::db_path_for(&data_dir);
+        let kb_db = KbDatabase::open(&db_path).expect("open SQLite knowledge_base.db");
 
         let mut settings = std::fs::read_to_string(&settings_file)
             .ok()
@@ -62,10 +65,31 @@ impl StorageManager {
             .and_then(|s| serde_json::from_str::<Vec<InterviewSession>>(&s).ok())
             .unwrap_or_default();
 
-        let kb = std::fs::read_to_string(&kb_file)
-            .ok()
-            .and_then(|s| serde_json::from_str::<PersistedKnowledgeBase>(&s).ok())
-            .unwrap_or_default();
+        // One-time migration from legacy knowledge_base.json into SQLite + FTS5
+        if kb_db.is_empty() && kb_file.exists() {
+            if let Ok(raw) = std::fs::read_to_string(&kb_file) {
+                if let Ok(mut legacy_kb) = serde_json::from_str::<PersistedKnowledgeBase>(&raw) {
+                    for doc in legacy_kb.resumes.iter_mut().chain(legacy_kb.refs.iter_mut()) {
+                        if doc.chunk_hashes.len() != doc.chunks.len() {
+                            doc.chunk_hashes = doc
+                                .chunks
+                                .iter()
+                                .enumerate()
+                                .map(|(i, c)| {
+                                    let h = doc.chunk_headings.get(i).map(String::as_str).unwrap_or("");
+                                    crate::docs_parser::fnv1a_text_hash(h, c)
+                                })
+                                .collect();
+                        }
+                    }
+                    let _ = kb_db.replace_kind_docs("resume", &legacy_kb.resumes);
+                    let _ = kb_db.replace_kind_docs("ref", &legacy_kb.refs);
+                    let _ = std::fs::rename(&kb_file, data_dir.join("knowledge_base.json.migrated"));
+                }
+            }
+        }
+
+        let kb = kb_db.load_all();
 
         Self {
             app_data_root: app_data_root.to_path_buf(),
@@ -73,12 +97,11 @@ impl StorageManager {
             screenshots_dir,
             settings_file,
             sessions_file,
-            kb_file,
+            kb_db,
             settings: Mutex::new(settings),
             sessions: Mutex::new(sessions),
             resume_docs: Mutex::new(kb.resumes),
             reference_docs: Mutex::new(kb.refs.into_iter().map(Arc::new).collect()),
-            kb_write_lock: Mutex::new(()),
         }
     }
 
@@ -199,30 +222,8 @@ impl StorageManager {
         write_file_atomic_sync(&self.sessions_file, &snapshot)
     }
 
-    fn persist_kb(&self) {
-        let _io_guard = self.kb_write_lock.lock().ok();
-        let resumes = self
-            .resume_docs
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_default();
-        let refs = self
-            .reference_docs
-            .lock()
-            .map(|g| g.iter().map(|d| d.as_ref().clone()).collect())
-            .unwrap_or_default();
-        let kb = PersistedKnowledgeBase { resumes, refs };
-        if let Ok(json_str) = serde_json::to_string(&kb) {
-            let _ = write_file_atomic_sync(&self.kb_file, &json_str);
-        }
-    }
-
-    pub fn persist_kb_snapshot(&self) {
-        self.persist_kb();
-    }
-
-    pub fn has_reference_docs(&self) -> bool {
-        self.reference_docs.lock().map(|g| !g.is_empty()).unwrap_or(false)
+    pub fn search_fts5_scores(&self, query: &str, limit: usize) -> HashMap<(String, usize), f32> {
+        self.kb_db.search_fts5_scores(query, limit)
     }
 
     pub fn get_reference_docs_arc(&self) -> Vec<Arc<ParsedReferenceDoc>> {
@@ -233,66 +234,126 @@ impl StorageManager {
     }
 
     pub fn set_resume_doc(&self, doc: Option<ParsedReferenceDoc>) -> Vec<ReferenceDocSummary> {
-        let out = if let Ok(mut guard) = self.resume_docs.lock() {
+        let (out, snapshot) = if let Ok(mut guard) = self.resume_docs.lock() {
             guard.clear();
             if let Some(d) = doc {
                 guard.push(d);
             }
-            guard.iter().map(|d| d.summary.clone()).collect()
+            (
+                guard.iter().map(|d| d.summary.clone()).collect(),
+                guard.clone(),
+            )
         } else {
-            Vec::new()
+            (Vec::new(), Vec::new())
         };
-        self.persist_kb();
+        let _ = self.kb_db.replace_kind_docs("resume", &snapshot);
         out
     }
 
     pub fn add_reference_docs(&self, docs: Vec<ParsedReferenceDoc>) -> Vec<ReferenceDocSummary> {
+        let mut deleted_ids: Vec<String> = Vec::new();
+        let mut upserts: Vec<(usize, ParsedReferenceDoc)> = Vec::new();
         let out = if let Ok(mut guard) = self.reference_docs.lock() {
-            for d in docs {
-                if let Some(existing_pos) = guard
+            for mut d in docs {
+                // Incremental chunk diff: carry over persisted local vectors for any unchanged chunk hashes
+                let existing_pos = guard
                     .iter()
                     .position(|x| x.summary.name.eq_ignore_ascii_case(&d.summary.name))
-                {
-                    guard[existing_pos] = Arc::new(d);
+                    .or_else(|| guard.iter().position(|x| x.summary.doc_id == d.summary.doc_id));
+
+                if let Some(pos) = existing_pos {
+                    let existing = &guard[pos];
+                    if existing.summary.embedding_provider == crate::rag_engine::LOCAL_EMBED_PROVIDER_ID
+                        && !existing.chunk_embeddings.is_empty()
+                    {
+                        let mut hash_to_vec: HashMap<&str, &Vec<f32>> = HashMap::new();
+                        for (idx, h) in existing.chunk_hashes.iter().enumerate() {
+                            if let Some(vec) = existing.chunk_embeddings.get(idx) {
+                                if !vec.is_empty() && !h.is_empty() {
+                                    hash_to_vec.insert(h.as_str(), vec);
+                                }
+                            }
+                        }
+                        if !hash_to_vec.is_empty() {
+                            let mut carried = vec![Vec::new(); d.chunks.len()];
+                            let mut carried_count = 0usize;
+                            for (i, ch_hash) in d.chunk_hashes.iter().enumerate() {
+                                if let Some(prev_vec) = hash_to_vec.get(ch_hash.as_str()) {
+                                    carried[i] = (*prev_vec).clone();
+                                    carried_count += 1;
+                                }
+                            }
+                            if carried_count > 0 {
+                                d.chunk_embeddings = carried;
+                                d.summary.embedded_chunks = carried_count;
+                                d.summary.embedding_provider =
+                                    crate::rag_engine::LOCAL_EMBED_PROVIDER_ID.to_string();
+                            }
+                        }
+                    }
+                    if existing.summary.doc_id != d.summary.doc_id {
+                        deleted_ids.push(existing.summary.doc_id.clone());
+                    }
+                    let arc_d = Arc::new(d.clone());
+                    guard[pos] = arc_d;
+                    upserts.push((pos, d));
                     continue;
                 }
                 if guard.len() >= MAX_REFERENCE_DOCS {
                     break;
                 }
-                guard.push(Arc::new(d));
+                let pos = guard.len();
+                let arc_d = Arc::new(d.clone());
+                guard.push(arc_d);
+                upserts.push((pos, d));
             }
             guard.iter().map(|d| d.summary.clone()).collect()
         } else {
             Vec::new()
         };
-        self.persist_kb();
+
+        for old_id in deleted_ids {
+            let _ = self.kb_db.delete_ref_doc(&old_id);
+        }
+        for (pos, d) in upserts {
+            let _ = self.kb_db.upsert_ref_doc(pos, &d);
+        }
         out
     }
 
     pub fn remove_reference_doc(&self, index: usize) -> Vec<ReferenceDocSummary> {
         crate::rag_engine::cancel_active_indexing();
+        let mut removed_id = None;
         let out = if let Ok(mut guard) = self.reference_docs.lock() {
             if index < guard.len() {
-                guard.remove(index);
+                let removed = guard.remove(index);
+                removed_id = Some(removed.summary.doc_id.clone());
             }
             guard.iter().map(|d| d.summary.clone()).collect()
         } else {
             Vec::new()
         };
-        self.persist_kb();
+        if let Some(doc_id) = removed_id {
+            let _ = self.kb_db.delete_ref_doc(&doc_id);
+        }
         out
     }
 
     pub fn toggle_reference_doc(&self, index: usize, enabled: bool) -> Vec<ReferenceDocSummary> {
+        let mut target_id = None;
         let out = if let Ok(mut guard) = self.reference_docs.lock() {
             if let Some(doc_arc) = guard.get_mut(index) {
-                Arc::make_mut(doc_arc).summary.enabled = enabled;
+                let doc = Arc::make_mut(doc_arc);
+                doc.summary.enabled = enabled;
+                target_id = Some(doc.summary.doc_id.clone());
             }
             guard.iter().map(|d| d.summary.clone()).collect()
         } else {
             Vec::new()
         };
-        self.persist_kb();
+        if let Some(doc_id) = target_id {
+            let _ = self.kb_db.set_ref_doc_enabled(&doc_id, enabled);
+        }
         out
     }
 
@@ -301,7 +362,7 @@ impl StorageManager {
         if let Ok(mut guard) = self.reference_docs.lock() {
             guard.clear();
         }
-        self.persist_kb();
+        let _ = self.kb_db.replace_kind_docs("ref", &[]);
         Vec::new()
     }
 
@@ -339,7 +400,8 @@ impl StorageManager {
             .collect()
     }
 
-    pub fn apply_doc_embeddings_mem(&self, doc_id: &str, provider: &str, vecs: &[(usize, Vec<f32>)]) {
+    pub fn apply_doc_embeddings_mem(&self, doc_id: &str, provider: &str, vecs: &[(usize, Vec<f32>)]) -> usize {
+        let mut total_embedded = 0usize;
         if let Ok(mut guard) = self.reference_docs.lock() {
             if let Some(doc_arc) = guard.iter_mut().find(|d| d.summary.doc_id == doc_id) {
                 let doc = Arc::make_mut(doc_arc);
@@ -351,19 +413,23 @@ impl StorageManager {
                         doc.chunk_embeddings[*idx] = v.clone();
                     }
                 }
-                doc.summary.embedded_chunks = doc
+                total_embedded = doc
                     .chunk_embeddings
                     .iter()
                     .filter(|v| !v.is_empty())
                     .count();
+                doc.summary.embedded_chunks = total_embedded;
                 doc.summary.embedding_provider = provider.to_string();
             }
         }
+        total_embedded
     }
 
     pub fn apply_doc_embeddings(&self, doc_id: &str, provider: &str, vecs: &[(usize, Vec<f32>)]) {
-        self.apply_doc_embeddings_mem(doc_id, provider, vecs);
-        self.persist_kb();
+        let total_embedded = self.apply_doc_embeddings_mem(doc_id, provider, vecs);
+        let _ = self
+            .kb_db
+            .save_chunk_embeddings(doc_id, provider, total_embedded, vecs);
     }
 
     pub fn get_doc_summaries(&self) -> (Vec<ReferenceDocSummary>, Vec<ReferenceDocSummary>) {
