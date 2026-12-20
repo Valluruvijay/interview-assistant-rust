@@ -1646,12 +1646,22 @@ fn feature_window_auto_fit_and_practice_studio() {
     let ctrl_html = include_str!("../../ui/control.html");
     assert!(ctrl_html.contains("@media (max-height: 760px)"));
     assert!(ctrl_html.contains("@media (max-height: 670px)"));
+    assert!(ctrl_html.contains("id=\"tabBtnPractice\""));
+    assert!(ctrl_html.contains("id=\"tab-practice\""));
+    assert!(ctrl_html.contains("Test AI Models"));
+    assert!(ctrl_html.contains("Uses your mic"));
     assert!(ctrl_html.contains("id=\"practiceStudioCard\""));
     assert!(ctrl_html.contains("generate_practice_deck"));
     assert!(ctrl_html.contains("practice_test_in_overlay"));
     assert!(ctrl_html.contains("show_practice_qa_in_overlay"));
     assert!(ctrl_html.contains("clearPracticeDeck"));
+    assert!(ctrl_html.contains("stopPracticeOnTabLeave"));
     assert!(ctrl_html.contains("practiceMicVuBar"));
     assert!(ctrl_html.contains("mockStabilityBadge"));
     assert!(ctrl_html.contains("fit_control_to_screen"));
+    // Verify Company / Role / JD appear BEFORE Real Interview / Test AI Models on Tab 1
+    let idx_company = ctrl_html.find("id=\"companyInput\"").expect("companyInput");
+    let idx_jd = ctrl_html.find("id=\"jdInput\"").expect("jdInput");
+    let idx_mode = ctrl_html.find("id=\"modeRealBtn\"").expect("modeRealBtn");
+    assert!(idx_company < idx_mode && idx_jd < idx_mode, "Company/Role/JD must precede mode switches");
 }

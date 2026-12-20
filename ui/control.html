@@ -120,14 +120,14 @@
     max-width: 240px;
   }
 
-  /* 4 Calm Studio Tabs */
+  /* 5 Calm Studio Tabs */
   .tabs {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     background: var(--bg2);
     border-bottom: 1px solid var(--border);
-    padding: 4px 10px 0 10px;
-    gap: 5px;
+    padding: 4px 8px 0 8px;
+    gap: 3px;
     flex-shrink: 0;
   }
   .tab-btn {
@@ -136,11 +136,14 @@
     border: none;
     border-bottom: 2px solid transparent;
     border-radius: 8px 8px 0 0;
-    padding: 9px 8px;
-    font-size: 12px;
+    padding: 8px 4px;
+    font-size: 11px;
     font-weight: 700;
     cursor: pointer;
     transition: all 0.15s ease;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .tab-btn:hover { color: var(--text); background: rgba(255,255,255,0.03); }
   .tab-btn.active { color: var(--accent2); border-bottom-color: var(--accent2); background: rgba(16, 185, 129, 0.09); }
@@ -631,9 +634,10 @@
     <span class="status-line" id="statusText">Ready to begin</span>
   </div>
 
-  <!-- 3 CALM TABS -->
+  <!-- 5 CALM STUDIO TABS -->
   <div class="tabs">
     <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live', this)">▶ Interview</button>
+    <button class="tab-btn" id="tabBtnPractice" onclick="switchTab('practice', this)">🎯 Practice Studio</button>
     <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)">🤖 AI Models &amp; STT</button>
     <button class="tab-btn" id="tabBtnLook" onclick="switchTab('look', this)">🎨 Look &amp; History</button>
     <button class="tab-btn" id="tabBtnAnalytics" onclick="switchTab('analytics', this)">📊 Analytics</button>
@@ -646,19 +650,39 @@
     <div class="tab-pane active" id="tab-live">
       <div class="card">
         <div class="card-title">
-          <span>🎙️ Start or Practice Interview</span>
+          <span>🎙️ Start Interview &amp; Test AI Models</span>
           <span class="badge" id="sessionNamingPreview">Session Preview</span>
         </div>
 
-        <div class="col">
+        <!-- 1. FIRST: COMPANY NAME, TARGET JOB ROLE, JOB DESCRIPTION -->
+        <div class="col" style="gap:8px;">
+          <div class="row">
+            <div class="col">
+              <label class="lbl">Company Name (Optional)</label>
+              <input type="text" id="companyInput" placeholder="e.g. Google, Stripe, Infosys…" oninput="debouncedSetupSave()">
+            </div>
+            <div class="col">
+              <label class="lbl">Target Job Role</label>
+              <input type="text" id="roleInput" placeholder="Enter any job role (e.g. Java Lead, Architect)…" oninput="debouncedSetupSave()">
+            </div>
+          </div>
+
+          <div class="col">
+            <label class="lbl">Job Description (Optional — Paste Role Requirements)</label>
+            <textarea id="jdInput" rows="2" placeholder="Paste job requirements so answers fit this role…" oninput="debouncedSetupSave()"></textarea>
+          </div>
+        </div>
+
+        <!-- 2. SECOND: REAL INTERVIEW / TEST AI MODELS (MIC) + AUTO / REVIEW MODES -->
+        <div class="col" style="padding-top:6px; border-top:1px solid var(--border);">
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
             <button type="button" class="choice-card active" id="modeRealBtn" onclick="setPracticeModeChoice(false)">
               <span class="choice-title">🎙️ Real Interview</span>
-              <span class="choice-sub">Live call &amp; interviewer listening</span>
+              <span class="choice-sub">Live call &amp; system audio listening</span>
             </button>
             <button type="button" class="choice-card" id="modePracticeBtn" onclick="setPracticeModeChoice(true)">
-              <span class="choice-title">🎯 Practice Mode</span>
-              <span class="choice-sub">AI Q&amp;As · Speak &amp; Test Models</span>
+              <span class="choice-title">🧪 Test AI Models</span>
+              <span class="choice-sub">Uses your mic · Tests live Overlay AI</span>
             </button>
           </div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
@@ -688,114 +712,6 @@
           <div class="row">
             <button class="btn btn-primary btn-sm" style="flex:1;" onclick="answerPendingFromControl()">✋ Answer Now (Alt+A)</button>
             <button class="btn btn-danger btn-sm" onclick="invoke('reject_pending')">↩ Skip (Alt+X)</button>
-          </div>
-        </div>
-
-        <!-- 🎓 PRACTICE STUDIO (Role & JD Q&A Prep Deck + Mock Voice/Camera Coach) -->
-        <div id="practiceStudioCard" style="display:none; flex-direction:column; gap:8px; padding-top:8px; border-top:1px solid var(--border);">
-          <div class="row" style="justify-content:space-between;">
-            <strong style="font-size:12px; color:var(--accent2);">🎯 Practice Studio (Role &amp; JD Q&amp;A Deck)</strong>
-            <span class="badge" id="practiceDeckContextPill">Ready</span>
-          </div>
-          <div class="row">
-            <input type="text" id="mockTopicInput" placeholder="Topic (optional, e.g. Triggers, System Design, Behavioral)" style="flex:1;">
-            <select id="mockDifficultySelect" style="width:105px;">
-              <option value="Mid-Senior">Mid-Senior</option>
-              <option value="Junior">Junior</option>
-              <option value="Staff / Principal">Staff</option>
-            </select>
-            <button type="button" class="btn btn-primary btn-sm" id="practiceDeckGenBtn" onclick="generatePracticeDeck()">✨ Generate Q&amp;As</button>
-            <button type="button" class="btn btn-danger btn-sm" id="practiceClearBtn" onclick="clearPracticeDeck()" title="Clear generated Q&amp;As &amp; Overlay">🗑 Clear</button>
-          </div>
-          <div id="practiceDeckList" class="col" style="gap:7px;">
-            <div style="font-size:11px; color:var(--text3);">
-              Enter your <strong>Target Role &amp; Job Description</strong> below, then click <strong>✨ Generate Q&amp;As</strong>. Questions &amp; answers open in your <strong>Overlay Window</strong> so you can practice looking at the camera while testing speech clarity &amp; confidence.
-            </div>
-          </div>
-
-          <details class="drawer" id="mockCoachDrawer" open>
-            <summary>
-              <span>🎙️ Speak &amp; Score (Mic Clarity + Camera Body Language)</span>
-              <span class="badge" id="mockCoachStatusBadge">Ready</span>
-            </summary>
-            <div class="drawer-body">
-              <div class="row" style="justify-content:space-between;">
-                <span style="font-size:11px; color:var(--text3);">Select any Q&amp;A above or click 🎯 Generate 1 Q, then Record your spoken answer</span>
-                <button type="button" class="btn btn-sm" id="mockGenBtn" onclick="generateMockQuestion()">🎯 Generate 1 Q</button>
-              </div>
-              <textarea id="mockQuestionBox" rows="2" placeholder="Pick 🎙️ Practice Answer on any Q&amp;A above, click 🎯 Generate 1 Q, or type your own question…"></textarea>
-              <div id="mockQuestionMeta" style="font-size:11px; color:var(--text3); display:none;"></div>
-
-              <label class="toggle-row" style="font-size:11.5px;">
-                <span>📷 Camera Body-Language Tracking <span style="color:var(--text3); font-size:10.5px;">(Eye Contact · Posture · Movement — Local RAM Only)</span></span>
-                <span class="switch">
-                  <input type="checkbox" id="mockCameraToggle" checked>
-                  <span class="slider"></span>
-                </span>
-              </label>
-
-              <div id="mockCamErrBox" style="display:none; font-size:11px; color:#fca5a5; background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.4); border-radius:7px; padding:6px 9px;"></div>
-
-              <div class="mock-cam-box" id="mockVideoBox">
-                <video id="mockWebcamVideo" autoplay playsinline muted style="width:128px; height:96px; border-radius:7px; border:1px solid rgba(239,68,68,0.55); object-fit:cover; background:#000; transform:scaleX(-1);"></video>
-                <canvas id="mockFrameCanvas" width="320" height="240" style="display:none;"></canvas>
-                <div class="col" style="gap:4px;">
-                  <div class="row" style="gap:6px;"><span class="rec-dot"></span><strong style="font-size:11px; color:#fca5a5;">Camera Active · Local RAM Only</strong></div>
-                  <div style="font-size:10.5px; color:var(--text3);">Analyzed locally (~4 FPS). Raw video is discarded immediately.</div>
-                  <div class="metric-pills" id="mockCamLivePills">
-                    <span class="metric-pill" id="mockEyeBadge">👁 Eye: --</span>
-                    <span class="metric-pill" id="mockPostureBadge">🧍 Posture: --</span>
-                    <span class="metric-pill" id="mockStabilityBadge">🎯 Head: --</span>
-                  </div>
-                </div>
-              </div>
-
-              <div class="vu-box" style="padding:5px 8px;">
-                <div class="vu-head">
-                  <span>🎙️ Microphone Input Level</span>
-                  <span id="practiceMicDbLbl">-- dB</span>
-                </div>
-                <div class="vu-track"><div class="vu-fill" id="practiceMicVuBar"></div></div>
-              </div>
-
-              <div class="metric-pills" id="mockDeliveryLivePills">
-                <span class="metric-pill" id="mockWpmBadge">⚡ 0 WPM</span>
-                <span class="metric-pill" id="mockWordsBadge">💬 0 words</span>
-                <span class="metric-pill" id="mockFillersBadge">😶 0 fillers</span>
-                <span class="metric-pill" id="mockPausesBadge">⏸ 0 pauses</span>
-                <span class="metric-pill good" id="mockClarityBadge">🔊 Clarity: --%</span>
-              </div>
-
-              <div class="transcript-box" id="mockTranscriptBox" style="min-height:48px; max-height:90px;">
-                <span style="color:var(--text3); font-size:11.5px;">Click 🎙️ Record My Answer and speak aloud. Your live transcript, mic pace, eye contact &amp; posture appear here…</span>
-              </div>
-
-              <div class="row">
-                <button type="button" class="btn btn-primary" style="flex:1;" id="mockRecordBtn" onclick="startMockAnswer()">🎙️ Record My Answer</button>
-                <button type="button" class="btn btn-danger" style="flex:1;" id="mockStopBtn" onclick="stopMockAnswer()" disabled>⏹ Stop &amp; Score Clarity</button>
-              </div>
-
-              <div id="mockLastEvalBox" class="qa-review-card" style="display:none;"></div>
-            </div>
-          </details>
-        </div>
-
-        <!-- COMPANY NAME, TARGET JOB ROLE (FREE TEXT), JOB DESCRIPTION -->
-        <div class="col" style="padding-top:8px; border-top:1px solid var(--border); gap:8px;">
-          <div class="row">
-            <div class="col">
-              <label class="lbl">Company Name (Optional)</label>
-              <input type="text" id="companyInput" placeholder="e.g. Google, Stripe, Infosys…" oninput="debouncedSetupSave()">
-            </div>
-            <div class="col">
-              <label class="lbl">Target Job Role</label>
-              <input type="text" id="roleInput" placeholder="Enter any job role (e.g. Java Lead, Architect)…" oninput="debouncedSetupSave()">
-            </div>
-          </div>
-
-          <div class="col">
-            <label class="lbl">Job Description (Optional — Paste Role Requirements)</label>
-            <textarea id="jdInput" rows="2" placeholder="Paste job requirements so answers fit this role…" oninput="debouncedSetupSave()"></textarea>
           </div>
         </div>
       </div>
@@ -860,7 +776,103 @@
     </div>
 
     <!-- ══════════════════════════════════════════════════════════════════ -->
-    <!-- TAB 2: 🧠 AI & NOTES (1-Step Brain Setup + Study Binder + Pro)    -->
+    <!-- TAB 2: 🎯 PRACTICE STUDIO (Auto Speak & Score + Overlay Q&A Deck) -->
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <div class="tab-pane" id="tab-practice">
+      <div class="card" id="practiceStudioCard">
+        <div class="card-title">
+          <span>🎯 Practice Studio (Overlay Q&amp;A + Voice &amp; Vision Coach)</span>
+          <span class="badge" id="practiceDeckContextPill">Ready</span>
+        </div>
+        <div class="row">
+          <input type="text" id="mockTopicInput" placeholder="Topic (optional, e.g. Triggers, System Design, Behavioral)" style="flex:1;">
+          <select id="mockDifficultySelect" style="width:105px;">
+            <option value="Mid-Senior">Mid-Senior</option>
+            <option value="Junior">Junior</option>
+            <option value="Staff / Principal">Staff</option>
+          </select>
+          <button type="button" class="btn btn-primary btn-sm" id="practiceDeckGenBtn" onclick="generatePracticeDeck()">✨ Generate Q&amp;As</button>
+          <button type="button" class="btn btn-danger btn-sm" id="practiceClearBtn" onclick="clearPracticeDeck()" title="Clear Overlay Q&amp;As &amp; Reset">🗑 Clear</button>
+        </div>
+
+        <div id="practiceOverlayStatusBox" style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:7px 10px; font-size:11.5px; color:var(--text2); display:flex; flex-direction:column; gap:6px;">
+          <div id="practiceOverlayStatusText" style="color:var(--text3);">
+            Click <strong>✨ Generate Q&amp;As</strong> — questions &amp; suggested answers open straight in your <strong>Overlay Window</strong> so you can start practicing near your webcam while Speak &amp; Score runs automatically here.
+          </div>
+          <div id="practiceOverlayNav" class="row" style="display:none; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" onclick="stepPracticeOverlay(-1)">◀ Prev Q</button>
+            <span class="badge" id="practiceOverlayIdxBadge">Q1 / 5</span>
+            <button type="button" class="btn btn-sm" onclick="stepPracticeOverlay(1)">Next Q ▶</button>
+            <button type="button" class="btn btn-sm btn-primary" onclick="testActivePracticeInOverlay()">⚡ Test Active AI</button>
+          </div>
+        </div>
+        <input type="hidden" id="mockQuestionBox">
+        <div id="mockQuestionMeta" style="display:none;"></div>
+
+        <details class="drawer" id="mockCoachDrawer" open>
+          <summary>
+            <span>🎙️ Speak &amp; Score (Runs Automatically in Practice Studio)</span>
+            <span class="badge" id="mockCoachStatusBadge">Starting…</span>
+          </summary>
+          <div class="drawer-body">
+            <label class="toggle-row" style="font-size:11.5px;">
+              <span>📷 Camera Body-Language Tracking <span style="color:var(--text3); font-size:10.5px;">(Eye Contact · Posture · Movement — Local RAM Only)</span></span>
+              <span class="switch">
+                <input type="checkbox" id="mockCameraToggle" checked onchange="handlePracticeCameraToggle(this.checked)">
+                <span class="slider"></span>
+              </span>
+            </label>
+
+            <div id="mockCamErrBox" style="display:none; font-size:11px; color:#fca5a5; background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.4); border-radius:7px; padding:6px 9px;"></div>
+
+            <div class="mock-cam-box" id="mockVideoBox">
+              <video id="mockWebcamVideo" autoplay playsinline muted style="width:128px; height:96px; border-radius:7px; border:1px solid rgba(239,68,68,0.55); object-fit:cover; background:#000; transform:scaleX(-1);"></video>
+              <canvas id="mockFrameCanvas" width="320" height="240" style="display:none;"></canvas>
+              <div class="col" style="gap:4px;">
+                <div class="row" style="gap:6px;"><span class="rec-dot"></span><strong style="font-size:11px; color:#fca5a5;">Camera Active · Local RAM Only</strong></div>
+                <div style="font-size:10.5px; color:var(--text3);">Analyzed locally (~4 FPS). Raw video is discarded immediately.</div>
+                <div class="metric-pills" id="mockCamLivePills">
+                  <span class="metric-pill" id="mockEyeBadge">👁 Eye: --</span>
+                  <span class="metric-pill" id="mockPostureBadge">🧍 Posture: --</span>
+                  <span class="metric-pill" id="mockStabilityBadge">🎯 Head: --</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="vu-box" style="padding:5px 8px;">
+              <div class="vu-head">
+                <span>🎙️ Microphone Input Level</span>
+                <span id="practiceMicDbLbl">-- dB</span>
+              </div>
+              <div class="vu-track"><div class="vu-fill" id="practiceMicVuBar"></div></div>
+            </div>
+
+            <div class="metric-pills" id="mockDeliveryLivePills">
+              <span class="metric-pill" id="mockWpmBadge">⚡ 0 WPM</span>
+              <span class="metric-pill" id="mockWordsBadge">💬 0 words</span>
+              <span class="metric-pill" id="mockFillersBadge">😶 0 fillers</span>
+              <span class="metric-pill" id="mockPausesBadge">⏸ 0 pauses</span>
+              <span class="metric-pill good" id="mockClarityBadge">🔊 Clarity: --%</span>
+            </div>
+
+            <div class="transcript-box" id="mockTranscriptBox" style="min-height:56px; max-height:110px;">
+              <span style="color:var(--text3); font-size:11.5px;">Speak aloud anytime — live transcript, pace, fillers, clarity &amp; confidence score here automatically.</span>
+            </div>
+
+            <div class="row">
+              <button type="button" class="btn btn-primary" style="flex:1;" id="mockRecordBtn" onclick="startMockAnswer()">🎙️ Start / Restart</button>
+              <button type="button" class="btn btn-sm" id="mockNextTurnBtn" onclick="saveAndNextPracticeTurn()" disabled>⏭ Save &amp; Next Q</button>
+              <button type="button" class="btn btn-danger" style="flex:1;" id="mockStopBtn" onclick="stopMockAnswer()" disabled>⏹ Stop &amp; Score</button>
+            </div>
+
+            <div id="mockLastEvalBox" class="qa-review-card" style="display:none;"></div>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <!-- TAB 3: 🧠 AI & NOTES (1-Step Brain Setup + Study Binder + Pro)    -->
     <!-- ══════════════════════════════════════════════════════════════════ -->
     <div class="tab-pane" id="tab-models">
       <div class="card">
@@ -1434,12 +1446,29 @@ function setStatus(msg) {
   $('statusText').textContent = msg;
 }
 
+let activeStudioTab = 'live';
+
 function switchTab(name, btn) {
+  const prevTab = activeStudioTab;
+  activeStudioTab = name;
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
   if (btn) btn.classList.add('active');
   $('tab-' + name).classList.add('active');
-  if (name === 'look') {
+
+  if (prevTab === 'practice' && name !== 'practice') {
+    stopPracticeOnTabLeave();
+  }
+  if (name === 'practice') {
+    updatePracticeStudioVisibility(settings);
+    if (isListening) {
+      $('mockCamErrBox').style.display = 'block';
+      $('mockCamErrBox').textContent = '⚠ Live Interview / Mic Test is currently active. End it on the ▶ Interview tab before starting Practice Studio Mic & Camera.';
+      $('mockCoachStatusBadge').textContent = 'Paused (Live Active)';
+    } else if (!mockRecordingActive) {
+      startMockAnswer();
+    }
+  } else if (name === 'look') {
     refreshDisplays();
     loadSessions();
   } else if (name === 'analytics') {
@@ -1519,23 +1548,22 @@ function updateContextSummaryHeader(s) {
 
 function updatePracticeStudioVisibility(s) {
   const isPractice = !!s.practiceMode;
-  const studio = $('practiceStudioCard');
-  if (studio) studio.style.display = isPractice ? 'flex' : 'none';
-
   const role = ((s.setupRole === 'Custom' || s.setupRole === 'Other')
     ? (s.setupCustomRole || '')
     : (s.setupRole || '')).trim();
+  const company = (s.setupCompany || '').trim();
   const hasJd = !!(s.setupJd && s.setupJd.trim());
   const pill = $('practiceDeckContextPill');
   if (pill) {
-    if (role && hasJd) pill.textContent = `${role} · JD ✓`;
-    else if (role) pill.textContent = `${role}`;
-    else if (hasJd) pill.textContent = 'JD Loaded ✓';
-    else pill.textContent = 'Add Role & JD below';
+    const bits = [];
+    if (company) bits.push(company);
+    if (role) bits.push(role);
+    if (hasJd) bits.push('JD ✓');
+    pill.textContent = bits.length ? bits.join(' · ') : 'Add Role & JD in Interview tab';
   }
-  if (!isListening) {
+  if (!isListening && !mockRecordingActive) {
     $('listenBtn').textContent = isPractice
-      ? '🎯 Start Mic Practice (Live Overlay)'
+      ? '🧪 Start Mic Test (Overlay AI)'
       : '▶ Start Interview';
   }
 }
@@ -1866,12 +1894,13 @@ async function toggleListening() {
         mockRecordingActive = false;
         $('mockRecordBtn').disabled = false;
         $('mockStopBtn').disabled = true;
+        if ($('mockNextTurnBtn')) $('mockNextTurnBtn').disabled = true;
         stopMockCameraLoop();
       }
       $('listenBtn').disabled = true;
       await invoke('start_listening');
       setStatus(settings.practiceMode
-        ? '🎯 Practicing via Microphone Only'
+        ? '🧪 Testing AI Models via Microphone Only'
         : '🔊 Listening via System Audio Only (Headset / Speaker)');
     } else {
       await invoke('stop_listening');
@@ -2434,13 +2463,13 @@ async function initControl() {
     isListening = !!d.listening;
     $('hdrDot').classList.toggle('live', isListening && !d.paused);
     $('listenBtn').textContent = isListening
-      ? (settings.practiceMode ? '⏹ End Practice' : '⏹ End Interview')
-      : (settings.practiceMode ? '🎯 Start Mic Practice (Live Overlay)' : '▶ Start Interview');
+      ? (settings.practiceMode ? '⏹ End Mic AI Test' : '⏹ End Interview')
+      : (settings.practiceMode ? '🧪 Start Mic Test (Overlay AI)' : '▶ Start Interview');
     $('listenBtn').classList.toggle('btn-danger', isListening);
     $('listenBtn').classList.toggle('btn-primary', !isListening);
     if (d.error) setStatus('⚠ Audio check: ' + d.error);
     else if (isListening) setStatus(settings.practiceMode
-      ? '🎯 Practice Mode Active (Speak to Test Live Overlay AI)'
+      ? '🧪 Mic AI Test Active (Speak to Test Live Overlay AI)'
       : '🎙️ Live Interview Active');
   });
 
@@ -2530,6 +2559,7 @@ let mockFrameTimer = null;
 let mockFrameBusy = false;
 let mockGroundedDocs = [];
 let practiceDeckItems = [];
+let practiceDeckIdx = 0;
 let analyticsSessionIdx = 0;
 
 async function generatePracticeDeck() {
@@ -2541,7 +2571,7 @@ async function generatePracticeDeck() {
     const difficulty = $('mockDifficultySelect').value || null;
     const res = await invoke('generate_practice_deck', { topic, difficulty, count: 5 });
     practiceDeckItems = Array.isArray(res?.items) ? res.items : [];
-    renderPracticeDeck();
+    practiceDeckIdx = 0;
     if (practiceDeckItems.length > 0) {
       await invoke('clear_overlay').catch(() => {});
       for (const it of practiceDeckItems) {
@@ -2556,8 +2586,17 @@ async function generatePracticeDeck() {
       }
       $('mockQuestionBox').value = practiceDeckItems[0].question || '';
       mockGroundedDocs = Array.isArray(practiceDeckItems[0].groundedDocs) ? practiceDeckItems[0].groundedDocs : [];
+      $('practiceOverlayNav').style.display = 'flex';
+      $('practiceOverlayIdxBadge').textContent = `Q1 / ${practiceDeckItems.length}`;
+      $('practiceOverlayStatusText').innerHTML = `✅ <strong>${practiceDeckItems.length} Q&amp;As generated &amp; open in Overlay Window</strong> — look at the Overlay near your webcam and speak naturally.`;
+      if (!isListening && !mockRecordingActive) {
+        startMockAnswer();
+      }
+    } else {
+      $('practiceOverlayNav').style.display = 'none';
+      $('practiceOverlayStatusText').textContent = 'No questions generated — check your Role/JD and AI Key in 🤖 AI Models & STT.';
     }
-    setStatus(`✨ Generated ${practiceDeckItems.length} practice Q&As in Practice Studio & Overlay`);
+    setStatus(`✨ Generated ${practiceDeckItems.length} Q&As in Overlay Window for ${res?.role || 'your role'}`);
   } catch (e) {
     setStatus('⚠ Generate practice Q&As failed: ' + e);
   } finally {
@@ -2566,66 +2605,13 @@ async function generatePracticeDeck() {
   }
 }
 
-async function clearPracticeDeck() {
-  practiceDeckItems = [];
-  mockGroundedDocs = [];
-  $('mockTopicInput').value = '';
-  $('mockQuestionBox').value = '';
-  $('mockQuestionMeta').style.display = 'none';
-  $('mockLastEvalBox').style.display = 'none';
-  $('mockCamErrBox').style.display = 'none';
-  $('mockWpmBadge').textContent = '⚡ 0 WPM';
-  $('mockWordsBadge').textContent = '💬 0 words';
-  $('mockFillersBadge').textContent = '😶 0 fillers';
-  $('mockPausesBadge').textContent = '⏸ 0 pauses';
-  $('mockClarityBadge').textContent = '🔊 Clarity: --%';
-  $('mockTranscriptBox').innerHTML = '<span style="color:var(--text3); font-size:11.5px;">Click 🎙️ Record My Answer and speak aloud. Your live transcript, mic pace, eye contact &amp; posture appear here…</span>';
-  renderPracticeDeck();
-  await invoke('clear_overlay').catch(() => {});
-  setStatus('🗑 Cleared Practice Q&As & Overlay');
-}
-
-function renderPracticeDeck() {
-  const box = $('practiceDeckList');
-  box.innerHTML = '';
-  if (!practiceDeckItems || practiceDeckItems.length === 0) {
-    box.innerHTML = '<div style="font-size:11px; color:var(--text3);">No practice Q&amp;As generated yet. Click <strong>✨ Generate Q&amp;As</strong> above to generate in Practice Studio &amp; Overlay.</div>';
-    return;
-  }
-  practiceDeckItems.forEach((item, idx) => {
-    const el = document.createElement('div');
-    el.className = 'practice-qa-item';
-    const docsPill = (item.groundedDocs && item.groundedDocs.length > 0)
-      ? `<span class="metric-pill good">📚 ${esc(item.groundedDocs[0])}</span>`
-      : '';
-    const kpHtml = (item.keyPoints && item.keyPoints.length > 0)
-      ? `<div style="font-size:11px; color:#7dd3fc;"><strong>Key Points:</strong> ${item.keyPoints.map(esc).join(' · ')}</div>`
-      : '';
-    el.innerHTML = `
-      <div class="row" style="justify-content:space-between; align-items:flex-start;">
-        <div style="font-size:12px; font-weight:700; color:var(--text); flex:1;">Q${idx + 1}. ${esc(item.question)}</div>
-        <span class="badge">${esc(item.category || 'Role & JD')}</span>
-      </div>
-      ${docsPill ? `<div class="metric-pills">${docsPill}</div>` : ''}
-      <div class="row" style="flex-wrap:wrap;">
-        <button type="button" class="btn btn-sm" onclick="togglePracticeAnswer(${idx}, this)">📖 Show Answer</button>
-        <button type="button" class="btn btn-sm" onclick="pushPracticeQaToOverlay(${idx})">🪟 Show in Overlay</button>
-        <button type="button" class="btn btn-sm btn-primary" onclick="testPracticeInOverlay(${idx})">⚡ Test Active AI</button>
-        <button type="button" class="btn btn-sm" onclick="loadPracticeToRecorder(${idx})">🎙️ Practice Answer</button>
-      </div>
-      <div class="practice-answer-box" id="practiceAns_${idx}">
-        <div style="font-weight:700; color:#6ee7b7;">🗣️ Suggested Model Answer:</div>
-        <div>${esc(item.modelAnswer || 'Test this question in Live Overlay for a detailed answer.')}</div>
-        ${kpHtml}
-      </div>
-    `;
-    box.appendChild(el);
-  });
-}
-
-async function pushPracticeQaToOverlay(idx) {
-  const item = practiceDeckItems[idx];
-  if (!item || !item.question) return;
+async function stepPracticeOverlay(delta) {
+  if (!practiceDeckItems.length) return;
+  practiceDeckIdx = (practiceDeckIdx + delta + practiceDeckItems.length) % practiceDeckItems.length;
+  const item = practiceDeckItems[practiceDeckIdx];
+  $('practiceOverlayIdxBadge').textContent = `Q${practiceDeckIdx + 1} / ${practiceDeckItems.length}`;
+  $('mockQuestionBox').value = item.question || '';
+  mockGroundedDocs = Array.isArray(item.groundedDocs) ? item.groundedDocs : [];
   const pts = (item.keyPoints && item.keyPoints.length)
     ? `\n\n**Key Takeaways:**\n- ${item.keyPoints.join('\n- ')}`
     : '';
@@ -2634,36 +2620,85 @@ async function pushPracticeQaToOverlay(idx) {
     answer: (item.modelAnswer || '') + pts,
     category: item.category || 'Role & JD'
   }).catch(() => {});
-  setStatus(`🪟 Displayed Q${idx + 1} & answer in Overlay Window`);
 }
 
-function togglePracticeAnswer(idx, btn) {
-  const ans = $('practiceAns_' + idx);
-  if (!ans) return;
-  const shown = ans.style.display === 'flex';
-  ans.style.display = shown ? 'none' : 'flex';
-  if (btn) btn.textContent = shown ? '📖 Show Answer' : '🙈 Hide Answer';
-}
-
-async function testPracticeInOverlay(idx) {
-  const item = practiceDeckItems[idx];
-  if (!item || !item.question) return;
+async function testActivePracticeInOverlay() {
+  const item = practiceDeckItems[practiceDeckIdx];
+  const q = item?.question || ($('mockQuestionBox').value || '').trim();
+  if (!q) return;
   try {
-    await invoke('practice_test_in_overlay', { question: item.question });
-    setStatus('⚡ Streaming question on Live Overlay using your active AI model…');
+    await invoke('practice_test_in_overlay', { question: q });
+    setStatus('⚡ Streaming question in Overlay using active AI model…');
   } catch (e) {
     setStatus('⚠ Live Overlay test failed: ' + e);
   }
 }
 
-function loadPracticeToRecorder(idx) {
-  const item = practiceDeckItems[idx];
-  if (!item || !item.question) return;
-  $('mockQuestionBox').value = item.question;
-  mockGroundedDocs = Array.isArray(item.groundedDocs) ? item.groundedDocs : [];
-  $('mockCoachDrawer').open = true;
-  $('mockCoachDrawer').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  setStatus('🎙️ Loaded question — click Record My Answer when ready to speak');
+async function clearPracticeDeck() {
+  practiceDeckItems = [];
+  practiceDeckIdx = 0;
+  mockGroundedDocs = [];
+  $('mockTopicInput').value = '';
+  $('mockQuestionBox').value = '';
+  $('practiceOverlayNav').style.display = 'none';
+  $('practiceOverlayStatusText').innerHTML = 'Click <strong>✨ Generate Q&amp;As</strong> — questions &amp; suggested answers open straight in your <strong>Overlay Window</strong> so you can start practicing near your webcam while Speak &amp; Score runs automatically here.';
+  $('mockLastEvalBox').style.display = 'none';
+  $('mockCamErrBox').style.display = 'none';
+  $('mockWpmBadge').textContent = '⚡ 0 WPM';
+  $('mockWordsBadge').textContent = '💬 0 words';
+  $('mockFillersBadge').textContent = '😶 0 fillers';
+  $('mockPausesBadge').textContent = '⏸ 0 pauses';
+  $('mockClarityBadge').textContent = '🔊 Clarity: --%';
+  $('mockTranscriptBox').innerHTML = '<span style="color:var(--text3); font-size:11.5px;">Speak aloud anytime — live transcript, pace, fillers, clarity &amp; confidence score here automatically.</span>';
+  await invoke('clear_overlay').catch(() => {});
+  setStatus('🗑 Cleared Practice Q&As & Overlay');
+}
+
+function handlePracticeCameraToggle(enabled) {
+  if (activeStudioTab === 'practice' && mockRecordingActive) {
+    stopPracticeSilently().then(() => startMockAnswer());
+  }
+}
+
+async function stopPracticeSilently() {
+  if (!mockRecordingActive) {
+    stopMockCameraLoop();
+    return;
+  }
+  mockRecordingActive = false;
+  $('mockStopBtn').disabled = true;
+  if ($('mockNextTurnBtn')) $('mockNextTurnBtn').disabled = true;
+  stopMockCameraLoop();
+  try {
+    const q = ($('mockQuestionBox').value || '').trim() || 'Practice Question';
+    await invoke('stop_mock_answer', { question: q, ragDocs: mockGroundedDocs, evaluateNow: false });
+  } catch (_) {}
+  $('mockRecordBtn').disabled = false;
+  $('mockCoachStatusBadge').textContent = 'Ready';
+}
+
+function stopPracticeOnTabLeave() {
+  if (mockRecordingActive) {
+    const txt = ($('mockTranscriptBox').innerText || '').trim();
+    const hadSpeech = txt && !txt.includes('Listening via mic') && !txt.includes('Speak aloud anytime');
+    if (hadSpeech) {
+      stopMockAnswer();
+    } else {
+      stopPracticeSilently();
+    }
+  } else {
+    stopMockCameraLoop();
+  }
+}
+
+async function saveAndNextPracticeTurn() {
+  await stopMockAnswer();
+  if (practiceDeckItems.length > 0) {
+    await stepPracticeOverlay(1);
+  }
+  if (activeStudioTab === 'practice' && !isListening) {
+    await startMockAnswer();
+  }
 }
 
 function toggleRealDeliveryTracking(enabled) {
@@ -2777,6 +2812,7 @@ async function startMockAnswer() {
     await invoke('start_mock_answer', { withCamera: camEnabled });
     mockRecordingActive = true;
     $('mockStopBtn').disabled = false;
+    if ($('mockNextTurnBtn')) $('mockNextTurnBtn').disabled = false;
     $('mockCoachStatusBadge').textContent = camEnabled ? '🔴 Mic + Cam Active' : '🎙️ Mic Active';
     $('mockTranscriptBox').innerHTML = '<span style="color:var(--text3);">Listening via mic… speak clearly into your microphone. Your live transcript, speech clarity &amp; eye contact update right here.</span>';
     $('mockLastEvalBox').style.display = 'none';
@@ -2808,6 +2844,7 @@ async function startMockAnswer() {
     stopMockCameraLoop();
     $('mockRecordBtn').disabled = false;
     $('mockStopBtn').disabled = true;
+    if ($('mockNextTurnBtn')) $('mockNextTurnBtn').disabled = true;
     $('mockCoachStatusBadge').textContent = 'Error';
     $('mockCamErrBox').style.display = 'block';
     $('mockCamErrBox').textContent = '⚠ Could not start Practice Mic / Vision: ' + e;
@@ -2819,6 +2856,7 @@ async function stopMockAnswer() {
   if (!mockRecordingActive) return;
   mockRecordingActive = false;
   $('mockStopBtn').disabled = true;
+  if ($('mockNextTurnBtn')) $('mockNextTurnBtn').disabled = true;
   $('mockCoachStatusBadge').textContent = '⏳ Evaluating Clarity & Confidence…';
   stopMockCameraLoop();
 
