@@ -149,6 +149,126 @@ impl Default for AppSettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+pub struct DeliveryMetrics {
+    #[serde(default)]
+    pub duration_sec: f64,
+    #[serde(default)]
+    pub active_speaking_sec: f64,
+    #[serde(default)]
+    pub word_count: usize,
+    #[serde(default)]
+    pub wpm: f32,
+    #[serde(default)]
+    pub filler_count: usize,
+    #[serde(default)]
+    pub filler_breakdown: HashMap<String, usize>,
+    #[serde(default)]
+    pub long_pause_count: usize,
+    #[serde(default)]
+    pub avg_db: f32,
+    #[serde(default)]
+    pub volume_stability_score: f32,
+    #[serde(default)]
+    pub sentence_completion_pct: f32,
+    #[serde(default)]
+    pub clarity_score: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoBehaviorSummary {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub frames_analyzed: usize,
+    #[serde(default)]
+    pub face_visibility_pct: f32,
+    #[serde(default)]
+    pub eye_contact_pct: f32,
+    #[serde(default)]
+    pub head_stability_pct: f32,
+    #[serde(default)]
+    pub posture_stability_pct: f32,
+    #[serde(default)]
+    pub look_away_events: usize,
+    #[serde(default)]
+    pub excessive_movement_events: usize,
+    #[serde(default)]
+    pub engagement_score: f32,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct QaAiEvaluation {
+    #[serde(default)]
+    pub overall_score: f32,
+    #[serde(default)]
+    pub relevance_score: f32,
+    #[serde(default)]
+    pub technical_accuracy_score: f32,
+    #[serde(default)]
+    pub clarity_score: f32,
+    #[serde(default)]
+    pub star_structure_score: f32,
+    #[serde(default)]
+    pub rag_grounding_pct: f32,
+    #[serde(default)]
+    pub answered_question: bool,
+    #[serde(default)]
+    pub strengths: Vec<String>,
+    #[serde(default)]
+    pub gaps: Vec<String>,
+    #[serde(default)]
+    pub coach_tip: String,
+    #[serde(default)]
+    pub improved_sample_answer: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionAnalyticsReport {
+    #[serde(default)]
+    pub overall_score: f32,
+    #[serde(default)]
+    pub answer_quality_score: f32,
+    #[serde(default)]
+    pub speaking_delivery_score: f32,
+    #[serde(default)]
+    pub body_language_score: f32,
+    #[serde(default)]
+    pub rag_grounding_pct: f32,
+    #[serde(default)]
+    pub ai_usage_pct: f32,
+    #[serde(default)]
+    pub avg_wpm: f32,
+    #[serde(default)]
+    pub total_fillers: usize,
+    #[serde(default)]
+    pub total_long_pauses: usize,
+    #[serde(default)]
+    pub eye_contact_pct: Option<f32>,
+    #[serde(default)]
+    pub posture_stability_pct: Option<f32>,
+    #[serde(default)]
+    pub face_visibility_pct: Option<f32>,
+    #[serde(default)]
+    pub executive_summary: String,
+    #[serde(default)]
+    pub strengths: Vec<String>,
+    #[serde(default)]
+    pub improvements: Vec<String>,
+    #[serde(default)]
+    pub practice_drills: Vec<String>,
+    #[serde(default)]
+    pub generated_at: String,
+    #[serde(default)]
+    pub privacy_note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionQaItem {
     #[serde(default)]
     pub role: Option<String>,
@@ -164,6 +284,22 @@ pub struct SessionQaItem {
     pub duration_sec: Option<f64>,
     #[serde(default)]
     pub screenshot: Option<String>,
+    #[serde(default)]
+    pub rag_hit_count: Option<usize>,
+    #[serde(default)]
+    pub rag_matched_docs: Option<Vec<String>>,
+    #[serde(default)]
+    pub rag_confidence: Option<String>,
+    #[serde(default)]
+    pub rag_strategy: Option<String>,
+    #[serde(default)]
+    pub candidate_answer: Option<String>,
+    #[serde(default)]
+    pub delivery: Option<DeliveryMetrics>,
+    #[serde(default)]
+    pub video: Option<VideoBehaviorSummary>,
+    #[serde(default)]
+    pub ai_review: Option<QaAiEvaluation>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -181,6 +317,8 @@ pub struct InterviewSession {
     pub company: String,
     #[serde(default)]
     pub qa: Vec<SessionQaItem>,
+    #[serde(default)]
+    pub session_report: Option<SessionAnalyticsReport>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

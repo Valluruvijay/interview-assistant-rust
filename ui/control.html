@@ -120,14 +120,14 @@
     max-width: 240px;
   }
 
-  /* 3 Calm Studio Tabs */
+  /* 4 Calm Studio Tabs */
   .tabs {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     background: var(--bg2);
     border-bottom: 1px solid var(--border);
     padding: 4px 10px 0 10px;
-    gap: 6px;
+    gap: 5px;
     flex-shrink: 0;
   }
   .tab-btn {
@@ -457,6 +457,77 @@
     color: var(--text2);
   }
 
+  /* Mock Coach & Performance Analytics */
+  .score-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .score-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .score-lbl { font-size: 10.5px; color: var(--text3); font-weight: 700; text-transform: uppercase; letter-spacing: 0.35px; }
+  .score-num { font-size: 20px; font-weight: 900; color: var(--accent2); line-height: 1.15; }
+  .score-sub { font-size: 10.5px; color: var(--text2); }
+  .rag-bar-track {
+    height: 7px;
+    width: 100%;
+    background: rgba(56, 189, 248, 0.25);
+    border-radius: 999px;
+    overflow: hidden;
+    margin-top: 3px;
+  }
+  .rag-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #10b981, #34d399);
+    transition: width 0.25s ease;
+  }
+  .metric-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+  .metric-pill {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--card2);
+    border: 1px solid var(--border);
+    color: var(--text2);
+  }
+  .metric-pill.good { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.1); }
+  .metric-pill.warn { color: #fcd34d; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.1); }
+  .mock-cam-box {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 8px;
+    background: rgba(239, 68, 68, 0.08);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    border-radius: 9px;
+  }
+  .rec-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #ef4444;
+    animation: pulse 1s infinite;
+  }
+  .qa-review-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
   /* Modals */
   .modal-backdrop {
     position: fixed;
@@ -515,6 +586,7 @@
     <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live', this)">▶ Interview</button>
     <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)">🤖 AI Models &amp; STT</button>
     <button class="tab-btn" id="tabBtnLook" onclick="switchTab('look', this)">🎨 Look &amp; History</button>
+    <button class="tab-btn" id="tabBtnAnalytics" onclick="switchTab('analytics', this)">📊 Analytics</button>
   </div>
 
   <div class="main">
@@ -549,6 +621,13 @@
               <span class="choice-sub">Edit or approve before sending</span>
             </button>
           </div>
+          <label class="toggle-row" id="realDeliveryTrackRow" style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:6px 10px; font-size:11.5px;">
+            <span>🎙️ Track My Speaking Delivery in Real Interview <span style="color:var(--text3); font-size:10.5px;">(WPM · Fillers · Pauses, Camera stays Off)</span></span>
+            <span class="switch">
+              <input type="checkbox" id="realDeliveryTrackToggle" onchange="toggleRealDeliveryTracking(this.checked)">
+              <span class="slider"></span>
+            </span>
+          </label>
         </div>
 
         <button class="btn btn-primary btn-hero" style="width:100%;" id="listenBtn" onclick="toggleListening()">▶ Start Interview</button>
@@ -561,6 +640,66 @@
             <button class="btn btn-danger btn-sm" onclick="invoke('reject_pending')">↩ Skip (Alt+X)</button>
           </div>
         </div>
+
+        <!-- 🎓 MOCK INTERVIEW COACH (Voice + Optional Lightweight Camera Analytics) -->
+        <details class="drawer" id="mockCoachDrawer">
+          <summary>
+            <span>🎓 Mock Interview Coach &amp; Body-Language Practice</span>
+            <span class="badge" id="mockCoachStatusBadge">Ready</span>
+          </summary>
+          <div class="drawer-body">
+            <div class="row">
+              <input type="text" id="mockTopicInput" placeholder="Topic (optional, e.g. Apex Triggers, System Design, Behavioral)" style="flex:1;">
+              <select id="mockDifficultySelect" style="width:115px;">
+                <option value="Mid-Senior">Mid-Senior</option>
+                <option value="Junior">Junior</option>
+                <option value="Staff / Principal">Staff</option>
+              </select>
+              <button type="button" class="btn btn-sm" id="mockGenBtn" onclick="generateMockQuestion()">🎯 Generate Q</button>
+            </div>
+            <textarea id="mockQuestionBox" rows="2" placeholder="Click 🎯 Generate Q (uses your Role, Resume &amp; RAG docs) — or type your own mock question…"></textarea>
+            <div id="mockQuestionMeta" style="font-size:11px; color:var(--text3); display:none;"></div>
+
+            <label class="toggle-row" style="font-size:11.5px;">
+              <span>📷 Enable Camera Body-Language Tracking <span style="color:var(--text3); font-size:10.5px;">(~4 MB local ONNX · RAM only)</span></span>
+              <span class="switch">
+                <input type="checkbox" id="mockCameraToggle">
+                <span class="slider"></span>
+              </span>
+            </label>
+
+            <div class="mock-cam-box" id="mockVideoBox">
+              <video id="mockWebcamVideo" autoplay playsinline muted style="width:128px; height:96px; border-radius:7px; border:1px solid rgba(239,68,68,0.55); object-fit:cover; background:#000; transform:scaleX(-1);"></video>
+              <canvas id="mockFrameCanvas" width="320" height="240" style="display:none;"></canvas>
+              <div class="col" style="gap:4px;">
+                <div class="row" style="gap:6px;"><span class="rec-dot"></span><strong style="font-size:11px; color:#fca5a5;">Camera Active · Local RAM Only</strong></div>
+                <div style="font-size:10.5px; color:var(--text3);">Frames are analyzed locally (~4 FPS) and discarded immediately. Zero video saved.</div>
+                <div class="metric-pills" id="mockCamLivePills">
+                  <span class="metric-pill" id="mockEyeBadge">👁 Eye: --</span>
+                  <span class="metric-pill" id="mockPostureBadge">🧍 Posture: --</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="metric-pills" id="mockDeliveryLivePills">
+              <span class="metric-pill" id="mockWpmBadge">⚡ 0 WPM</span>
+              <span class="metric-pill" id="mockWordsBadge">💬 0 words</span>
+              <span class="metric-pill" id="mockFillersBadge">😶 0 fillers</span>
+              <span class="metric-pill" id="mockPausesBadge">⏸ 0 pauses</span>
+            </div>
+
+            <div class="transcript-box" id="mockTranscriptBox" style="min-height:48px; max-height:90px;">
+              <span style="color:var(--text3); font-size:11.5px;">Click 🎙️ Record My Answer and speak aloud. Your live transcript &amp; pace appear here…</span>
+            </div>
+
+            <div class="row">
+              <button type="button" class="btn btn-primary" style="flex:1;" id="mockRecordBtn" onclick="startMockAnswer()">🎙️ Record My Answer</button>
+              <button type="button" class="btn btn-danger" style="flex:1;" id="mockStopBtn" onclick="stopMockAnswer()" disabled>⏹ Stop &amp; Evaluate</button>
+            </div>
+
+            <div id="mockLastEvalBox" class="qa-review-card" style="display:none;"></div>
+          </div>
+        </details>
 
         <!-- COMPANY NAME, TARGET JOB ROLE (FREE TEXT), JOB DESCRIPTION -->
         <div class="col" style="padding-top:8px; border-top:1px solid var(--border); gap:8px;">
@@ -952,6 +1091,71 @@
         </div>
       </details>
     </div>
+
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <!-- TAB 4: 📊 PERFORMANCE ANALYTICS DASHBOARD                         -->
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <div class="tab-pane" id="tab-analytics">
+      <div class="card">
+        <div class="card-title">
+          <span>📊 Interview Performance Analytics</span>
+          <span class="badge" id="analyticsPrivacyBadge">🔒 Local RAM Only</span>
+        </div>
+        <div class="row">
+          <select id="analyticsSessionSelect" style="flex:1;" onchange="loadAnalyticsForSelectedSession()"></select>
+          <button class="btn btn-sm" onclick="refreshAnalyticsView()">↻</button>
+          <button class="btn btn-primary btn-sm" id="genAiReportBtn" onclick="generateAnalyticsAiReport()">🧠 AI Coach Report</button>
+          <button class="btn btn-danger btn-sm" onclick="clearSelectedSessionAnalytics()">🗑 Clear</button>
+        </div>
+        <div class="row" style="justify-content:space-between; font-size:11px; color:var(--text3);">
+          <span id="visionModelStatusText">Vision ONNX Cache: Checking…</span>
+          <button class="btn-link" onclick="clearVisionCacheAction()">Clear 4 MB Vision Cache</button>
+        </div>
+      </div>
+
+      <div class="score-grid">
+        <div class="score-card">
+          <span class="score-lbl">Overall Readiness</span>
+          <span class="score-num" id="anOverallScore">--</span>
+          <span class="score-sub" id="anOverallSub">Evaluate Q&amp;As or Mock answers</span>
+        </div>
+        <div class="score-card">
+          <span class="score-lbl">Speaking Delivery</span>
+          <span class="score-num" id="anDeliveryScore">--</span>
+          <span class="score-sub" id="anDeliverySub">WPM: -- · Fillers: -- · Pauses: --</span>
+        </div>
+        <div class="score-card">
+          <span class="score-lbl">Body Language</span>
+          <span class="score-num" id="anBodyScore">--</span>
+          <span class="score-sub" id="anBodySub">Camera optional in Mock Coach</span>
+        </div>
+        <div class="score-card">
+          <span class="score-lbl">RAG Docs vs Pure AI</span>
+          <span class="score-num" id="anRagScore">--</span>
+          <div class="rag-bar-track"><div class="rag-bar-fill" id="anRagBar"></div></div>
+          <span class="score-sub" id="anRagSub">--% Docs · --% AI</span>
+        </div>
+      </div>
+
+      <div class="card" id="analyticsNarrativeCard" style="display:none;">
+        <div class="card-title">
+          <span>🧠 Executive AI Performance Review</span>
+          <span class="badge" id="analyticsReportDateBadge"></span>
+        </div>
+        <div id="analyticsSummaryText" style="font-size:12px; color:var(--text2); line-height:1.5;"></div>
+        <div class="col" id="analyticsInsightsLists" style="gap:6px; font-size:11.5px;"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>📝 Question-by-Question Telemetry &amp; Coaching</span>
+          <span class="badge" id="analyticsQaCountBadge">0 items</span>
+        </div>
+        <div id="analyticsQaList" class="col" style="gap:8px;">
+          <div style="font-size:11.5px; color:var(--text3);">Run an interview or Mock Coach turn to view detailed per-question telemetry here.</div>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -1159,6 +1363,8 @@ function switchTab(name, btn) {
   if (name === 'look') {
     refreshDisplays();
     loadSessions();
+  } else if (name === 'analytics') {
+    refreshAnalyticsView();
   }
 }
 
@@ -1240,6 +1446,7 @@ function syncUiFromSettings(s) {
   $('modeReviewBtn').classList.toggle('active', !isAuto);
   $('modeRealBtn').classList.toggle('active', !isPractice);
   $('modePracticeBtn').classList.toggle('active', isPractice);
+  $('realDeliveryTrackRow').style.display = isPractice ? 'none' : 'flex';
   if (document.activeElement !== $('companyInput')) {
     $('companyInput').value = s.setupCompany || '';
   }
@@ -1552,6 +1759,12 @@ async function refreshAudioDevices() {
 async function toggleListening() {
   try {
     if (!isListening) {
+      if (mockRecordingActive) {
+        mockRecordingActive = false;
+        $('mockRecordBtn').disabled = false;
+        $('mockStopBtn').disabled = true;
+        stopMockCameraLoop();
+      }
       $('listenBtn').disabled = true;
       await invoke('start_listening');
       setStatus(settings.practiceMode
@@ -2092,11 +2305,16 @@ function esc(s) {
 // ── Init & Event Subscriptions ──
 async function initControl() {
   buildTechChips();
+  const trackSaved = localStorage.getItem('ia_track_delivery_real') === '1';
+  $('realDeliveryTrackToggle').checked = trackSaved;
+  invoke('set_real_delivery_tracking', { enabled: trackSaved }).catch(() => {});
+
   const s = await invoke('get_settings');
   syncUiFromSettings(s);
   refreshAudioDevices();
   await refreshDocSummaries();
   refreshDisplays();
+  refreshVisionModelsStatus();
 
   await listen('settings-updated', (e) => syncUiFromSettings(e.payload));
 
@@ -2108,9 +2326,26 @@ async function initControl() {
     $('listenBtn').classList.toggle('btn-danger', isListening);
     $('listenBtn').classList.toggle('btn-primary', !isListening);
     if (d.error) setStatus('⚠ Audio check: ' + d.error);
-    else if (isListening) setStatus(settings.practiceMode
+    else if (isListening && !mockRecordingActive) setStatus(settings.practiceMode
       ? '🎯 Practice Mode Active'
       : '🎙️ Live Interview Active');
+  });
+
+  await listen('mock-transcript', (e) => {
+    const d = e.payload || {};
+    const txt = (d.text || d.currentTurn || '').trim();
+    if (!txt) return;
+    $('mockTranscriptBox').innerHTML = `<div class="t-candidate">${esc(txt)}</div>`;
+    $('mockTranscriptBox').scrollTop = $('mockTranscriptBox').scrollHeight;
+  });
+
+  await listen('mock-delivery-live', (e) => {
+    const d = e.payload || {};
+    const m = d.metrics || {};
+    $('mockWpmBadge').textContent = `⚡ ${Math.round(m.wpm || 0)} WPM`;
+    $('mockWordsBadge').textContent = `💬 ${m.wordCount || 0} words`;
+    $('mockFillersBadge').textContent = `😶 ${m.fillerCount || 0} fillers`;
+    $('mockPausesBadge').textContent = `⏸ ${m.longPauseCount || 0} pauses`;
   });
 
   await listen('pending-question', (e) => {
@@ -2158,9 +2393,380 @@ async function initControl() {
   await listen('session-ended', () => {
     $('livePendingBox').style.display = 'none';
     loadSessions();
+    if ($('tab-analytics').classList.contains('active')) refreshAnalyticsView();
     setStatus('✅ Interview ended. Next start opens a fresh session.');
   });
 }
+
+// ── Speaking Delivery Toggle, Mock Coach & Analytics Dashboard ──
+let mockRecordingActive = false;
+let mockMediaStream = null;
+let mockFrameTimer = null;
+let mockFrameBusy = false;
+let mockGroundedDocs = [];
+let analyticsSessionIdx = 0;
+
+function toggleRealDeliveryTracking(enabled) {
+  localStorage.setItem('ia_track_delivery_real', enabled ? '1' : '0');
+  invoke('set_real_delivery_tracking', { enabled: !!enabled }).catch(() => {});
+  setStatus(enabled
+    ? '🎙️ Real Interview Speaking Delivery tracking enabled (Mic analytics only, Camera Off)'
+    : 'Real Interview speaking delivery tracking off');
+}
+
+async function refreshVisionModelsStatus() {
+  try {
+    const st = await invoke('get_vision_models_status');
+    $('visionModelStatusText').textContent = st.ready
+      ? `Vision ONNX Cache: Ready (${st.totalMb || 4.06} MB local)`
+      : 'Vision ONNX Cache: Not downloaded yet (~4.06 MB downloads on first Camera Mock)';
+  } catch (_) {}
+}
+
+async function clearVisionCacheAction() {
+  try {
+    await invoke('clear_vision_model_cache');
+    await refreshVisionModelsStatus();
+    setStatus('🗑 Cleared local 4 MB Vision ONNX cache');
+  } catch (e) {
+    setStatus('Clear vision cache error: ' + e);
+  }
+}
+
+async function generateMockQuestion() {
+  const btn = $('mockGenBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Thinking…';
+  try {
+    const topic = ($('mockTopicInput').value || '').trim() || null;
+    const difficulty = $('mockDifficultySelect').value || null;
+    const res = await invoke('generate_mock_question', { topic, difficulty });
+    $('mockQuestionBox').value = res.question || '';
+    mockGroundedDocs = Array.isArray(res.groundedDocs) ? res.groundedDocs : [];
+    const metaEl = $('mockQuestionMeta');
+    const bits = [];
+    if (res.category) bits.push('Category: ' + res.category);
+    if (res.hint) bits.push('Hint: ' + res.hint);
+    if (mockGroundedDocs.length > 0) bits.push('RAG Docs: ' + mockGroundedDocs.join(', '));
+    if (bits.length > 0) {
+      metaEl.style.display = 'block';
+      metaEl.textContent = bits.join(' · ');
+    } else {
+      metaEl.style.display = 'none';
+    }
+    setStatus('🎯 Mock question ready — click 🎙️ Record My Answer to practice');
+  } catch (e) {
+    setStatus('⚠ Mock question failed: ' + e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🎯 Generate Q';
+  }
+}
+
+function stopMockCameraLoop() {
+  if (mockFrameTimer) {
+    clearInterval(mockFrameTimer);
+    mockFrameTimer = null;
+  }
+  mockFrameBusy = false;
+  if (mockMediaStream) {
+    mockMediaStream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
+    mockMediaStream = null;
+  }
+  const vid = $('mockWebcamVideo');
+  if (vid) vid.srcObject = null;
+  $('mockVideoBox').style.display = 'none';
+  invoke('unload_mock_vision').catch(() => {});
+}
+
+async function startMockAnswer() {
+  if (mockRecordingActive) return;
+  const withCamera = $('mockCameraToggle').checked;
+  $('mockRecordBtn').disabled = true;
+  $('mockCoachStatusBadge').textContent = withCamera ? '⏳ Loading Vision + Mic…' : '⏳ Starting Mic…';
+
+  if (withCamera) {
+    try {
+      mockMediaStream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 10, max: 15 } },
+        audio: false
+      });
+      $('mockWebcamVideo').srcObject = mockMediaStream;
+      $('mockVideoBox').style.display = 'flex';
+      $('mockEyeBadge').textContent = '👁 Eye: Tracking…';
+      $('mockPostureBadge').textContent = '🧍 Posture: Tracking…';
+    } catch (camErr) {
+      setStatus('⚠ Camera unavailable (' + camErr + ') — continuing with voice analytics only');
+      $('mockCameraToggle').checked = false;
+      stopMockCameraLoop();
+    }
+  }
+
+  const camEnabled = $('mockCameraToggle').checked && !!mockMediaStream;
+  try {
+    await invoke('start_mock_answer', { withCamera: camEnabled });
+    mockRecordingActive = true;
+    $('mockStopBtn').disabled = false;
+    $('mockCoachStatusBadge').textContent = camEnabled ? '🔴 Recording Mic + Cam' : '🎙️ Recording Mic';
+    $('mockTranscriptBox').innerHTML = '<span style="color:var(--text3);">Listening… speak your interview answer clearly.</span>';
+    $('mockLastEvalBox').style.display = 'none';
+    if (camEnabled) {
+      refreshVisionModelsStatus();
+      const vid = $('mockWebcamVideo');
+      const canvas = $('mockFrameCanvas');
+      const ctx = canvas.getContext('2d');
+      mockFrameTimer = setInterval(async () => {
+        if (!mockRecordingActive || mockFrameBusy || !vid || vid.readyState < 2) return;
+        mockFrameBusy = true;
+        try {
+          ctx.drawImage(vid, 0, 0, 320, 240);
+          const dataUri = canvas.toDataURL('image/jpeg', 0.72);
+          const fb = await invoke('analyze_mock_frame', { frameDataUri: dataUri });
+          $('mockEyeBadge').textContent = fb.faceVisible
+            ? (fb.eyeContact ? `👁 Eye: Good (${fb.summary?.eyeContactPct ?? 0}%)` : `👁 Eye: Away (${fb.summary?.eyeContactPct ?? 0}%)`)
+            : '👁 Face Not Visible';
+          $('mockPostureBadge').textContent = `🧍 Posture: ${fb.summary?.postureStabilityPct ?? 0}%`;
+        } catch (_) {}
+        mockFrameBusy = false;
+      }, 250);
+    }
+  } catch (e) {
+    stopMockCameraLoop();
+    $('mockRecordBtn').disabled = false;
+    $('mockStopBtn').disabled = true;
+    $('mockCoachStatusBadge').textContent = 'Ready';
+    setStatus('⚠ Mock start failed: ' + e);
+  }
+}
+
+async function stopMockAnswer() {
+  if (!mockRecordingActive) return;
+  mockRecordingActive = false;
+  $('mockStopBtn').disabled = true;
+  $('mockCoachStatusBadge').textContent = '⏳ Evaluating…';
+  stopMockCameraLoop();
+
+  try {
+    const q = ($('mockQuestionBox').value || '').trim() || 'Tell me about your relevant technical architecture experience.';
+    const res = await invoke('stop_mock_answer', {
+      question: q,
+      ragDocs: mockGroundedDocs,
+      evaluateNow: true
+    });
+    const item = res?.item || {};
+    const del = item.delivery || {};
+    const vid = item.video;
+    const rev = item.aiReview;
+    const box = $('mockLastEvalBox');
+    box.style.display = 'flex';
+    const scoreBadge = rev ? `<span class="badge">Score: ${rev.overallScore}/100</span>` : `<span class="badge warn">Telemetry Saved</span>`;
+    box.innerHTML = `
+      <div class="row" style="justify-content:space-between;">
+        <strong style="font-size:12px;">🎯 Mock Turn Saved</strong>
+        ${scoreBadge}
+      </div>
+      <div style="font-size:11.5px; color:var(--text2);">
+        Pace: <b>${Math.round(del.wpm || 0)} WPM</b> · Fillers: <b>${del.fillerCount || 0}</b> · Long Pauses: <b>${del.longPauseCount || 0}</b> · Clarity: <b>${del.clarityScore || 0}%</b>
+        ${vid && vid.enabled ? ` · Eye Contact: <b>${vid.eyeContactPct}%</b> · Posture: <b>${vid.postureStabilityPct}%</b>` : ''}
+      </div>
+      ${rev ? `<div style="font-size:11.5px; color:#6ee7b7;"><b>Coach Tip:</b> ${esc(rev.coachTip || '')}</div>` : ''}
+      ${res?.evalError ? `<div style="font-size:11px; color:#fcd34d;">AI Review note: ${esc(res.evalError)}</div>` : ''}
+      <div><button class="btn btn-sm btn-primary" onclick="openAnalyticsTab(${res?.sessionIndex ?? 0})">📊 Open Full Analytics Dashboard →</button></div>
+    `;
+    $('mockCoachStatusBadge').textContent = '✓ Saved';
+    setStatus('✅ Mock answer evaluated & saved to session');
+    loadSessions();
+  } catch (e) {
+    $('mockCoachStatusBadge').textContent = 'Error';
+    setStatus('⚠ Stop mock failed: ' + e);
+  } finally {
+    $('mockRecordBtn').disabled = false;
+  }
+}
+
+function openAnalyticsTab(sessionIdx) {
+  if (typeof sessionIdx === 'number') analyticsSessionIdx = sessionIdx;
+  switchTab('analytics', $('tabBtnAnalytics'));
+}
+
+async function refreshAnalyticsView() {
+  await refreshVisionModelsStatus();
+  const list = await invoke('get_session_summaries');
+  const sel = $('analyticsSessionSelect');
+  sel.innerHTML = '';
+  if (!list || list.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '0';
+    opt.textContent = 'No sessions recorded yet';
+    sel.appendChild(opt);
+    renderAnalyticsEmpty();
+    return;
+  }
+  list.forEach(s => {
+    const opt = document.createElement('option');
+    opt.value = String(s.index);
+    opt.textContent = `#${s.index + 1} · ${s.name} (${s.qaCount} Q&As)`;
+    sel.appendChild(opt);
+  });
+  if (analyticsSessionIdx >= list.length) analyticsSessionIdx = 0;
+  sel.value = String(analyticsSessionIdx);
+  await loadAnalyticsForSelectedSession();
+}
+
+function renderAnalyticsEmpty() {
+  $('anOverallScore').textContent = '--';
+  $('anDeliveryScore').textContent = '--';
+  $('anBodyScore').textContent = 'Camera Off';
+  $('anRagScore').textContent = '--';
+  $('anRagBar').style.width = '0%';
+  $('analyticsNarrativeCard').style.display = 'none';
+  $('analyticsQaList').innerHTML = '<div style="font-size:11.5px; color:var(--text3);">No session Q&amp;A data recorded yet.</div>';
+}
+
+async function loadAnalyticsForSelectedSession() {
+  const idx = parseInt($('analyticsSessionSelect').value || '0', 10) || 0;
+  analyticsSessionIdx = idx;
+  const sess = await invoke('get_session_detail', { index: idx });
+  if (!sess) { renderAnalyticsEmpty(); return; }
+  const rep = await invoke('get_computed_session_analytics', { sessionIndex: idx });
+  renderAnalyticsDashboard(sess, rep);
+}
+
+function renderAnalyticsDashboard(sess, rep) {
+  const stored = sess.sessionReport || rep;
+  const ov = stored.overallScore || rep.overallScore || 0;
+  $('anOverallScore').textContent = ov > 0 ? `${ov}/100` : 'Unscored';
+  $('anOverallSub').textContent = stored.answerQualityScore > 0
+    ? `Answer Quality: ${stored.answerQualityScore}/100`
+    : 'Click 🧠 AI Coach Report to score answers';
+
+  const delScore = rep.speakingDeliveryScore || 0;
+  $('anDeliveryScore').textContent = delScore > 0 ? `${delScore}/100` : 'No Mic Data';
+  $('anDeliverySub').textContent = `WPM: ${rep.avgWpm || 0} · Fillers: ${rep.totalFillers || 0} · Pauses: ${rep.totalLongPauses || 0}`;
+
+  if (rep.eyeContactPct != null) {
+    $('anBodyScore').textContent = `${rep.bodyLanguageScore || 0}/100`;
+    $('anBodySub').textContent = `Eye Contact: ${rep.eyeContactPct}% · Posture: ${rep.postureStabilityPct ?? 0}%`;
+  } else {
+    $('anBodyScore').textContent = 'Camera Off';
+    $('anBodySub').textContent = 'Enable camera in Mock Coach to track';
+  }
+
+  const ragPct = rep.ragGroundingPct || 0;
+  const aiPct = rep.aiUsagePct || 0;
+  $('anRagScore').textContent = `${ragPct}% RAG`;
+  $('anRagBar').style.width = `${Math.min(100, Math.max(0, ragPct))}%`;
+  $('anRagSub').textContent = `${ragPct}% Uploaded Docs · ${aiPct}% General AI`;
+
+  const nar = $('analyticsNarrativeCard');
+  if (sess.sessionReport && (sess.sessionReport.executiveSummary || (sess.sessionReport.strengths || []).length > 0)) {
+    nar.style.display = 'flex';
+    $('analyticsSummaryText').textContent = sess.sessionReport.executiveSummary || '';
+    const lists = [];
+    if ((sess.sessionReport.strengths || []).length) {
+      lists.push(`<div><strong style="color:#6ee7b7;">✅ Strengths:</strong> ${sess.sessionReport.strengths.map(esc).join(' · ')}</div>`);
+    }
+    if ((sess.sessionReport.improvements || []).length) {
+      lists.push(`<div><strong style="color:#fcd34d;">🎯 Improvements:</strong> ${sess.sessionReport.improvements.map(esc).join(' · ')}</div>`);
+    }
+    if ((sess.sessionReport.practiceDrills || []).length) {
+      lists.push(`<div><strong style="color:#7dd3fc;">🏋️ Practice Drills:</strong> ${sess.sessionReport.practiceDrills.map(esc).join(' · ')}</div>`);
+    }
+    $('analyticsInsightsLists').innerHTML = lists.join('');
+    $('analyticsReportDateBadge').textContent = 'AI Reviewed';
+  } else {
+    nar.style.display = 'none';
+  }
+
+  const qa = sess.qa || [];
+  $('analyticsQaCountBadge').textContent = `${qa.length} items`;
+  const box = $('analyticsQaList');
+  box.innerHTML = '';
+  if (qa.length === 0) {
+    box.innerHTML = '<div style="font-size:11.5px; color:var(--text3);">No recorded Q&amp;As in this session yet.</div>';
+    return;
+  }
+
+  qa.forEach((item, qaIdx) => {
+    const card = document.createElement('div');
+    card.className = 'qa-review-card';
+    const qTitle = item.question || item.text || `Item ${qaIdx + 1}`;
+    const ragBadge = (item.ragMatchedDocs && item.ragMatchedDocs.length > 0)
+      ? `<span class="metric-pill good">📚 RAG (${item.ragMatchedDocs.length} doc${item.ragMatchedDocs.length > 1 ? 's' : ''})</span>`
+      : `<span class="metric-pill">🤖 Pure AI</span>`;
+    const revBadge = item.aiReview
+      ? `<span class="metric-pill good">Score ${item.aiReview.overallScore}/100</span>`
+      : `<button class="btn btn-sm" onclick="evaluateQaItemAction(${analyticsSessionIdx}, ${qaIdx})">🧠 Score Answer</button>`;
+
+    const pills = [];
+    if (item.delivery && item.delivery.wordCount > 0) {
+      pills.push(`<span class="metric-pill">${Math.round(item.delivery.wpm)} WPM</span>`);
+      pills.push(`<span class="metric-pill">Fillers: ${item.delivery.fillerCount}</span>`);
+      pills.push(`<span class="metric-pill">Pauses: ${item.delivery.longPauseCount}</span>`);
+      pills.push(`<span class="metric-pill good">Clarity: ${item.delivery.clarityScore}%</span>`);
+    }
+    if (item.video && item.video.enabled) {
+      pills.push(`<span class="metric-pill good">Eye Contact: ${item.video.eyeContactPct}%</span>`);
+      pills.push(`<span class="metric-pill">Posture: ${item.video.postureStabilityPct}%</span>`);
+    }
+
+    card.innerHTML = `
+      <div class="row" style="justify-content:space-between; align-items:flex-start;">
+        <div style="font-weight:700; font-size:12px; color:#7dd3fc;">Q${qaIdx + 1}: ${esc(qTitle)}</div>
+        ${revBadge}
+      </div>
+      <div class="metric-pills">${ragBadge}${pills.join('')}</div>
+      ${item.candidateAnswer ? `<div style="font-size:11.5px; color:var(--text2);"><strong>🗣 Your Spoken Answer:</strong> ${esc(item.candidateAnswer)}</div>` : ''}
+      ${item.aiReview ? `<div style="font-size:11.5px; color:#6ee7b7;"><strong>Coach Tip:</strong> ${esc(item.aiReview.coachTip || '')}</div>` : ''}
+    `;
+    box.appendChild(card);
+  });
+}
+
+async function evaluateQaItemAction(sessionIndex, qaIndex) {
+  try {
+    setStatus('🧠 Scoring answer with active AI coach…');
+    const updatedSess = await invoke('evaluate_mock_qa', { sessionIndex, qaIndex });
+    renderAnalyticsDashboard(updatedSess, await invoke('get_computed_session_analytics', { sessionIndex }));
+    setStatus('✅ Question evaluated & saved');
+  } catch (e) {
+    setStatus('⚠ QA evaluation failed: ' + e);
+  }
+}
+
+async function generateAnalyticsAiReport() {
+  const idx = parseInt($('analyticsSessionSelect').value || '0', 10) || 0;
+  const btn = $('genAiReportBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Analyzing…';
+  try {
+    const updatedSess = await invoke('generate_session_analytics_report', { sessionIndex: idx });
+    const rep = await invoke('get_computed_session_analytics', { sessionIndex: idx });
+    renderAnalyticsDashboard(updatedSess, rep);
+    setStatus('✅ AI Performance Coach report generated & saved');
+  } catch (e) {
+    setStatus('⚠ Report error: ' + e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🧠 AI Coach Report';
+  }
+}
+
+async function clearSelectedSessionAnalytics() {
+  const idx = parseInt($('analyticsSessionSelect').value || '0', 10) || 0;
+  try {
+    const updatedSess = await invoke('clear_session_analytics', { sessionIndex: idx });
+    const rep = await invoke('get_computed_session_analytics', { sessionIndex: idx });
+    renderAnalyticsDashboard(updatedSess, rep);
+    setStatus('🗑 Cleared performance analytics for this session');
+  } catch (e) {
+    setStatus('Clear error: ' + e);
+  }
+}
+
+window.addEventListener('beforeunload', () => {
+  stopMockCameraLoop();
+});
 
 initControl();
 </script>

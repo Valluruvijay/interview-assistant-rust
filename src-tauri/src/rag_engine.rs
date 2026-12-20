@@ -20,6 +20,19 @@ const LOCAL_EMBED_BATCH_SIZE: usize = 32;
 
 static INDEX_JOB_GEN: AtomicU64 = AtomicU64::new(0);
 static LOCAL_EMBEDDER: OnceLock<Mutex<Option<(PathBuf, TextEmbedding)>>> = OnceLock::new();
+static SHARED_ORT_ENV: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
+
+/// Returns the single process-wide ONNX Runtime Environment shared by FastEmbed RAG and Vision ONNX.
+pub fn shared_ort_environment() -> Result<ort::environment::Environment, String> {
+    SHARED_ORT_ENV
+        .get_or_init(|| {
+            ort::init()
+                .with_name("interview_assistant_ort")
+                .build()
+                .map_err(|e| format!("ONNX Runtime environment init failed: {e}"))
+        })
+        .clone()
+}
 
 pub fn cancel_active_indexing() {
     INDEX_JOB_GEN.fetch_add(1, Ordering::SeqCst);
@@ -69,6 +82,9 @@ pub fn prewarm_local_embedder_async(app_data_dir: PathBuf) {
                 let mut opts = TextInitOptions::new(EmbeddingModel::AllMiniLML6V2Q);
                 opts.cache_dir = cache_dir.clone();
                 opts.show_download_progress = false;
+                if let Ok(env) = shared_ort_environment() {
+                    opts.environment = Some(env);
+                }
                 if let Ok(model) = TextEmbedding::try_new(opts) {
                     *guard = Some((cache_dir, model));
                 }
@@ -96,6 +112,9 @@ fn embed_local_blocking(app_data_dir: &Path, texts: &[String]) -> Result<Vec<Vec
         let mut opts = TextInitOptions::new(EmbeddingModel::AllMiniLML6V2Q);
         opts.cache_dir = cache_dir.clone();
         opts.show_download_progress = false;
+        if let Ok(env) = shared_ort_environment() {
+            opts.environment = Some(env);
+        }
         let model = TextEmbedding::try_new(opts)
             .map_err(|e| format!("Local FastEmbed init failed: {e}"))?;
         *guard = Some((cache_dir, model));

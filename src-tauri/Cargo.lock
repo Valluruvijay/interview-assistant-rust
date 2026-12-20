@@ -2621,6 +2621,8 @@ dependencies = [
  "if-addrs",
  "image",
  "lopdf 0.48.0",
+ "ndarray",
+ "ort",
  "pdf-extract",
  "qrcode",
  "quick-xml 0.37.5",

@@ -966,6 +966,7 @@ async fn feature_docs_storage_migration_and_export_roundtrip() {
             time: Some("10:32".to_string()),
             ..Default::default()
         }],
+        ..Default::default()
     };
     store.save_session(session.clone()).expect("save session");
     let summaries = store.get_session_summaries();
@@ -1015,6 +1016,7 @@ async fn feature_docs_storage_migration_and_export_roundtrip() {
                 time: Some("12:01".to_string()),
                 ..Default::default()
             }],
+            ..Default::default()
         })
         .expect("save rotated session");
     let all_summaries = store.get_session_summaries();
@@ -1497,5 +1499,119 @@ fn feature_sqlite_fts5_incremental_chunk_diff_and_migration_persist() {
     assert!(reopened.get_reference_docs_cloned().is_empty());
     drop(reopened);
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn feature_analytics_rag_persistence_privacy_and_export() {
+    use crate::analytics::{compute_session_analytics, VisionRuntime};
+    use crate::export::{build_session_report_html, build_session_report_text};
+    use crate::models::{DeliveryMetrics, QaAiEvaluation, VideoBehaviorSummary};
+
+    // 1. Control UI & Overlay Stealth separation contracts
+    let ctrl_html = include_str!("../../ui/control.html");
+    let ov_html = include_str!("../../ui/overlay.html");
+    assert!(ctrl_html.contains("id=\"tabBtnAnalytics\""));
+    assert!(ctrl_html.contains("id=\"tab-analytics\""));
+    assert!(ctrl_html.contains("id=\"mockCoachDrawer\""));
+    assert!(ctrl_html.contains("Local RAM Only"));
+    assert!(ctrl_html.contains("stopMockCameraLoop"));
+    assert!(ctrl_html.contains("getTracks().forEach"));
+    // Overlay window must remain stealthy and lightweight with ZERO webcam or analytics bloat
+    assert!(!ov_html.contains("getUserMedia"));
+    assert!(!ov_html.contains("analyze_mock_frame"));
+
+    // 2. RAG telemetry + Mock Delivery + Vision metrics persist across restart cleanly
+    let dir = temp_test_dir("analytics_persist");
+    let store = StorageManager::new(&dir);
+    let sess = InterviewSession {
+        id: 888,
+        name: String::new(),
+        date: "2026-12-20T12:00:00Z".into(),
+        role: "Salesforce Architect".into(),
+        company: "Salesforce".into(),
+        qa: vec![SessionQaItem {
+            role: Some("interviewer".into()),
+            question: Some("How do you avoid SOQL limits?".into()),
+            answer: Some("Bulkify queries and cache static metadata.".into()),
+            rag_hit_count: Some(3),
+            rag_matched_docs: Some(vec!["Salesforce_Guide.pdf".into()]),
+            rag_confidence: Some("high".into()),
+            rag_strategy: Some("hybrid-bm25+vector".into()),
+            candidate_answer: Some("I bulkify triggers <script>alert(1)</script> and keep queries outside loops.".into()),
+            delivery: Some(DeliveryMetrics {
+                duration_sec: 12.0,
+                active_speaking_sec: 10.5,
+                word_count: 28,
+                wpm: 140.0,
+                filler_count: 1,
+                long_pause_count: 0,
+                avg_db: -21.0,
+                volume_stability_score: 92.0,
+                sentence_completion_pct: 94.0,
+                clarity_score: 91.5,
+                ..Default::default()
+            }),
+            video: Some(VideoBehaviorSummary {
+                enabled: true,
+                frames_analyzed: 40,
+                face_visibility_pct: 98.0,
+                eye_contact_pct: 85.0,
+                head_stability_pct: 90.0,
+                posture_stability_pct: 93.0,
+                look_away_events: 1,
+                excessive_movement_events: 0,
+                engagement_score: 90.2,
+                note: "Processed locally in RAM".into(),
+            }),
+            ai_review: Some(QaAiEvaluation {
+                overall_score: 88.0,
+                relevance_score: 90.0,
+                technical_accuracy_score: 89.0,
+                clarity_score: 91.0,
+                star_structure_score: 82.0,
+                rag_grounding_pct: 85.0,
+                answered_question: true,
+                coach_tip: "Add a specific governor limit number (100 SOQL).".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    store.save_session(sess.clone()).expect("save analytics session");
+    drop(store);
+
+    let reloaded = StorageManager::new(&dir);
+    let back = reloaded.get_session_by_index(0).expect("reload analytics session");
+    assert_eq!(back.qa[0].rag_hit_count, Some(3));
+    assert_eq!(back.qa[0].rag_matched_docs.as_deref(), Some(&["Salesforce_Guide.pdf".to_string()][..]));
+    assert_eq!(back.qa[0].delivery.as_ref().map(|d| d.wpm), Some(140.0));
+    assert_eq!(back.qa[0].video.as_ref().map(|v| v.eye_contact_pct), Some(85.0));
+
+    let rep = compute_session_analytics(&back);
+    assert_eq!(rep.rag_grounding_pct, 100.0);
+    assert_eq!(rep.avg_wpm, 140.0);
+    assert_eq!(rep.eye_contact_pct, Some(85.0));
+    assert!(rep.overall_score > 80.0);
+
+    // 3. Reports include analytics safely escaped
+    let mut with_rep = back.clone();
+    with_rep.session_report = Some(rep);
+    let txt = build_session_report_text(&with_rep);
+    assert!(txt.contains("PERFORMANCE ANALYTICS"));
+    assert!(txt.contains("Salesforce_Guide.pdf"));
+    let html = build_session_report_html(&with_rep);
+    assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert!(!html.contains("<script>alert(1)</script>"));
+    assert!(html.contains("Eye Contact"));
+
+    // 4. VisionRuntime starts unloaded and stays clean after unload
+    let mut vis = VisionRuntime::default();
+    assert!(!vis.is_loaded());
+    vis.unload();
+    assert!(!vis.is_loaded());
+
+    drop(reloaded);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -667,7 +667,9 @@ mod tests {
                     time: None,
                     duration_sec: Some(1.2),
                     screenshot: None,
+                    ..Default::default()
                 }],
+                ..Default::default()
             })
             .expect("save session failed");
         }

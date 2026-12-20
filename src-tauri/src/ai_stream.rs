@@ -186,7 +186,7 @@ impl AiOrchestrator {
             mobile.on_answer_chunk(mock);
             let _ = app.emit("answer-done", json!({ "totalSec": 0.2, "answer": mock, "question": question }));
             mobile.on_answer_done();
-            persist_turn(&storage, session_id, &session_date, &settings, req.history_qa, question, mock.to_string(), 0.2, req.screenshot_path);
+            persist_turn(&storage, session_id, &session_date, &settings, req.history_qa, question, mock.to_string(), 0.2, req.screenshot_path, None);
             return;
         }
 
@@ -319,7 +319,17 @@ impl AiOrchestrator {
                     "question": question
                 }));
                 mobile.on_answer_done();
-                persist_turn(&storage, session_id, &session_date, &settings, req.history_qa, question, final_answer, elapsed_sec, req.screenshot_path);
+                let rag_meta = if settings.rag_enabled && !ref_docs.is_empty() {
+                    Some((
+                        rag_outcome.hits.len(),
+                        rag_outcome.matched_docs.clone(),
+                        rag_outcome.confidence.clone(),
+                        rag_outcome.strategy.clone(),
+                    ))
+                } else {
+                    None
+                };
+                persist_turn(&storage, session_id, &session_date, &settings, req.history_qa, question, final_answer, elapsed_sec, req.screenshot_path, rag_meta);
             }
             Err(err_msg) => {
                 let display = format!("\n\n⚠ **API Error**: {err_msg}\n*(Verify your API key and selected model)*");
@@ -823,6 +833,116 @@ impl AiOrchestrator {
         }
         resp.json::<Value>().await.map_err(|e| e.to_string())
     }
+
+    /// Non-streaming prompt completion reusing active provider routing, keys, and HTTP 400 healing.
+    pub async fn complete_prompt(
+        &self,
+        settings: &AppSettings,
+        sys_prompt: &str,
+        user_prompt: &str,
+        max_tokens_override: Option<u32>,
+    ) -> Result<String, String> {
+        let mut s = settings.clone();
+        s.chatgpt_responses = false;
+        let provider = if s.provider == "zai" {
+            "cerebras".to_string()
+        } else if s.provider.is_empty() {
+            "chatgpt".to_string()
+        } else {
+            s.provider.clone()
+        };
+        let api_key = resolve_provider_key(&s, &provider);
+        if api_key.trim().is_empty() {
+            return Err(format!(
+                "Missing {} API key. Add your key in AI Models & STT settings.",
+                provider.to_uppercase()
+            ));
+        }
+        let model = default_model_for(&s, &provider);
+        let (mut endpoint, mut body, gemini_auth) =
+            build_request_spec(&s, &provider, &model, sys_prompt, &[], user_prompt, &[]);
+        if gemini_auth {
+            endpoint = endpoint.replace(":streamGenerateContent?alt=sse", ":generateContent");
+            if let Some(mt) = max_tokens_override {
+                let capped = mt.clamp(128, 4096);
+                if let Some(gc) = body.get_mut("generationConfig").and_then(|v| v.as_object_mut()) {
+                    gc.insert("maxOutputTokens".to_string(), json!(capped));
+                }
+            }
+        } else if let Some(obj) = body.as_object_mut() {
+            obj.insert("stream".to_string(), json!(false));
+            obj.remove("stream_options");
+            if let Some(mt) = max_tokens_override {
+                let capped = mt.clamp(128, 4096);
+                if obj.contains_key("max_completion_tokens") {
+                    obj.insert("max_completion_tokens".to_string(), json!(capped));
+                } else {
+                    obj.insert("max_tokens".to_string(), json!(capped));
+                }
+            }
+        }
+
+        let mut param_retries = 0usize;
+        loop {
+            let res = tokio::time::timeout(
+                std::time::Duration::from_secs(35),
+                self.send_spec_request(&endpoint, &body, &api_key, gemini_auth),
+            )
+            .await
+            .map_err(|_| format!("{model} analytics request timed out"))?
+            .map_err(|e| format!("Network error ({model}): {e}"))?;
+
+            if res.status().as_u16() == 400 && param_retries < 3 {
+                let txt = res.text().await.unwrap_or_default();
+                if strip_unsupported_param(&mut body, &txt) {
+                    param_retries += 1;
+                    continue;
+                }
+                return Err(format!(
+                    "HTTP 400 Bad Request: {}",
+                    txt.chars().take(280).collect::<String>()
+                ));
+            }
+
+            if !res.status().is_success() {
+                let code = res.status();
+                let txt = res.text().await.unwrap_or_default();
+                return Err(format!(
+                    "HTTP {code}: {}",
+                    txt.chars().take(280).collect::<String>()
+                ));
+            }
+
+            let data: Value = res
+                .json()
+                .await
+                .map_err(|e| format!("Invalid JSON from {model}: {e}"))?;
+
+            let content = if gemini_auth {
+                data.pointer("/candidates/0/content/parts")
+                    .and_then(|v| v.as_array())
+                    .map(|parts| {
+                        parts
+                            .iter()
+                            .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
+                            .collect::<Vec<_>>()
+                            .join("")
+                    })
+                    .unwrap_or_default()
+            } else {
+                data.pointer("/choices/0/message/content")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string()
+            };
+
+            let cleaned = strip_think_blocks(&content);
+            if cleaned.is_empty() {
+                return Err(format!("{model} returned an empty response."));
+            }
+            return Ok(cleaned);
+        }
+    }
 }
 
 fn build_answer_depth_policy(depth: &str, intent: &str) -> &'static str {
@@ -1171,7 +1291,12 @@ fn persist_turn(
     answer: String,
     duration_sec: f64,
     screenshot: Option<String>,
+    rag_meta: Option<(usize, Vec<String>, String, String)>,
 ) {
+    let (rag_hit_count, rag_matched_docs, rag_confidence, rag_strategy) = match rag_meta {
+        Some((hits, docs, conf, strat)) => (Some(hits), Some(docs), Some(conf), Some(strat)),
+        None => (None, None, None, None),
+    };
     history.push(SessionQaItem {
         role: Some("interviewer".to_string()),
         text: None,
@@ -1180,6 +1305,11 @@ fn persist_turn(
         time: Some(Utc::now().to_rfc3339()),
         duration_sec: Some(duration_sec),
         screenshot,
+        rag_hit_count,
+        rag_matched_docs,
+        rag_confidence,
+        rag_strategy,
+        ..Default::default()
     });
     let sess = InterviewSession {
         id: session_id,
@@ -1188,6 +1318,7 @@ fn persist_turn(
         role: settings.setup_role.clone(),
         company: settings.setup_company.clone(),
         qa: history,
+        ..Default::default()
     };
     let _ = storage.save_session(sess);
 }

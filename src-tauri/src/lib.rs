@@ -1,4 +1,5 @@
 mod ai_stream;
+mod analytics;
 mod audio_stt;
 mod docs_parser;
 mod export;
@@ -24,13 +25,19 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use ai_stream::{default_model_for, AiOrchestrator, AskQuestionRequest};
+use analytics::{
+    compute_session_analytics, evaluate_qa_with_ai, generate_mock_question_with_ai,
+    generate_session_report_with_ai, vision_cache_dir, vision_models_status, AnalyticsEngine,
+    MockQuestionPayload, VideoFrameFeedback, VisionModelsStatus,
+};
 use audio_stt::{list_audio_devices, AudioSttEngine, SttStatusPayload};
 use docs_parser::{decode_base64_payload, parse_reference_bytes, parse_reference_file_path};
 use export::{build_session_export_filename, export_session_to_path};
 use mobile_mirror::{MobileAction, MobileMirror};
 use models::{
     AppSettings, AudioDeviceList, DisplayInfo, InterviewSession, MobileMirrorInfo,
-    RagRetrievalOutcome, ReferenceDocSummary, SessionQaItem, SessionSummary, StagedScreenshot,
+    RagRetrievalOutcome, ReferenceDocSummary, SessionAnalyticsReport, SessionQaItem,
+    SessionSummary, StagedScreenshot,
 };
 use storage::{build_session_name, StorageManager};
 use win32_stealth::{
@@ -43,6 +50,7 @@ pub struct AppState {
     pub ai: Arc<AiOrchestrator>,
     pub mobile: Arc<MobileMirror>,
     pub audio: Arc<AudioSttEngine>,
+    pub analytics: Arc<AnalyticsEngine>,
     pub screenshot_seq: AtomicU64,
     pub session_id: Mutex<u64>,
     pub session_date: Mutex<String>,
@@ -547,6 +555,9 @@ fn minimize_control(app: AppHandle) {
 #[tauri::command]
 async fn close_app(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     state.ai.abort_active();
+    if let Ok(mut g) = state.analytics.vision.lock() {
+        g.unload();
+    }
     state
         .audio
         .stop_listening(&app, &state.storage, &state.mobile);
@@ -650,9 +661,46 @@ fn clear_live_session_buffers(app: &AppHandle, state: &AppState) {
 }
 
 fn finish_interview_session(app: &AppHandle, state: &AppState) {
+    let flushed_delivery = state.audio.flush_real_delivery_snapshot();
+    if let Ok(mut g) = state.analytics.vision.lock() {
+        g.unload();
+    }
     state
         .audio
         .stop_listening(app, &state.storage, &state.mobile);
+    if let Some((cand_text, delivery)) = flushed_delivery {
+        let (sid, sdate) = state.current_session_meta();
+        let s = state.storage.get_settings();
+        let mut qa = state.storage.get_session_qa_by_id(sid);
+        if let Some(last_qa) = qa
+            .iter_mut()
+            .rev()
+            .find(|item| item.role.as_deref() != Some("candidate"))
+        {
+            if !cand_text.trim().is_empty() {
+                last_qa.candidate_answer = Some(cand_text);
+            }
+            last_qa.delivery = Some(delivery);
+        } else {
+            qa.push(SessionQaItem {
+                role: Some("candidate".to_string()),
+                text: Some(cand_text.clone()),
+                candidate_answer: Some(cand_text),
+                delivery: Some(delivery),
+                time: Some(Utc::now().to_rfc3339()),
+                ..Default::default()
+            });
+        }
+        let _ = state.storage.save_session(InterviewSession {
+            id: sid,
+            name: String::new(),
+            date: sdate,
+            role: s.setup_role,
+            company: s.setup_company,
+            qa,
+            ..Default::default()
+        });
+    }
     clear_live_session_buffers(app, state);
     let s = state.storage.get_settings();
     let (ended_id, next_id, next_date, next_name) = state.rotate_session(&s.setup_company);
@@ -1110,6 +1158,7 @@ fn save_candidate_note(state: State<AppState>, text: String) -> Result<(), Strin
         time: Some(Utc::now().to_rfc3339()),
         duration_sec: None,
         screenshot: None,
+        ..Default::default()
     });
     state.storage.save_session(InterviewSession {
         id: sid,
@@ -1118,6 +1167,7 @@ fn save_candidate_note(state: State<AppState>, text: String) -> Result<(), Strin
         role: s.setup_role,
         company: s.setup_company,
         qa,
+        ..Default::default()
     })
 }
 
@@ -1217,6 +1267,296 @@ fn sync_follow_up_mode(state: State<AppState>, follow_up: bool) {
     state
         .mobile
         .update_state_patch(json!({ "followUp": follow_up }));
+}
+
+#[tauri::command]
+fn set_real_delivery_tracking(state: State<AppState>, enabled: bool) {
+    state.audio.set_real_delivery_tracking(enabled);
+}
+
+#[tauri::command]
+fn get_vision_models_status(state: State<AppState>) -> VisionModelsStatus {
+    vision_models_status(&state.storage.data_dir)
+}
+
+#[tauri::command]
+async fn prepare_vision_models(state: State<'_, AppState>) -> Result<VisionModelsStatus, String> {
+    state
+        .analytics
+        .ensure_vision_ready(&state.storage.data_dir, &state.ai.http)
+        .await
+}
+
+#[tauri::command]
+fn clear_vision_model_cache(state: State<AppState>) -> Result<VisionModelsStatus, String> {
+    if let Ok(mut g) = state.analytics.vision.lock() {
+        g.unload();
+        g.tracker.reset();
+    }
+    let dir = vision_cache_dir(&state.storage.data_dir);
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).map_err(|e| format!("Failed clearing vision cache: {e}"))?;
+    }
+    Ok(vision_models_status(&state.storage.data_dir))
+}
+
+#[tauri::command]
+async fn generate_mock_question(
+    state: State<'_, AppState>,
+    topic: Option<String>,
+    difficulty: Option<String>,
+) -> Result<MockQuestionPayload, String> {
+    generate_mock_question_with_ai(&state.storage, &state.ai, topic, difficulty).await
+}
+
+#[tauri::command]
+async fn start_mock_answer(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    with_camera: bool,
+) -> Result<(), String> {
+    if with_camera {
+        state
+            .analytics
+            .ensure_vision_ready(&state.storage.data_dir, &state.ai.http)
+            .await?;
+        if let Ok(mut g) = state.analytics.vision.lock() {
+            g.tracker.reset();
+        }
+    } else if let Ok(mut g) = state.analytics.vision.lock() {
+        g.unload();
+        g.tracker.reset();
+    }
+    state.refresh_session_start_if_empty();
+    state.audio.start_mock_listening(
+        app,
+        Arc::clone(&state.storage),
+        Arc::clone(&state.mobile),
+    )
+}
+
+#[tauri::command]
+async fn analyze_mock_frame(
+    state: State<'_, AppState>,
+    frame_data_uri: String,
+) -> Result<VideoFrameFeedback, String> {
+    let vis = Arc::clone(&state.analytics.vision);
+    let data_dir = state.storage.data_dir.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut g = vis.lock().map_err(|_| "Vision analyzer lock poisoned".to_string())?;
+        g.analyze_jpeg_data_uri(&data_dir, &frame_data_uri)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn unload_mock_vision(state: State<AppState>) {
+    if let Ok(mut g) = state.analytics.vision.lock() {
+        g.unload();
+    }
+}
+
+#[tauri::command]
+async fn stop_mock_answer(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    question: String,
+    rag_docs: Option<Vec<String>>,
+    evaluate_now: Option<bool>,
+) -> Result<Value, String> {
+    let (candidate_answer, delivery) =
+        state
+            .audio
+            .stop_mock_listening(&app, &state.storage, &state.mobile);
+
+    let video_summary = {
+        let mut g = state
+            .analytics
+            .vision
+            .lock()
+            .map_err(|_| "Vision lock poisoned".to_string())?;
+        let sum = g.tracker.summary();
+        g.unload();
+        if sum.enabled && sum.frames_analyzed > 0 {
+            Some(sum)
+        } else {
+            None
+        }
+    };
+
+    let clean_q = question.trim().to_string();
+    let docs = rag_docs.unwrap_or_default();
+
+    let (ai_review, eval_err) = if evaluate_now.unwrap_or(true) && !candidate_answer.trim().is_empty() {
+        match evaluate_qa_with_ai(
+            &state.storage,
+            &state.ai,
+            &clean_q,
+            &candidate_answer,
+            Some(&delivery),
+            video_summary.as_ref(),
+            &docs,
+        )
+        .await
+        {
+            Ok(ev) => (Some(ev), None),
+            Err(e) => (None, Some(e)),
+        }
+    } else {
+        (None, None)
+    };
+
+    let (sid, sdate) = state.current_session_meta();
+    let s = state.storage.get_settings();
+    let mut qa = state.storage.get_session_qa_by_id(sid);
+
+    let sample_or_note = ai_review
+        .as_ref()
+        .map(|ev| ev.improved_sample_answer.trim())
+        .filter(|t| !t.is_empty())
+        .unwrap_or("Mock Interview Practice turn (see Coaching & Analytics panel).")
+        .to_string();
+
+    let item = SessionQaItem {
+        role: Some("interviewer".to_string()),
+        text: None,
+        question: Some(if clean_q.is_empty() {
+            "Mock Practice Response".to_string()
+        } else {
+            clean_q
+        }),
+        answer: Some(sample_or_note),
+        time: Some(Utc::now().to_rfc3339()),
+        duration_sec: Some(delivery.duration_sec),
+        screenshot: None,
+        rag_hit_count: if docs.is_empty() { None } else { Some(docs.len()) },
+        rag_matched_docs: if docs.is_empty() { None } else { Some(docs) },
+        rag_confidence: None,
+        rag_strategy: Some("mock-coach".to_string()),
+        candidate_answer: Some(candidate_answer),
+        delivery: Some(delivery),
+        video: video_summary,
+        ai_review,
+    };
+    qa.push(item.clone());
+    let qa_index = qa.len().saturating_sub(1);
+
+    let updated = InterviewSession {
+        id: sid,
+        name: String::new(),
+        date: sdate,
+        role: s.setup_role,
+        company: s.setup_company,
+        qa,
+        ..Default::default()
+    };
+    state.storage.save_session(updated.clone())?;
+    let session_index = state
+        .storage
+        .get_session_summaries()
+        .iter()
+        .position(|x| x.id == sid)
+        .unwrap_or(0);
+    let persisted = state
+        .storage
+        .get_session_by_index(session_index)
+        .unwrap_or(updated);
+
+    Ok(json!({
+        "session": persisted,
+        "sessionIndex": session_index,
+        "qaIndex": qa_index,
+        "item": item,
+        "evalError": eval_err,
+    }))
+}
+
+#[tauri::command]
+async fn evaluate_mock_qa(
+    state: State<'_, AppState>,
+    session_index: usize,
+    qa_index: usize,
+) -> Result<InterviewSession, String> {
+    let mut sess = state
+        .storage
+        .get_session_by_index(session_index)
+        .ok_or_else(|| "Session not found".to_string())?;
+    let item = sess
+        .qa
+        .get(qa_index)
+        .cloned()
+        .ok_or_else(|| "Question index out of range".to_string())?;
+    let q_txt = item
+        .question
+        .clone()
+        .or(item.text.clone())
+        .unwrap_or_else(|| "Interview question".to_string());
+    let cand_txt = item
+        .candidate_answer
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .or(item.answer.clone())
+        .unwrap_or_default();
+    if cand_txt.trim().is_empty() {
+        return Err("No candidate spoken transcript recorded for this item.".to_string());
+    }
+    let docs = item.rag_matched_docs.clone().unwrap_or_default();
+    let ev = evaluate_qa_with_ai(
+        &state.storage,
+        &state.ai,
+        &q_txt,
+        &cand_txt,
+        item.delivery.as_ref(),
+        item.video.as_ref(),
+        &docs,
+    )
+    .await?;
+    if let Some(slot) = sess.qa.get_mut(qa_index) {
+        slot.ai_review = Some(ev);
+    }
+    sess.session_report = Some(compute_session_analytics(&sess));
+    state.storage.save_session(sess.clone())?;
+    Ok(sess)
+}
+
+#[tauri::command]
+fn get_computed_session_analytics(
+    state: State<AppState>,
+    session_index: usize,
+) -> Result<SessionAnalyticsReport, String> {
+    let sess = state
+        .storage
+        .get_session_by_index(session_index)
+        .ok_or_else(|| "Session not found".to_string())?;
+    Ok(compute_session_analytics(&sess))
+}
+
+#[tauri::command]
+async fn generate_session_analytics_report(
+    state: State<'_, AppState>,
+    session_index: usize,
+) -> Result<InterviewSession, String> {
+    generate_session_report_with_ai(&state.storage, &state.ai, session_index).await
+}
+
+#[tauri::command]
+fn clear_session_analytics(
+    state: State<AppState>,
+    session_index: usize,
+) -> Result<InterviewSession, String> {
+    let mut sess = state
+        .storage
+        .get_session_by_index(session_index)
+        .ok_or_else(|| "Session not found".to_string())?;
+    for item in &mut sess.qa {
+        item.delivery = None;
+        item.video = None;
+        item.ai_review = None;
+    }
+    sess.session_report = None;
+    state.storage.save_session(sess.clone())?;
+    Ok(sess)
 }
 
 // ── Global Shortcuts + Background Pumps ───────────────────────────────────────
@@ -1583,6 +1923,8 @@ pub fn run() {
             });
             let mobile = Arc::new(mobile);
             let audio = Arc::new(AudioSttEngine::new());
+            let analytics = Arc::new(AnalyticsEngine::new());
+            audio.attach_speech_tracker(Arc::clone(&analytics.speech));
 
             // Wire Auto-Send callback from WASAPI STT silence trigger directly into AI streaming
             let handle_auto = app.handle().clone();
@@ -1621,6 +1963,7 @@ pub fn run() {
                 ai,
                 mobile: Arc::clone(&mobile),
                 audio,
+                analytics,
                 screenshot_seq: AtomicU64::new(1),
                 session_id: Mutex::new(Utc::now().timestamp_millis().max(1) as u64),
                 session_date: Mutex::new(Utc::now().to_rfc3339()),
@@ -1645,6 +1988,9 @@ pub fn run() {
                         api.prevent_close();
                         let st = app_ctrl.state::<AppState>();
                         st.ai.abort_active();
+                        if let Ok(mut g) = st.analytics.vision.lock() {
+                            g.unload();
+                        }
                         st.audio
                             .stop_listening(&app_ctrl, &st.storage, &st.mobile);
                         let mobile_stop = Arc::clone(&st.mobile);
@@ -1763,7 +2109,20 @@ pub fn run() {
             stop_mobile_mirror,
             get_mobile_mirror_info,
             regenerate_mobile_token,
-            sync_follow_up_mode
+            sync_follow_up_mode,
+            set_real_delivery_tracking,
+            get_vision_models_status,
+            prepare_vision_models,
+            clear_vision_model_cache,
+            generate_mock_question,
+            start_mock_answer,
+            analyze_mock_frame,
+            unload_mock_vision,
+            stop_mock_answer,
+            evaluate_mock_qa,
+            get_computed_session_analytics,
+            generate_session_analytics_report,
+            clear_session_analytics
         ])
         .run(tauri::generate_context!())
         .expect("error while running Interview Assistant Rust application");

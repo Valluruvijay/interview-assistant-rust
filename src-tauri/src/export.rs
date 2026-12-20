@@ -73,6 +73,21 @@ pub fn build_session_report_text(session: &InterviewSession) -> String {
         "=".repeat(60)
     );
 
+    if let Some(rep) = &session.session_report {
+        out.push_str(&format!(
+            "PERFORMANCE ANALYTICS\nOverall: {}/100 | Answer Quality: {}/100 | Delivery: {}/100 | RAG Grounded: {}%\nWPM: {} | Fillers: {} | Long Pauses: {}\n",
+            rep.overall_score, rep.answer_quality_score, rep.speaking_delivery_score, rep.rag_grounding_pct,
+            rep.avg_wpm, rep.total_fillers, rep.total_long_pauses
+        ));
+        if let (Some(eye), Some(pos)) = (rep.eye_contact_pct, rep.posture_stability_pct) {
+            out.push_str(&format!("Camera Eye Contact: {eye}% | Posture Stability: {pos}%\n"));
+        }
+        if !rep.executive_summary.trim().is_empty() {
+            out.push_str(&format!("Coach Summary: {}\n", rep.executive_summary.trim()));
+        }
+        out.push_str(&format!("{}\n\n", "=".repeat(60)));
+    }
+
     let mut last_ts = None;
     let mut q_num = 0usize;
     for (idx, item) in session.qa.iter().enumerate() {
@@ -92,11 +107,33 @@ pub fn build_session_report_text(session: &InterviewSession) -> String {
             .map(|d| format!(" [⏱ {d}s response time]"))
             .unwrap_or_default();
         out.push_str(&format!(
-            "Q{q_num}{badge}: {}\n\nA: {}\n\n{}\n\n",
+            "Q{q_num}{badge}: {}\n\nA: {}\n",
             item.question.as_deref().unwrap_or(""),
             item.answer.as_deref().unwrap_or(""),
-            "-".repeat(40)
         ));
+        if let Some(ca) = item.candidate_answer.as_deref().filter(|s| !s.trim().is_empty()) {
+            out.push_str(&format!("\nSpoken Practice Answer: {ca}\n"));
+        }
+        if let Some(d) = &item.delivery {
+            out.push_str(&format!(
+                "[Speaking: {} WPM · {} fillers · {} long pauses · Clarity {}%]\n",
+                d.wpm, d.filler_count, d.long_pause_count, d.clarity_score
+            ));
+        }
+        if let Some(v) = &item.video {
+            if v.enabled {
+                out.push_str(&format!(
+                    "[Body Language: Eye Contact {}% · Posture {}% · Face Visible {}%]\n",
+                    v.eye_contact_pct, v.posture_stability_pct, v.face_visibility_pct
+                ));
+            }
+        }
+        if let Some(docs) = &item.rag_matched_docs {
+            if !docs.is_empty() {
+                out.push_str(&format!("[RAG Grounding Docs: {}]\n", docs.join(", ")));
+            }
+        }
+        out.push_str(&format!("\n{}\n\n", "-".repeat(40)));
     }
     out
 }
@@ -172,8 +209,38 @@ pub fn build_session_report_html(session: &InterviewSession) -> String {
             }
         }
 
+        let mut extras_html = String::new();
+        if let Some(ca) = item.candidate_answer.as_deref().filter(|s| !s.trim().is_empty()) {
+            extras_html.push_str(&format!(
+                r#"<div class="meta-line"><b>🗣 Spoken Answer:</b> {}</div>"#,
+                esc_html(ca)
+            ));
+        }
+        if let Some(d) = &item.delivery {
+            extras_html.push_str(&format!(
+                r#"<div class="meta-line"><b>🎙 Delivery:</b> {} WPM · {} fillers · {} long pauses · Clarity {}%</div>"#,
+                d.wpm, d.filler_count, d.long_pause_count, d.clarity_score
+            ));
+        }
+        if let Some(v) = &item.video {
+            if v.enabled {
+                extras_html.push_str(&format!(
+                    r#"<div class="meta-line"><b>📷 Camera:</b> Eye Contact {}% · Posture {}% · Face Visible {}%</div>"#,
+                    v.eye_contact_pct, v.posture_stability_pct, v.face_visibility_pct
+                ));
+            }
+        }
+        if let Some(docs) = &item.rag_matched_docs {
+            if !docs.is_empty() {
+                extras_html.push_str(&format!(
+                    r#"<div class="meta-line"><b>📚 RAG Docs:</b> {}</div>"#,
+                    esc_html(&docs.join(", "))
+                ));
+            }
+        }
+
         cards.push_str(&format!(
-            r#"<div class="card"><div class="q-box"><div class="q-head"><span class="label">🎤 Question {q_num}</span>{dur_badge}</div><div class="q-text">{}</div>{shots_html}</div><div class="a-box"><div class="a-label">🤖 AI Answer</div><div class="a-text">{}</div></div></div>"#,
+            r#"<div class="card"><div class="q-box"><div class="q-head"><span class="label">🎤 Question {q_num}</span>{dur_badge}</div><div class="q-text">{}</div>{shots_html}</div><div class="a-box"><div class="a-label">🤖 AI Answer / Reference</div><div class="a-text">{}</div>{extras_html}</div></div>"#,
             esc_html(item.question.as_deref().unwrap_or("")),
             esc_html(item.answer.as_deref().unwrap_or("")),
         ));
@@ -197,8 +264,11 @@ pub fn build_session_report_html(session: &InterviewSession) -> String {
         .q-text,.a-text{{white-space:pre-wrap;word-break:break-word;}}
         .shot-img{{max-width:100%;max-height:320px;border-radius:6px;margin-top:6px;border:1px solid #cbd5e1;}}
         .shot-meta{{font-size:10.5px;color:#64748b;margin-top:4px;}}
+        .meta-line{{font-size:11px;color:#334155;margin-top:6px;padding-top:5px;border-top:1px dashed #e2e8f0;}}
+        .analytics-banner{{border:1px solid #99f6e4;background:#f0fdfa;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:11.5px;}}
         </style></head><body>
         <div class="header"><h1>{}</h1><div class="meta"><span>Role: {}</span><span>Company: {}</span><span>Interactions: {}</span></div></div>
+        {}
         {cards}
         </body></html>"#,
         esc_html(&title),
@@ -206,6 +276,16 @@ pub fn build_session_report_html(session: &InterviewSession) -> String {
         esc_html(if session.role.is_empty() { "General" } else { &session.role }),
         esc_html(if session.company.trim().is_empty() { "N/A" } else { session.company.trim() }),
         session.qa.len(),
+        session.session_report.as_ref().map(|r| format!(
+            r#"<div class="analytics-banner"><b>📊 Performance Analytics:</b> Overall <b>{}/100</b> · Quality <b>{}/100</b> · Delivery <b>{}/100</b> ({} WPM, {} fillers) · RAG Grounding <b>{}%</b>{}</div>"#,
+            r.overall_score,
+            r.answer_quality_score,
+            r.speaking_delivery_score,
+            r.avg_wpm,
+            r.total_fillers,
+            r.rag_grounding_pct,
+            r.eye_contact_pct.map(|e| format!(" · Eye Contact <b>{e}%</b>")).unwrap_or_default(),
+        )).unwrap_or_default(),
     )
 }
 
@@ -341,7 +421,9 @@ mod tests {
                 time: Some("2026-12-12T10:00:05Z".into()),
                 duration_sec: Some(1.4),
                 screenshot: None,
+                ..Default::default()
             }],
+            ..Default::default()
         };
 
         assert_eq!(build_session_export_filename(&sess), "Stripe---Sat-12-Dec");

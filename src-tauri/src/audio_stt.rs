@@ -14,8 +14,9 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::Message;
 
+use crate::analytics::SpeechDeliveryTracker;
 use crate::mobile_mirror::MobileMirror;
-use crate::models::{AppSettings, AudioDeviceItem, AudioDeviceList};
+use crate::models::{AppSettings, AudioDeviceItem, AudioDeviceList, DeliveryMetrics};
 use crate::storage::StorageManager;
 
 const TARGET_SAMPLE_RATE: u32 = 16_000;
@@ -472,6 +473,9 @@ pub struct AudioSttEngine {
     last_loud_ms: Arc<AtomicU64>,
     interviewer_speaking: Arc<AtomicBool>,
     long_q_mode: AtomicBool,
+    mock_mode: Arc<AtomicBool>,
+    track_delivery_live: Arc<AtomicBool>,
+    speech_tracker: Mutex<Option<Arc<Mutex<SpeechDeliveryTracker>>>>,
     transcripts: Arc<Mutex<TranscriptBuffer>>,
     stop_tx: Mutex<Option<watch::Sender<bool>>>,
     audio_cmd_tx: Mutex<Option<std::sync::mpsc::Sender<AudioThreadCmd>>>,
@@ -535,6 +539,9 @@ impl AudioSttEngine {
             last_loud_ms: Arc::new(AtomicU64::new(0)),
             interviewer_speaking: Arc::new(AtomicBool::new(false)),
             long_q_mode: AtomicBool::new(false),
+            mock_mode: Arc::new(AtomicBool::new(false)),
+            track_delivery_live: Arc::new(AtomicBool::new(false)),
+            speech_tracker: Mutex::new(None),
             transcripts: Arc::new(Mutex::new(TranscriptBuffer::default())),
             stop_tx: Mutex::new(None),
             audio_cmd_tx: Mutex::new(None),
@@ -692,6 +699,64 @@ impl AudioSttEngine {
         }
     }
 
+    pub fn attach_speech_tracker(&self, tracker: Arc<Mutex<SpeechDeliveryTracker>>) {
+        if let Ok(mut slot) = self.speech_tracker.lock() {
+            *slot = Some(tracker);
+        }
+    }
+
+    pub fn set_real_delivery_tracking(&self, enabled: bool) {
+        self.track_delivery_live.store(enabled, Ordering::Relaxed);
+    }
+
+    pub fn is_mock_mode(&self) -> bool {
+        self.mock_mode.load(Ordering::Relaxed)
+    }
+
+    pub fn start_mock_listening(
+        self: &Arc<Self>,
+        app: AppHandle,
+        storage: Arc<StorageManager>,
+        mobile: Arc<MobileMirror>,
+    ) -> Result<(), String> {
+        self.start_listening_inner(app, storage, mobile, true)
+    }
+
+    pub fn stop_mock_listening(
+        &self,
+        app: &AppHandle,
+        storage: &StorageManager,
+        mobile: &MobileMirror,
+    ) -> (String, DeliveryMetrics) {
+        self.mock_mode.store(false, Ordering::Relaxed);
+        self.stop_listening(app, storage, mobile);
+        let now = now_ms();
+        if let Ok(slot) = self.speech_tracker.lock() {
+            if let Some(tr) = slot.as_ref() {
+                if let Ok(mut g) = tr.lock() {
+                    return g.stop(now);
+                }
+            }
+        }
+        (String::new(), DeliveryMetrics::default())
+    }
+
+    pub fn flush_real_delivery_snapshot(&self) -> Option<(String, DeliveryMetrics)> {
+        let now = now_ms();
+        let slot = self.speech_tracker.lock().ok()?;
+        let tr = slot.as_ref()?;
+        let mut g = tr.lock().ok()?;
+        if !g.is_active() {
+            return None;
+        }
+        let res = g.stop(now);
+        if res.0.trim().is_empty() && res.1.word_count == 0 {
+            None
+        } else {
+            Some(res)
+        }
+    }
+
     fn emit_status(&self, app: &AppHandle, storage: &StorageManager, err: &str) {
         let settings = storage.get_settings();
         let mic_label = self
@@ -718,6 +783,7 @@ impl AudioSttEngine {
     pub fn stop_listening(&self, app: &AppHandle, storage: &StorageManager, mobile: &MobileMirror) {
         self.listening.store(false, Ordering::Relaxed);
         self.paused.store(false, Ordering::Relaxed);
+        self.mock_mode.store(false, Ordering::Relaxed);
         self.interviewer_speaking.store(false, Ordering::Relaxed);
         if let Ok(mut tx_opt) = self.stop_tx.lock() {
             if let Some(tx) = tx_opt.take() {
@@ -738,6 +804,16 @@ impl AudioSttEngine {
         app: AppHandle,
         storage: Arc<StorageManager>,
         mobile: Arc<MobileMirror>,
+    ) -> Result<(), String> {
+        self.start_listening_inner(app, storage, mobile, false)
+    }
+
+    fn start_listening_inner(
+        self: &Arc<Self>,
+        app: AppHandle,
+        storage: Arc<StorageManager>,
+        mobile: Arc<MobileMirror>,
+        mock_mode: bool,
     ) -> Result<(), String> {
         self.stop_listening(&app, &storage, &mobile);
         ensure_tls_crypto_provider();
@@ -771,7 +847,31 @@ impl AudioSttEngine {
         }
 
         let practice_mode = settings.practice_mode;
-        let (capture_mic, capture_sys) = select_capture_channels(practice_mode);
+        let track_del = !mock_mode && !practice_mode && self.track_delivery_live.load(Ordering::Relaxed);
+        let (capture_mic, capture_sys) = if mock_mode {
+            (true, false)
+        } else if track_del {
+            (true, true)
+        } else {
+            select_capture_channels(practice_mode)
+        };
+        if mock_mode || track_del {
+            let now = now_ms();
+            if let Ok(slot) = self.speech_tracker.lock() {
+                if let Some(tr) = slot.as_ref() {
+                    if let Ok(mut g) = tr.lock() {
+                        g.start(now);
+                    }
+                }
+            }
+            if mock_mode {
+                if let Ok(mut t) = self.transcripts.lock() {
+                    t.candidate_final.clear();
+                    t.candidate_interim.clear();
+                }
+            }
+        }
+        self.mock_mode.store(mock_mode, Ordering::Relaxed);
         let selected_mic = settings.selected_mic_device_id.clone();
         let selected_sys = settings.selected_sys_device_id.clone();
         let mic_rms_bits = self.mic_rms_bits.clone();
@@ -974,8 +1074,11 @@ impl AudioSttEngine {
                             mic_label = label;
                         }
                         Err(e) => {
-                            let _ = init_tx.send(Err(e));
-                            return;
+                            if !capture_sys {
+                                let _ = init_tx.send(Err(e));
+                                return;
+                            }
+                            mic_label = format!("Mic Analytics Skipped ({e})");
                         }
                     }
                 }
@@ -1030,7 +1133,40 @@ impl AudioSttEngine {
         self.paused.store(false, Ordering::Relaxed);
         self.last_loud_ms.store(now_ms(), Ordering::Relaxed);
 
-        if capture_mic {
+        if mock_mode {
+            self.spawn_stt_worker(
+                app.clone(),
+                storage.clone(),
+                mobile.clone(),
+                "candidate".to_string(),
+                engine_id,
+                api_key,
+                mic_rx,
+                stop_rx.clone(),
+            );
+            drop(sys_rx);
+        } else if capture_mic && capture_sys {
+            self.spawn_stt_worker(
+                app.clone(),
+                storage.clone(),
+                mobile.clone(),
+                "interviewer".to_string(),
+                engine_id.clone(),
+                api_key.clone(),
+                sys_rx,
+                stop_rx.clone(),
+            );
+            self.spawn_stt_worker(
+                app.clone(),
+                storage.clone(),
+                mobile.clone(),
+                "candidate".to_string(),
+                engine_id,
+                api_key,
+                mic_rx,
+                stop_rx.clone(),
+            );
+        } else if capture_mic {
             self.spawn_stt_worker(
                 app.clone(),
                 storage.clone(),
@@ -1128,14 +1264,26 @@ impl AudioSttEngine {
                 let mic_db = rms_to_db(mic_rms);
                 let sys_db = rms_to_db(sys_rms);
 
-                let active_db = if settings.practice_mode { mic_db } else { sys_db };
+                let is_mock = engine.mock_mode.load(Ordering::Relaxed);
+                let track_del = !is_mock && !settings.practice_mode && engine.track_delivery_live.load(Ordering::Relaxed);
+                let active_db = if settings.practice_mode || is_mock { mic_db } else { sys_db };
                 let speaking_now = active_db > settings.silence_threshold_db;
                 if speaking_now {
                     engine.last_loud_ms.store(now, Ordering::Relaxed);
                 }
                 engine
                     .interviewer_speaking
-                    .store(speaking_now, Ordering::Relaxed);
+                    .store(speaking_now && !is_mock, Ordering::Relaxed);
+
+                if is_mock || track_del {
+                    if let Ok(slot) = engine.speech_tracker.lock() {
+                        if let Some(tr) = slot.as_ref() {
+                            if let Ok(mut g) = tr.lock() {
+                                g.on_audio_tick(now, mic_rms, settings.silence_threshold_db as f32);
+                            }
+                        }
+                    }
+                }
 
                 emit_divider = emit_divider.wrapping_add(1);
                 if emit_divider % 2 == 0 {
@@ -1150,9 +1298,22 @@ impl AudioSttEngine {
                         },
                     );
                 }
+                if is_mock && emit_divider % 8 == 0 {
+                    if let Ok(slot) = engine.speech_tracker.lock() {
+                        if let Some(tr) = slot.as_ref() {
+                            if let Ok(g) = tr.lock() {
+                                let (txt, met) = g.snapshot(now);
+                                let _ = app.emit(
+                                    "mock-delivery-live",
+                                    json!({ "transcript": txt, "metrics": met }),
+                                );
+                            }
+                        }
+                    }
+                }
 
                 // Evaluate ultra-snappy trigger (server-finalized utterances dispatch regardless of background noise floor)
-                if !engine.long_q_mode.load(Ordering::Relaxed) {
+                if !is_mock && !engine.long_q_mode.load(Ordering::Relaxed) {
                     let turn_finalized = engine
                         .transcripts
                         .lock()
@@ -1364,6 +1525,28 @@ impl AudioSttEngine {
             return;
         };
 
+        if role == "candidate" {
+            let mut snapshot_payload: Option<(String, DeliveryMetrics)> = None;
+            if let Ok(slot) = self.speech_tracker.lock() {
+                if let Some(tr) = slot.as_ref() {
+                    if let Ok(mut g) = tr.lock() {
+                        g.push_transcript(text, is_final, now);
+                        snapshot_payload = Some(g.snapshot(now));
+                    }
+                }
+            }
+            if let Some((txt, met)) = snapshot_payload {
+                let _ = app.emit(
+                    "mock-delivery-live",
+                    json!({ "transcript": txt, "metrics": met }),
+                );
+            }
+            let _ = app.emit(
+                "mock-transcript",
+                json!({ "text": candidate_full, "currentTurn": display_turn, "isFinal": is_final }),
+            );
+            return;
+        }
         let _ = app.emit(
             "transcript-update",
             TranscriptUpdatePayload {

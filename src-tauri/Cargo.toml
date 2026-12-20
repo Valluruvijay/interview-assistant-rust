@@ -34,6 +34,8 @@ lopdf = "0.48"
 rayon = "1.12"
 rusqlite = { version = "0.39", features = ["bundled"] }
 fastembed = { version = "8.0", default-features = false, features = ["onnx", "ort-download-binaries-rustls-tls", "hf-hub-rustls-tls", "fancy-regex"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["ndarray", "std", "api-24"] }
+ndarray = "0.17.2"
 cpal = "0.15"
 chrono = { version = "0.4", features = ["serde"] }
 base64 = "0.22"
