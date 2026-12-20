@@ -486,22 +486,30 @@ function createPortalServer(options = {}) {
         }
 
         if (method === 'GET' && pathname === '/api/admin/overview') {
-          return sendJson(res, 200, db.getOverview());
+          return sendJson(res, 200, db.getOverview(adminEmails));
         }
         if (method === 'GET' && pathname === '/api/admin/users') {
           const users = db.listUsers({
             search: urlObj.searchParams.get('search') || '',
             provider: urlObj.searchParams.get('provider') || '',
-            status: urlObj.searchParams.get('status') || ''
+            status: urlObj.searchParams.get('status') || '',
+            includeAdmins: urlObj.searchParams.get('includeAdmins') === '1',
+            adminEmails
           });
           return sendJson(res, 200, { users });
         }
         const patchMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
         if (method === 'PATCH' && patchMatch) {
           const body = await readJsonBody(req);
-          const updated = db.setUserStatus(decodeURIComponent(patchMatch[1]), body.status);
+          const id = decodeURIComponent(patchMatch[1]);
+          const target = db.getUserById(id);
+          if (!target) return sendJson(res, 404, { error: 'User not found' });
+          if (body.status === 'blocked' && adminEmails.has(String(target.email || '').toLowerCase())) {
+            return sendJson(res, 400, { error: 'Cannot block an administrator account.' });
+          }
+          const updated = db.setUserStatus(id, body.status);
           if (!updated) return sendJson(res, 404, { error: 'User not found' });
-          return sendJson(res, 200, { user: updated });
+          return sendJson(res, 200, { user: { ...updated, isAdmin: adminEmails.has(String(updated.email || '').toLowerCase()) } });
         }
         if (method === 'GET' && pathname === '/api/admin/downloads') {
           const limit = urlObj.searchParams.get('limit') || 150;
@@ -513,11 +521,12 @@ function createPortalServer(options = {}) {
           return sendJson(res, 200, { appConfig });
         }
         if (method === 'GET' && pathname === '/api/admin/export/users.csv') {
-          const users = db.listUsers({});
-          const header = ['Name', 'Email', 'Provider', 'Status', 'Logins', 'Downloads', 'DesktopVersion', 'DesktopOS', 'FirstLogin', 'LastLogin'];
+          const includeAdmins = urlObj.searchParams.get('includeAdmins') === '1';
+          const users = db.listUsers({ includeAdmins, adminEmails });
+          const header = ['Name', 'Email', 'Provider', 'Role', 'Status', 'Online', 'Logins', 'Downloads', 'DesktopVersion', 'DesktopOS', 'FirstLogin', 'LastLogin'];
           const lines = [header.map(csvCell).join(',')];
           for (const u of users) {
-            lines.push([u.name, u.email, u.provider, u.status, u.loginCount, u.downloadCount, u.desktopVersion, u.desktopOs, u.firstLoginAt, u.lastLoginAt].map(csvCell).join(','));
+            lines.push([u.name, u.email, u.provider, u.isAdmin ? 'admin' : 'customer', u.status, u.isOnline ? 'yes' : 'no', u.loginCount, u.downloadCount, u.desktopVersion, u.desktopOs, u.firstLoginAt, u.lastLoginAt].map(csvCell).join(','));
           }
           res.writeHead(200, {
             'Content-Type': 'text/csv; charset=utf-8',

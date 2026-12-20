@@ -121,6 +121,17 @@ test('Cloudflare Worker + D1 full OAuth, downloads, heartbeat, blocking & admin 
     headers: { Cookie: devCookie }
   }), env)).status, 302);
 
+  // Admin Google login (must NOT be counted as a customer or blockable by mistake)
+  const aStart = await worker.fetch(new Request('https://talently.example.workers.dev/auth/google?flow=desktop&desktop_port=51235&desktop_state=stA'), env);
+  const aState = new URL(aStart.headers.get('location')).searchParams.get('state');
+  const aCb = await worker.fetch(new Request(`https://talently.example.workers.dev/auth/google/callback?code=admin&state=${encodeURIComponent(aState)}`), env);
+  const adminDeskToken = new URL(aCb.headers.get('location')).searchParams.get('token');
+  await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/heartbeat', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminDeskToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ appVersion: '2.0.0', os: 'windows' })
+  }), env);
+
   // Admin key login + overview
   const admLogin = await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/login', {
     method: 'POST',
@@ -134,8 +145,12 @@ test('Cloudflare Worker + D1 full OAuth, downloads, heartbeat, blocking & admin 
     headers: { Cookie: admCookie }
   }), env)).json();
   assert.equal(ov.totalDownloads, 3);
+  assert.equal(ov.totalUsers, 2);
   assert.equal(ov.googleUsers, 1);
   assert.equal(ov.githubUsers, 1);
+  assert.equal(ov.adminUsersCount, 1);
+  assert.equal(ov.activeDesktopNow, 0);
+  assert.equal(ov.activeDesktop24h, 0);
 
   // Release config update triggers forceUpdate on desktop heartbeat
   await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/config', {
@@ -151,11 +166,32 @@ test('Cloudflare Worker + D1 full OAuth, downloads, heartbeat, blocking & admin 
   }), env)).json();
   assert.equal(hb.updateInfo.updateAvailable, true);
   assert.equal(hb.updateInfo.forceUpdate, true);
+  assert.equal(hb.user.isOnline, true);
 
-  // Block user -> 403 heartbeat
+  const ovLive = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/overview', {
+    headers: { Cookie: admCookie }
+  }), env)).json();
+  assert.equal(ovLive.activeDesktopNow, 1);
+  assert.equal(ovLive.activeDesktop24h, 1);
+
+  // Default users list hides admin; includeAdmins=1 shows it & blocking admin is rejected
   const { users } = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/users?provider=google', {
     headers: { Cookie: admCookie }
   }), env)).json();
+  assert.equal(users.length, 1);
+  assert.equal(users[0].email, 'cust@gmail.com');
+  assert.equal(users[0].isOnline, true);
+  const { users: withAdmins } = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/users?includeAdmins=1', {
+    headers: { Cookie: admCookie }
+  }), env)).json();
+  const bossRow = withAdmins.find((u) => u.email === 'boss@gmail.com');
+  assert.ok(bossRow && bossRow.isAdmin === true);
+  assert.equal((await worker.fetch(new Request(`https://talently.example.workers.dev/api/admin/users/${bossRow.id}`, {
+    method: 'PATCH',
+    headers: { Cookie: admCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'blocked' })
+  }), env)).status, 400);
+
   await worker.fetch(new Request(`https://talently.example.workers.dev/api/admin/users/${users[0].id}`, {
     method: 'PATCH',
     headers: { Cookie: admCookie, 'Content-Type': 'application/json' },
@@ -167,10 +203,11 @@ test('Cloudflare Worker + D1 full OAuth, downloads, heartbeat, blocking & admin 
     body: JSON.stringify({ appVersion: '2.0.0', os: 'windows' })
   }), env)).status, 403);
 
-  // CSV export works
+  // CSV export excludes admin by default
   const csv = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/export/users.csv', {
     headers: { Cookie: admCookie }
   }), env)).text();
   assert.ok(csv.includes('cust@gmail.com'));
   assert.ok(csv.includes('dev@users.noreply.github.com'));
+  assert.ok(!csv.includes('boss@gmail.com'));
 });

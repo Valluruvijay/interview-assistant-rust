@@ -1727,6 +1727,10 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(root.join("portal").join("server.js").exists());
     assert!(root.join("portal").join("public").join("index.html").exists());
     assert!(root.join("portal").join("public").join("admin.html").exists());
+    let admin_html = std::fs::read_to_string(root.join("portal").join("public").join("admin.html")).unwrap();
+    assert!(admin_html.contains("id=\"kpiActiveNow\""));
+    assert!(admin_html.contains("id=\"showAdminsToggle\""));
+    assert!(ctrl_html.contains("desktopHeartbeatTimer"));
 
     let (dx1, dy1, dw1, dh1) = crate::compute_webcam_dot_bounds(0, 0, 1920, 1.0);
     assert_eq!(dw1, dh1);

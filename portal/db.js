@@ -152,7 +152,17 @@ function createPortalDb(dbPath, defaults = {}) {
     return r ? mapUser(r) : null;
   }
 
-  function mapUser(r) {
+  const ONLINE_WINDOW_MS = 10 * 60 * 1000;
+
+  function isUserOnline(lastSeenIso, nowMs = Date.now()) {
+    if (!lastSeenIso) return false;
+    const ts = Date.parse(lastSeenIso);
+    return Number.isFinite(ts) && (nowMs - ts) <= ONLINE_WINDOW_MS;
+  }
+
+  function mapUser(r, adminEmails = null) {
+    const email = String(r.email || '').toLowerCase();
+    const desktopLastSeenAt = r.desktop_last_seen_at || '';
     return {
       id: r.id,
       provider: r.provider,
@@ -161,12 +171,14 @@ function createPortalDb(dbPath, defaults = {}) {
       name: r.name,
       avatarUrl: r.avatar_url,
       status: r.status,
+      isAdmin: adminEmails ? adminEmails.has(email) : false,
+      isOnline: isUserOnline(desktopLastSeenAt),
       firstLoginAt: r.first_login_at,
       lastLoginAt: r.last_login_at,
       loginCount: Number(r.login_count || 0),
       desktopVersion: r.desktop_version || '',
       desktopOs: r.desktop_os || '',
-      desktopLastSeenAt: r.desktop_last_seen_at || '',
+      desktopLastSeenAt,
       downloadCount: Number(r.download_count || 0)
     };
   }
@@ -244,9 +256,14 @@ function createPortalDb(dbPath, defaults = {}) {
     };
   }
 
-  function listUsers({ search = '', provider = '', status = '' } = {}) {
+  function listUsers({ search = '', provider = '', status = '', includeAdmins = false, adminEmails = null } = {}) {
+    const adminList = adminEmails ? Array.from(adminEmails).map((s) => s.toLowerCase()).filter(Boolean) : [];
     const clauses = [];
     const params = [];
+    if (!includeAdmins && adminList.length) {
+      clauses.push(`LOWER(u.email) NOT IN (${adminList.map(() => '?').join(',')})`);
+      params.push(...adminList);
+    }
     if (provider === 'google' || provider === 'github') {
       clauses.push('u.provider = ?');
       params.push(provider);
@@ -268,7 +285,7 @@ function createPortalDb(dbPath, defaults = {}) {
       ORDER BY u.last_login_at DESC
       LIMIT 500
     `).all(...params);
-    return rows.map(mapUser);
+    return rows.map((r) => mapUser(r, adminEmails));
   }
 
   function listDownloads(limit = 150) {
@@ -294,7 +311,12 @@ function createPortalDb(dbPath, defaults = {}) {
     }));
   }
 
-  function getOverview() {
+  function getOverview(adminEmails = null) {
+    const adminList = adminEmails ? Array.from(adminEmails).map((s) => s.toLowerCase()).filter(Boolean) : [];
+    const exSql = adminList.length ? `LOWER(email) NOT IN (${adminList.map(() => '?').join(',')})` : '';
+    const whereEx = exSql ? ` WHERE ${exSql}` : '';
+    const andEx = exSql ? ` AND ${exSql}` : '';
+
     const totalDownloads = Number(db.prepare('SELECT COUNT(*) AS c FROM downloads').get().c || 0);
     const byPlatformRows = db.prepare('SELECT platform, COUNT(*) AS c FROM downloads GROUP BY platform').all();
     const downloadsByPlatform = { 'windows-exe': 0, 'windows-msi': 0, 'mac-dmg': 0 };
@@ -302,19 +324,27 @@ function createPortalDb(dbPath, defaults = {}) {
       downloadsByPlatform[r.platform] = Number(r.c || 0);
     }
 
-    const totalUsers = Number(db.prepare('SELECT COUNT(*) AS c FROM users').get().c || 0);
-    const googleUsers = Number(db.prepare("SELECT COUNT(*) AS c FROM users WHERE provider = 'google'").get().c || 0);
-    const githubUsers = Number(db.prepare("SELECT COUNT(*) AS c FROM users WHERE provider = 'github'").get().c || 0);
-    const blockedUsers = Number(db.prepare("SELECT COUNT(*) AS c FROM users WHERE status = 'blocked'").get().c || 0);
+    const totalUsers = Number(db.prepare(`SELECT COUNT(*) AS c FROM users${whereEx}`).get(...adminList).c || 0);
+    const googleUsers = Number(db.prepare(`SELECT COUNT(*) AS c FROM users WHERE provider = 'google'${andEx}`).get(...adminList).c || 0);
+    const githubUsers = Number(db.prepare(`SELECT COUNT(*) AS c FROM users WHERE provider = 'github'${andEx}`).get(...adminList).c || 0);
+    const blockedUsers = Number(db.prepare(`SELECT COUNT(*) AS c FROM users WHERE status = 'blocked'${andEx}`).get(...adminList).c || 0);
+    const adminUsersCount = adminList.length
+      ? Number(db.prepare(`SELECT COUNT(*) AS c FROM users WHERE LOWER(email) IN (${adminList.map(() => '?').join(',')})`).get(...adminList).c || 0)
+      : 0;
 
-    const since24h = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    const nowMs = Date.now();
+    const sinceNow = new Date(nowMs - ONLINE_WINDOW_MS).toISOString();
+    const since24h = new Date(nowMs - 24 * 3600 * 1000).toISOString();
+    const activeDesktopNow = Number(
+      db.prepare(`SELECT COUNT(*) AS c FROM users WHERE status = 'active' AND desktop_last_seen_at >= ?${andEx}`).get(sinceNow, ...adminList).c || 0
+    );
     const activeDesktop24h = Number(
-      db.prepare('SELECT COUNT(*) AS c FROM users WHERE desktop_last_seen_at >= ?').get(since24h).c || 0
+      db.prepare(`SELECT COUNT(*) AS c FROM users WHERE desktop_last_seen_at >= ?${andEx}`).get(since24h, ...adminList).c || 0
     );
 
     const days = [];
     for (let i = 13; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 86400 * 1000);
+      const d = new Date(nowMs - i * 86400 * 1000);
       days.push(d.toISOString().slice(0, 10));
     }
     const dlRows = db.prepare(`
@@ -328,9 +358,9 @@ function createPortalDb(dbPath, defaults = {}) {
     const usrRows = db.prepare(`
       SELECT SUBSTR(first_login_at, 1, 10) AS day, COUNT(*) AS c
       FROM users
-      WHERE first_login_at >= ?
+      WHERE first_login_at >= ?${andEx}
       GROUP BY day
-    `).all(days[0] + 'T00:00:00.000Z');
+    `).all(days[0] + 'T00:00:00.000Z', ...adminList);
     const usrMap = Object.fromEntries(usrRows.map((r) => [r.day, Number(r.c || 0)]));
 
     return {
@@ -340,7 +370,10 @@ function createPortalDb(dbPath, defaults = {}) {
       googleUsers,
       githubUsers,
       blockedUsers,
+      adminUsersCount,
+      activeDesktopNow,
       activeDesktop24h,
+      onlineWindowMinutes: Math.round(ONLINE_WINDOW_MS / 60000),
       daily: days.map((day) => ({
         day,
         downloads: dlMap[day] || 0,

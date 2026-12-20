@@ -3,6 +3,7 @@
 
 const USER_COOKIE = 'talently_session';
 const ADMIN_COOKIE = 'talently_admin';
+const ONLINE_WINDOW_MS = 10 * 60 * 1000;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -168,7 +169,15 @@ a.btn{display:inline-block;background:#10b981;color:#042f2e;font-weight:700;text
 </head><body><div class="card"><h1>${escHtml(title)}</h1>${bodyHtml}<a class="btn" href="${escHtml(linkHref)}">${escHtml(linkText)}</a></div></body></html>`;
 }
 
-function mapUser(r) {
+function isUserOnline(lastSeenIso, nowMs = Date.now()) {
+  if (!lastSeenIso) return false;
+  const ts = Date.parse(lastSeenIso);
+  return Number.isFinite(ts) && (nowMs - ts) <= ONLINE_WINDOW_MS;
+}
+
+function mapUser(r, adminEmails = null) {
+  const email = String(r.email || '').toLowerCase();
+  const desktopLastSeenAt = r.desktop_last_seen_at || '';
   return {
     id: r.id,
     provider: r.provider,
@@ -177,12 +186,14 @@ function mapUser(r) {
     name: r.name,
     avatarUrl: r.avatar_url,
     status: r.status,
+    isAdmin: adminEmails ? adminEmails.has(email) : false,
+    isOnline: isUserOnline(desktopLastSeenAt),
     firstLoginAt: r.first_login_at,
     lastLoginAt: r.last_login_at,
     loginCount: Number(r.login_count || 0),
     desktopVersion: r.desktop_version || '',
     desktopOs: r.desktop_os || '',
-    desktopLastSeenAt: r.desktop_last_seen_at || '',
+    desktopLastSeenAt,
     downloadCount: Number(r.download_count || 0)
   };
 }
@@ -335,6 +346,19 @@ export function createWorkerHandler(deps = {}) {
       const adminEmails = new Set(
         String(env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
       );
+      const adminEmailList = Array.from(adminEmails);
+      function notAdminSql(col = 'email') {
+        if (!adminEmailList.length) return { sql: '', binds: [] };
+        return {
+          sql: `LOWER(${col}) NOT IN (${adminEmailList.map(() => '?').join(',')})`,
+          binds: [...adminEmailList]
+        };
+      }
+      async function scalarCount(sql, binds = []) {
+        const stmt = db.prepare(sql);
+        const row = binds.length ? await stmt.bind(...binds).first() : await stmt.first();
+        return Number(row?.c || 0);
+      }
       const adminAccessKey = String(env.ADMIN_ACCESS_KEY || '').trim();
       const googleConfigured = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
       const githubConfigured = Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET);
@@ -586,21 +610,37 @@ export function createWorkerHandler(deps = {}) {
         if (!admin.ok) return jsonResp({ error: user ? 'Admin access required' : 'Admin sign-in required' }, user ? 403 : 401);
 
         if (method === 'GET' && pathname === '/api/admin/overview') {
-          const totalDownloads = Number((await db.prepare('SELECT COUNT(*) AS c FROM downloads').first())?.c || 0);
+          const totalDownloads = await scalarCount('SELECT COUNT(*) AS c FROM downloads');
           const bpRows = (await db.prepare('SELECT platform, COUNT(*) AS c FROM downloads GROUP BY platform').all()).results || [];
           const downloadsByPlatform = { 'windows-exe': 0, 'windows-msi': 0, 'mac-dmg': 0 };
           for (const r of bpRows) downloadsByPlatform[r.platform] = Number(r.c || 0);
-          const totalUsers = Number((await db.prepare('SELECT COUNT(*) AS c FROM users').first())?.c || 0);
-          const googleUsers = Number((await db.prepare("SELECT COUNT(*) AS c FROM users WHERE provider = 'google'").first())?.c || 0);
-          const githubUsers = Number((await db.prepare("SELECT COUNT(*) AS c FROM users WHERE provider = 'github'").first())?.c || 0);
-          const blockedUsers = Number((await db.prepare("SELECT COUNT(*) AS c FROM users WHERE status = 'blocked'").first())?.c || 0);
-          const since24h = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-          const activeDesktop24h = Number((await db.prepare('SELECT COUNT(*) AS c FROM users WHERE desktop_last_seen_at >= ?').bind(since24h).first())?.c || 0);
+
+          const ex = notAdminSql('email');
+          const andEx = ex.sql ? ` AND ${ex.sql}` : '';
+          const whereEx = ex.sql ? ` WHERE ${ex.sql}` : '';
+          const totalUsers = await scalarCount(`SELECT COUNT(*) AS c FROM users${whereEx}`, ex.binds);
+          const googleUsers = await scalarCount(`SELECT COUNT(*) AS c FROM users WHERE provider = 'google'${andEx}`, ex.binds);
+          const githubUsers = await scalarCount(`SELECT COUNT(*) AS c FROM users WHERE provider = 'github'${andEx}`, ex.binds);
+          const blockedUsers = await scalarCount(`SELECT COUNT(*) AS c FROM users WHERE status = 'blocked'${andEx}`, ex.binds);
+          const adminUsersCount = adminEmailList.length
+            ? await scalarCount(`SELECT COUNT(*) AS c FROM users WHERE LOWER(email) IN (${adminEmailList.map(() => '?').join(',')})`, adminEmailList)
+            : 0;
+          const nowMs = Date.now();
+          const sinceNow = new Date(nowMs - ONLINE_WINDOW_MS).toISOString();
+          const since24h = new Date(nowMs - 24 * 3600 * 1000).toISOString();
+          const activeDesktopNow = await scalarCount(
+            `SELECT COUNT(*) AS c FROM users WHERE status = 'active' AND desktop_last_seen_at >= ?${andEx}`,
+            [sinceNow, ...ex.binds]
+          );
+          const activeDesktop24h = await scalarCount(
+            `SELECT COUNT(*) AS c FROM users WHERE desktop_last_seen_at >= ?${andEx}`,
+            [since24h, ...ex.binds]
+          );
 
           const days = [];
-          for (let i = 13; i >= 0; i--) days.push(new Date(Date.now() - i * 86400 * 1000).toISOString().slice(0, 10));
+          for (let i = 13; i >= 0; i--) days.push(new Date(nowMs - i * 86400 * 1000).toISOString().slice(0, 10));
           const dlRows = (await db.prepare('SELECT SUBSTR(created_at, 1, 10) AS day, COUNT(*) AS c FROM downloads WHERE created_at >= ? GROUP BY day').bind(days[0] + 'T00:00:00.000Z').all()).results || [];
-          const usrRows = (await db.prepare('SELECT SUBSTR(first_login_at, 1, 10) AS day, COUNT(*) AS c FROM users WHERE first_login_at >= ? GROUP BY day').bind(days[0] + 'T00:00:00.000Z').all()).results || [];
+          const usrRows = (await db.prepare(`SELECT SUBSTR(first_login_at, 1, 10) AS day, COUNT(*) AS c FROM users WHERE first_login_at >= ?${andEx} GROUP BY day`).bind(days[0] + 'T00:00:00.000Z', ...ex.binds).all()).results || [];
           const dlMap = Object.fromEntries(dlRows.map((r) => [r.day, Number(r.c || 0)]));
           const usrMap = Object.fromEntries(usrRows.map((r) => [r.day, Number(r.c || 0)]));
 
@@ -611,7 +651,10 @@ export function createWorkerHandler(deps = {}) {
             googleUsers,
             githubUsers,
             blockedUsers,
+            adminUsersCount,
+            activeDesktopNow,
             activeDesktop24h,
+            onlineWindowMinutes: Math.round(ONLINE_WINDOW_MS / 60000),
             daily: days.map((day) => ({ day, downloads: dlMap[day] || 0, signups: usrMap[day] || 0 })),
             appConfig: await getConfig(db, env)
           });
@@ -620,6 +663,11 @@ export function createWorkerHandler(deps = {}) {
         if (method === 'GET' && pathname === '/api/admin/users') {
           const clauses = [];
           const binds = [];
+          const includeAdmins = url.searchParams.get('includeAdmins') === '1';
+          if (!includeAdmins) {
+            const ex = notAdminSql('u.email');
+            if (ex.sql) { clauses.push(ex.sql); binds.push(...ex.binds); }
+          }
           const prov = url.searchParams.get('provider') || '';
           const status = url.searchParams.get('status') || '';
           const q = (url.searchParams.get('search') || '').trim().toLowerCase();
@@ -632,7 +680,7 @@ export function createWorkerHandler(deps = {}) {
             FROM users u ${where} ORDER BY u.last_login_at DESC LIMIT 500
           `);
           const res = binds.length ? await stmt.bind(...binds).all() : await stmt.all();
-          return jsonResp({ users: (res.results || []).map(mapUser) });
+          return jsonResp({ users: (res.results || []).map((r) => mapUser(r, adminEmails)) });
         }
 
         const patchMatch = method === 'PATCH' && pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
@@ -640,9 +688,14 @@ export function createWorkerHandler(deps = {}) {
           const body = await request.json().catch(() => ({}));
           if (body.status !== 'active' && body.status !== 'blocked') return jsonResp({ error: 'Invalid status' }, 400);
           const id = decodeURIComponent(patchMatch[1]);
-          const upd = await db.prepare('UPDATE users SET status = ? WHERE id = ?').bind(body.status, id).run();
-          if (!upd.meta || upd.meta.changes === 0) return jsonResp({ error: 'User not found' }, 404);
-          return jsonResp({ user: await getUserById(db, id) });
+          const target = await getUserById(db, id);
+          if (!target) return jsonResp({ error: 'User not found' }, 404);
+          if (body.status === 'blocked' && adminEmails.has(String(target.email || '').toLowerCase())) {
+            return jsonResp({ error: 'Cannot block an administrator account.' }, 400);
+          }
+          await db.prepare('UPDATE users SET status = ? WHERE id = ?').bind(body.status, id).run();
+          const updated = await getUserById(db, id);
+          return jsonResp({ user: updated ? { ...updated, isAdmin: adminEmails.has(String(updated.email || '').toLowerCase()) } : null });
         }
 
         if (method === 'GET' && pathname === '/api/admin/downloads') {
@@ -681,15 +734,19 @@ export function createWorkerHandler(deps = {}) {
         }
 
         if (method === 'GET' && pathname === '/api/admin/export/users.csv') {
-          const rows = (await db.prepare(`
+          const includeAdmins = url.searchParams.get('includeAdmins') === '1';
+          const ex = !includeAdmins ? notAdminSql('u.email') : { sql: '', binds: [] };
+          const where = ex.sql ? `WHERE ${ex.sql}` : '';
+          const stmt = db.prepare(`
             SELECT u.*, (SELECT COUNT(*) FROM downloads d WHERE d.user_id = u.id) AS download_count
-            FROM users u ORDER BY u.last_login_at DESC LIMIT 1000
-          `).all()).results || [];
-          const header = ['Name', 'Email', 'Provider', 'Status', 'Logins', 'Downloads', 'DesktopVersion', 'DesktopOS', 'FirstLogin', 'LastLogin'];
+            FROM users u ${where} ORDER BY u.last_login_at DESC LIMIT 1000
+          `);
+          const rows = (ex.binds.length ? await stmt.bind(...ex.binds).all() : await stmt.all()).results || [];
+          const header = ['Name', 'Email', 'Provider', 'Role', 'Status', 'Online', 'Logins', 'Downloads', 'DesktopVersion', 'DesktopOS', 'FirstLogin', 'LastLogin'];
           const lines = [header.map(csvCell).join(',')];
           for (const r of rows) {
-            const u = mapUser(r);
-            lines.push([u.name, u.email, u.provider, u.status, u.loginCount, u.downloadCount, u.desktopVersion, u.desktopOs, u.firstLoginAt, u.lastLoginAt].map(csvCell).join(','));
+            const u = mapUser(r, adminEmails);
+            lines.push([u.name, u.email, u.provider, u.isAdmin ? 'admin' : 'customer', u.status, u.isOnline ? 'yes' : 'no', u.loginCount, u.downloadCount, u.desktopVersion, u.desktopOs, u.firstLoginAt, u.lastLoginAt].map(csvCell).join(','));
           }
           return new Response(lines.join('\n'), {
             headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="talently-users.csv"', 'X-Content-Type-Options': 'nosniff' }

@@ -134,6 +134,17 @@ test('Portal OAuth callbacks, downloads, heartbeat, blocking, admin auth & CSV e
     assert.equal(hbData.ok, true);
     assert.equal(hbData.updateInfo.updateAvailable, false);
 
+    // 6b. Admin Google login must NOT inflate customer metrics or appear in default list
+    const ownerStart = await fetch(`${base}/auth/google?flow=desktop&desktop_port=54322&desktop_state=ownerSt`, { redirect: 'manual' });
+    const ownerState = new URL(ownerStart.headers.get('location')).searchParams.get('state');
+    const ownerCb = await fetch(`${base}/auth/google/callback?code=admin&state=${encodeURIComponent(ownerState)}`, { redirect: 'manual' });
+    const ownerToken = new URL(ownerCb.headers.get('location')).searchParams.get('token');
+    await fetch(`${base}/api/desktop/heartbeat`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appVersion: '2.0.0', os: 'windows' })
+    });
+
     // 7. Admin login via ADMIN_ACCESS_KEY works
     const keyRes = await fetch(`${base}/api/admin/login`, {
       method: 'POST',
@@ -143,7 +154,7 @@ test('Portal OAuth callbacks, downloads, heartbeat, blocking, admin auth & CSV e
     assert.equal(keyRes.status, 200);
     const adminCookie = keyRes.headers.get('set-cookie').split(';')[0];
 
-    // Admin overview KPIs match exact tracked counts
+    // Admin overview KPIs match exact customer-only counts (owner excluded)
     const ov = await (await fetch(`${base}/api/admin/overview`, { headers: { Cookie: adminCookie } })).json();
     assert.equal(ov.totalDownloads, 3);
     assert.equal(ov.downloadsByPlatform['windows-exe'], 2);
@@ -151,13 +162,25 @@ test('Portal OAuth callbacks, downloads, heartbeat, blocking, admin auth & CSV e
     assert.equal(ov.totalUsers, 2);
     assert.equal(ov.googleUsers, 1);
     assert.equal(ov.githubUsers, 1);
+    assert.equal(ov.adminUsersCount, 1);
+    assert.equal(ov.activeDesktopNow, 1);
     assert.equal(ov.activeDesktop24h, 1);
 
-    // Admin users list & filter
+    // Admin users list & filter excludes admin by default; includeAdmins=1 exposes it
     const { users } = await (await fetch(`${base}/api/admin/users?provider=google`, { headers: { Cookie: adminCookie } })).json();
     assert.equal(users.length, 1);
     assert.equal(users[0].email, 'alice@gmail.com');
     assert.equal(users[0].downloadCount, 1);
+    assert.equal(users[0].isOnline, true);
+    const { users: allWithAdmins } = await (await fetch(`${base}/api/admin/users?includeAdmins=1`, { headers: { Cookie: adminCookie } })).json();
+    const ownerRow = allWithAdmins.find((u) => u.email === 'owner@gmail.com');
+    assert.ok(ownerRow && ownerRow.isAdmin === true);
+    const blkOwner = await fetch(`${base}/api/admin/users/${ownerRow.id}`, {
+      method: 'PATCH',
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'blocked' })
+    });
+    assert.equal(blkOwner.status, 400);
 
     // Admin updates release version -> desktop heartbeat detects updateAvailable & forceUpdate
     await fetch(`${base}/api/admin/config`, {
@@ -187,12 +210,13 @@ test('Portal OAuth callbacks, downloads, heartbeat, blocking, admin auth & CSV e
     });
     assert.equal(hbBlocked.status, 403);
 
-    // Admin CSV exports work cleanly
+    // Admin CSV exports work cleanly and exclude admin by default
     const csvRes = await fetch(`${base}/api/admin/export/users.csv`, { headers: { Cookie: adminCookie } });
     assert.equal(csvRes.status, 200);
     const csvText = await csvRes.text();
     assert.ok(csvText.includes('alice@gmail.com'));
     assert.ok(csvText.includes('bob@users.noreply.github.com'));
+    assert.ok(!csvText.includes('owner@gmail.com'));
 
     const dlCsvRes = await fetch(`${base}/api/admin/export/downloads.csv`, { headers: { Cookie: adminCookie } });
     assert.equal(dlCsvRes.status, 200);

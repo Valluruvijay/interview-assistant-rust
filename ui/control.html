@@ -2444,9 +2444,12 @@ function toggleWebcamDotMode() {
 }
 
 let pendingPortalUpdateUrl = '';
+let desktopHeartbeatTimer = null;
+let lastAuthSignedIn = false;
 function syncAuthGateUi(s) {
   const portalUrl = (s.authPortalUrl || '').trim();
   const hasTok = !!(s.authSessionToken && s.authSessionToken.trim());
+  lastAuthSignedIn = Boolean(portalUrl && hasTok);
   if ($('authPortalUrlInput') && document.activeElement !== $('authPortalUrlInput')) {
     $('authPortalUrlInput').value = portalUrl;
   }
@@ -2695,6 +2698,12 @@ async function initControl() {
   const s = await invoke('get_settings');
   syncUiFromSettings(s);
   checkDesktopHeartbeat();
+  if (!desktopHeartbeatTimer) {
+    // Keep admin "Online Now (10m)" status accurate while the app stays open.
+    desktopHeartbeatTimer = setInterval(() => {
+      if (lastAuthSignedIn) checkDesktopHeartbeat();
+    }, 180000);
+  }
   refreshAudioDevices();
   await refreshDocSummaries();
   refreshDisplays();
