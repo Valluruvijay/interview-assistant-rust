@@ -1650,6 +1650,12 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("id=\"tab-practice\""));
     assert!(ctrl_html.contains("Test AI Models"));
     assert!(ctrl_html.contains("Uses your mic"));
+    assert!(ctrl_html.contains("id=\"practiceCompanyInput\""));
+    assert!(ctrl_html.contains("id=\"practiceRoleInput\""));
+    assert!(ctrl_html.contains("id=\"practiceJdInput\""));
+    assert!(ctrl_html.contains("id=\"practiceProviderSelect\""));
+    assert!(ctrl_html.contains("id=\"practiceModelSelect\""));
+    assert!(ctrl_html.contains("startPracticeSession()"));
     assert!(ctrl_html.contains("id=\"practiceStudioCard\""));
     assert!(ctrl_html.contains("generate_practice_deck"));
     assert!(ctrl_html.contains("practice_test_in_overlay"));
