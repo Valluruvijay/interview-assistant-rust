@@ -527,6 +527,55 @@
     flex-direction: column;
     gap: 6px;
   }
+  .practice-qa-item {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .practice-answer-box {
+    background: rgba(16, 185, 129, 0.08);
+    border-left: 3px solid var(--accent2);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    color: var(--text2);
+    display: none;
+    flex-direction: column;
+    gap: 5px;
+    white-space: pre-wrap;
+  }
+
+  /* Responsive auto-scaling for shorter / high-DPI laptop displays */
+  @media (max-height: 760px) {
+    .topbar { padding: 7px 12px; }
+    .readiness-bar { padding: 5px 12px; gap: 5px; }
+    .tab-btn { padding: 7px 6px; font-size: 11.5px; }
+    .main { padding: 9px 11px 14px 11px; }
+    .tab-pane { gap: 9px; }
+    .card { padding: 10px 12px; gap: 7px; }
+    .choice-card { padding: 7px 7px; }
+    .btn-hero { padding: 8px 12px; font-size: 12px; }
+    input[type="text"], input[type="password"], select, textarea { padding: 6px 8px; }
+  }
+  @media (max-height: 670px) {
+    html, body { font-size: 12px; line-height: 1.38; }
+    .topbar { padding: 5px 10px; }
+    .top-btn { padding: 4px 7px; font-size: 10.5px; }
+    .r-pill { padding: 2px 7px; font-size: 10.5px; }
+    .main { padding: 7px 10px 12px 10px; }
+    .card { padding: 8px 10px; gap: 6px; }
+    .score-num { font-size: 17px; }
+  }
+  @media (max-width: 440px) {
+    .top-actions { gap: 4px; }
+    .top-btn { padding: 4px 6px; font-size: 10.5px; }
+    .tabs { padding: 3px 6px 0 6px; gap: 3px; }
+    .tab-btn { font-size: 11px; padding: 6px 4px; }
+  }
 
   /* Modals */
   .modal-backdrop {
@@ -566,6 +615,7 @@
     <div class="top-actions">
       <button class="top-btn" onclick="openMobileModal()" title="View live answers on your phone">📱 Phone View</button>
       <button class="top-btn" onclick="toggleOverlayWin()" id="overlayToggleTopBtn">👁️ Show/Hide</button>
+      <button class="top-btn" onclick="invoke('fit_control_to_screen')" title="Auto-fit window inside screen above taskbar">⛶ Fit</button>
       <button class="top-btn" onclick="invoke('minimize_control')" title="Minimize">—</button>
       <button class="top-btn danger" onclick="invoke('close_app')" title="Exit App">✕</button>
     </div>
@@ -608,7 +658,7 @@
             </button>
             <button type="button" class="choice-card" id="modePracticeBtn" onclick="setPracticeModeChoice(true)">
               <span class="choice-title">🎯 Practice Mode</span>
-              <span class="choice-sub">Mock Q&amp;A using your voice</span>
+              <span class="choice-sub">AI Q&amp;As · Speak &amp; Test Models</span>
             </button>
           </div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
@@ -641,65 +691,81 @@
           </div>
         </div>
 
-        <!-- 🎓 MOCK INTERVIEW COACH (Voice + Optional Lightweight Camera Analytics) -->
-        <details class="drawer" id="mockCoachDrawer">
-          <summary>
-            <span>🎓 Mock Interview Coach &amp; Body-Language Practice</span>
-            <span class="badge" id="mockCoachStatusBadge">Ready</span>
-          </summary>
-          <div class="drawer-body">
-            <div class="row">
-              <input type="text" id="mockTopicInput" placeholder="Topic (optional, e.g. Apex Triggers, System Design, Behavioral)" style="flex:1;">
-              <select id="mockDifficultySelect" style="width:115px;">
-                <option value="Mid-Senior">Mid-Senior</option>
-                <option value="Junior">Junior</option>
-                <option value="Staff / Principal">Staff</option>
-              </select>
-              <button type="button" class="btn btn-sm" id="mockGenBtn" onclick="generateMockQuestion()">🎯 Generate Q</button>
+        <!-- 🎓 PRACTICE STUDIO (Role & JD Q&A Prep Deck + Mock Voice/Camera Coach) -->
+        <div id="practiceStudioCard" style="display:none; flex-direction:column; gap:8px; padding-top:8px; border-top:1px solid var(--border);">
+          <div class="row" style="justify-content:space-between;">
+            <strong style="font-size:12px; color:var(--accent2);">🎯 Practice Studio (Role &amp; JD Q&amp;A Deck)</strong>
+            <span class="badge" id="practiceDeckContextPill">Ready</span>
+          </div>
+          <div class="row">
+            <input type="text" id="mockTopicInput" placeholder="Topic (optional, e.g. Triggers, System Design, Behavioral)" style="flex:1;">
+            <select id="mockDifficultySelect" style="width:105px;">
+              <option value="Mid-Senior">Mid-Senior</option>
+              <option value="Junior">Junior</option>
+              <option value="Staff / Principal">Staff</option>
+            </select>
+            <button type="button" class="btn btn-primary btn-sm" id="practiceDeckGenBtn" onclick="generatePracticeDeck()">✨ Generate Q&amp;As</button>
+          </div>
+          <div id="practiceDeckList" class="col" style="gap:7px;">
+            <div style="font-size:11px; color:var(--text3);">
+              Enter your <strong>Target Role &amp; Job Description</strong> below, then click <strong>✨ Generate Q&amp;As</strong>. Practice answering yourself, reveal AI model answers, or click <strong>⚡ Test in Overlay</strong> to benchmark your active AI model live.
             </div>
-            <textarea id="mockQuestionBox" rows="2" placeholder="Click 🎯 Generate Q (uses your Role, Resume &amp; RAG docs) — or type your own mock question…"></textarea>
-            <div id="mockQuestionMeta" style="font-size:11px; color:var(--text3); display:none;"></div>
+          </div>
 
-            <label class="toggle-row" style="font-size:11.5px;">
-              <span>📷 Enable Camera Body-Language Tracking <span style="color:var(--text3); font-size:10.5px;">(~4 MB local ONNX · RAM only)</span></span>
-              <span class="switch">
-                <input type="checkbox" id="mockCameraToggle">
-                <span class="slider"></span>
-              </span>
-            </label>
+          <details class="drawer" id="mockCoachDrawer">
+            <summary>
+              <span>🎙️ Record My Answer &amp; Body-Language Coach</span>
+              <span class="badge" id="mockCoachStatusBadge">Ready</span>
+            </summary>
+            <div class="drawer-body">
+              <div class="row" style="justify-content:space-between;">
+                <span style="font-size:11px; color:var(--text3);">Practice speaking aloud and get WPM, fillers &amp; AI feedback</span>
+                <button type="button" class="btn btn-sm" id="mockGenBtn" onclick="generateMockQuestion()">🎯 Generate 1 Q</button>
+              </div>
+              <textarea id="mockQuestionBox" rows="2" placeholder="Pick ⚡ Speak & Score on any Q&amp;A above, click 🎯 Generate 1 Q, or type your own question…"></textarea>
+              <div id="mockQuestionMeta" style="font-size:11px; color:var(--text3); display:none;"></div>
 
-            <div class="mock-cam-box" id="mockVideoBox">
-              <video id="mockWebcamVideo" autoplay playsinline muted style="width:128px; height:96px; border-radius:7px; border:1px solid rgba(239,68,68,0.55); object-fit:cover; background:#000; transform:scaleX(-1);"></video>
-              <canvas id="mockFrameCanvas" width="320" height="240" style="display:none;"></canvas>
-              <div class="col" style="gap:4px;">
-                <div class="row" style="gap:6px;"><span class="rec-dot"></span><strong style="font-size:11px; color:#fca5a5;">Camera Active · Local RAM Only</strong></div>
-                <div style="font-size:10.5px; color:var(--text3);">Frames are analyzed locally (~4 FPS) and discarded immediately. Zero video saved.</div>
-                <div class="metric-pills" id="mockCamLivePills">
-                  <span class="metric-pill" id="mockEyeBadge">👁 Eye: --</span>
-                  <span class="metric-pill" id="mockPostureBadge">🧍 Posture: --</span>
+              <label class="toggle-row" style="font-size:11.5px;">
+                <span>📷 Enable Camera Body-Language Tracking <span style="color:var(--text3); font-size:10.5px;">(~4 MB local ONNX · RAM only)</span></span>
+                <span class="switch">
+                  <input type="checkbox" id="mockCameraToggle">
+                  <span class="slider"></span>
+                </span>
+              </label>
+
+              <div class="mock-cam-box" id="mockVideoBox">
+                <video id="mockWebcamVideo" autoplay playsinline muted style="width:128px; height:96px; border-radius:7px; border:1px solid rgba(239,68,68,0.55); object-fit:cover; background:#000; transform:scaleX(-1);"></video>
+                <canvas id="mockFrameCanvas" width="320" height="240" style="display:none;"></canvas>
+                <div class="col" style="gap:4px;">
+                  <div class="row" style="gap:6px;"><span class="rec-dot"></span><strong style="font-size:11px; color:#fca5a5;">Camera Active · Local RAM Only</strong></div>
+                  <div style="font-size:10.5px; color:var(--text3);">Frames are analyzed locally (~4 FPS) and discarded immediately. Zero video saved.</div>
+                  <div class="metric-pills" id="mockCamLivePills">
+                    <span class="metric-pill" id="mockEyeBadge">👁 Eye: --</span>
+                    <span class="metric-pill" id="mockPostureBadge">🧍 Posture: --</span>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div class="metric-pills" id="mockDeliveryLivePills">
-              <span class="metric-pill" id="mockWpmBadge">⚡ 0 WPM</span>
-              <span class="metric-pill" id="mockWordsBadge">💬 0 words</span>
-              <span class="metric-pill" id="mockFillersBadge">😶 0 fillers</span>
-              <span class="metric-pill" id="mockPausesBadge">⏸ 0 pauses</span>
-            </div>
+              <div class="metric-pills" id="mockDeliveryLivePills">
+                <span class="metric-pill" id="mockWpmBadge">⚡ 0 WPM</span>
+                <span class="metric-pill" id="mockWordsBadge">💬 0 words</span>
+                <span class="metric-pill" id="mockFillersBadge">😶 0 fillers</span>
+                <span class="metric-pill" id="mockPausesBadge">⏸ 0 pauses</span>
+              </div>
 
-            <div class="transcript-box" id="mockTranscriptBox" style="min-height:48px; max-height:90px;">
-              <span style="color:var(--text3); font-size:11.5px;">Click 🎙️ Record My Answer and speak aloud. Your live transcript &amp; pace appear here…</span>
-            </div>
+              <div class="transcript-box" id="mockTranscriptBox" style="min-height:48px; max-height:90px;">
+                <span style="color:var(--text3); font-size:11.5px;">Click 🎙️ Record My Answer and speak aloud. Your live transcript &amp; pace appear here…</span>
+              </div>
 
-            <div class="row">
-              <button type="button" class="btn btn-primary" style="flex:1;" id="mockRecordBtn" onclick="startMockAnswer()">🎙️ Record My Answer</button>
-              <button type="button" class="btn btn-danger" style="flex:1;" id="mockStopBtn" onclick="stopMockAnswer()" disabled>⏹ Stop &amp; Evaluate</button>
-            </div>
+              <div class="row">
+                <button type="button" class="btn btn-primary" style="flex:1;" id="mockRecordBtn" onclick="startMockAnswer()">🎙️ Record My Answer</button>
+                <button type="button" class="btn btn-danger" style="flex:1;" id="mockStopBtn" onclick="stopMockAnswer()" disabled>⏹ Stop &amp; Evaluate</button>
+              </div>
 
-            <div id="mockLastEvalBox" class="qa-review-card" style="display:none;"></div>
-          </div>
-        </details>
+              <div id="mockLastEvalBox" class="qa-review-card" style="display:none;"></div>
+            </div>
+          </details>
+        </div>
 
         <!-- COMPANY NAME, TARGET JOB ROLE (FREE TEXT), JOB DESCRIPTION -->
         <div class="col" style="padding-top:8px; border-top:1px solid var(--border); gap:8px;">
@@ -1438,6 +1504,29 @@ function updateContextSummaryHeader(s) {
     : '🎛️ Answer Style, Skills & Rules';
 }
 
+function updatePracticeStudioVisibility(s) {
+  const isPractice = !!s.practiceMode;
+  const studio = $('practiceStudioCard');
+  if (studio) studio.style.display = isPractice ? 'flex' : 'none';
+
+  const role = ((s.setupRole === 'Custom' || s.setupRole === 'Other')
+    ? (s.setupCustomRole || '')
+    : (s.setupRole || '')).trim();
+  const hasJd = !!(s.setupJd && s.setupJd.trim());
+  const pill = $('practiceDeckContextPill');
+  if (pill) {
+    if (role && hasJd) pill.textContent = `${role} · JD ✓`;
+    else if (role) pill.textContent = `${role}`;
+    else if (hasJd) pill.textContent = 'JD Loaded ✓';
+    else pill.textContent = 'Add Role & JD below';
+  }
+  if (!isListening) {
+    $('listenBtn').textContent = isPractice
+      ? '🎯 Start Mic Practice (Live Overlay)'
+      : '▶ Start Interview';
+  }
+}
+
 function syncUiFromSettings(s) {
   settings = s || {};
   const isAuto = s.autoSend !== false;
@@ -1447,6 +1536,7 @@ function syncUiFromSettings(s) {
   $('modeRealBtn').classList.toggle('active', !isPractice);
   $('modePracticeBtn').classList.toggle('active', isPractice);
   $('realDeliveryTrackRow').style.display = isPractice ? 'none' : 'flex';
+  updatePracticeStudioVisibility(settings);
   if (document.activeElement !== $('companyInput')) {
     $('companyInput').value = s.setupCompany || '';
   }
@@ -2322,12 +2412,14 @@ async function initControl() {
     const d = e.payload || {};
     isListening = !!d.listening;
     $('hdrDot').classList.toggle('live', isListening && !d.paused);
-    $('listenBtn').textContent = isListening ? '⏹ End Interview' : '▶ Start Interview';
+    $('listenBtn').textContent = isListening
+      ? (settings.practiceMode ? '⏹ End Practice' : '⏹ End Interview')
+      : (settings.practiceMode ? '🎯 Start Mic Practice (Live Overlay)' : '▶ Start Interview');
     $('listenBtn').classList.toggle('btn-danger', isListening);
     $('listenBtn').classList.toggle('btn-primary', !isListening);
     if (d.error) setStatus('⚠ Audio check: ' + d.error);
     else if (isListening && !mockRecordingActive) setStatus(settings.practiceMode
-      ? '🎯 Practice Mode Active'
+      ? '🎯 Practice Mode Active (Speak to Test Live Overlay AI)'
       : '🎙️ Live Interview Active');
   });
 
@@ -2404,7 +2496,93 @@ let mockMediaStream = null;
 let mockFrameTimer = null;
 let mockFrameBusy = false;
 let mockGroundedDocs = [];
+let practiceDeckItems = [];
 let analyticsSessionIdx = 0;
+
+async function generatePracticeDeck() {
+  const btn = $('practiceDeckGenBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ Creating…';
+  try {
+    const topic = ($('mockTopicInput').value || '').trim() || null;
+    const difficulty = $('mockDifficultySelect').value || null;
+    const res = await invoke('generate_practice_deck', { topic, difficulty, count: 5 });
+    practiceDeckItems = Array.isArray(res?.items) ? res.items : [];
+    renderPracticeDeck();
+    setStatus(`✨ Generated ${practiceDeckItems.length} practice Q&As for ${res?.role || 'your role'}`);
+  } catch (e) {
+    setStatus('⚠ Generate practice Q&As failed: ' + e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '✨ Generate Q&As';
+  }
+}
+
+function renderPracticeDeck() {
+  const box = $('practiceDeckList');
+  box.innerHTML = '';
+  if (!practiceDeckItems || practiceDeckItems.length === 0) {
+    box.innerHTML = '<div style="font-size:11px; color:var(--text3);">No practice Q&amp;As generated yet. Click <strong>✨ Generate Q&amp;As</strong> above.</div>';
+    return;
+  }
+  practiceDeckItems.forEach((item, idx) => {
+    const el = document.createElement('div');
+    el.className = 'practice-qa-item';
+    const docsPill = (item.groundedDocs && item.groundedDocs.length > 0)
+      ? `<span class="metric-pill good">📚 ${esc(item.groundedDocs[0])}</span>`
+      : '';
+    const kpHtml = (item.keyPoints && item.keyPoints.length > 0)
+      ? `<div style="font-size:11px; color:#7dd3fc;"><strong>Key Points:</strong> ${item.keyPoints.map(esc).join(' · ')}</div>`
+      : '';
+    el.innerHTML = `
+      <div class="row" style="justify-content:space-between; align-items:flex-start;">
+        <div style="font-size:12px; font-weight:700; color:var(--text); flex:1;">Q${idx + 1}. ${esc(item.question)}</div>
+        <span class="badge">${esc(item.category || 'Role & JD')}</span>
+      </div>
+      ${docsPill ? `<div class="metric-pills">${docsPill}</div>` : ''}
+      <div class="row" style="flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm" onclick="togglePracticeAnswer(${idx}, this)">📖 Show Answer</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="testPracticeInOverlay(${idx})">⚡ Test in Overlay</button>
+        <button type="button" class="btn btn-sm" onclick="loadPracticeToRecorder(${idx})">🎙️ Speak &amp; Score</button>
+      </div>
+      <div class="practice-answer-box" id="practiceAns_${idx}">
+        <div style="font-weight:700; color:#6ee7b7;">🗣️ Suggested Model Answer:</div>
+        <div>${esc(item.modelAnswer || 'Test this question in Live Overlay for a detailed answer.')}</div>
+        ${kpHtml}
+      </div>
+    `;
+    box.appendChild(el);
+  });
+}
+
+function togglePracticeAnswer(idx, btn) {
+  const ans = $('practiceAns_' + idx);
+  if (!ans) return;
+  const shown = ans.style.display === 'flex';
+  ans.style.display = shown ? 'none' : 'flex';
+  if (btn) btn.textContent = shown ? '📖 Show Answer' : '🙈 Hide Answer';
+}
+
+async function testPracticeInOverlay(idx) {
+  const item = practiceDeckItems[idx];
+  if (!item || !item.question) return;
+  try {
+    await invoke('practice_test_in_overlay', { question: item.question });
+    setStatus('⚡ Streaming question on Live Overlay using your active AI model…');
+  } catch (e) {
+    setStatus('⚠ Live Overlay test failed: ' + e);
+  }
+}
+
+function loadPracticeToRecorder(idx) {
+  const item = practiceDeckItems[idx];
+  if (!item || !item.question) return;
+  $('mockQuestionBox').value = item.question;
+  mockGroundedDocs = Array.isArray(item.groundedDocs) ? item.groundedDocs : [];
+  $('mockCoachDrawer').open = true;
+  $('mockCoachDrawer').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  setStatus('🎙️ Loaded question — click Record My Answer when ready to speak');
+}
 
 function toggleRealDeliveryTracking(enabled) {
   localStorage.setItem('ia_track_delivery_real', enabled ? '1' : '0');

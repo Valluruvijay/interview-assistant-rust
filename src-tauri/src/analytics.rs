@@ -15,7 +15,8 @@ use serde_json::{json, Value};
 use crate::ai_stream::AiOrchestrator;
 use crate::docs_parser::build_resume_context;
 use crate::models::{
-    DeliveryMetrics, InterviewSession, QaAiEvaluation, SessionAnalyticsReport, VideoBehaviorSummary,
+    AppSettings, DeliveryMetrics, InterviewSession, QaAiEvaluation, SessionAnalyticsReport,
+    VideoBehaviorSummary,
 };
 use crate::rag_engine::{retrieve_enterprise_rag_refs, shared_ort_environment};
 use crate::storage::StorageManager;
@@ -54,6 +55,25 @@ pub struct MockQuestionPayload {
     pub category: String,
     pub hint: String,
     pub expected_points: Vec<String>,
+    pub grounded_docs: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PracticeQaItem {
+    pub question: String,
+    pub category: String,
+    pub model_answer: String,
+    pub key_points: Vec<String>,
+    pub grounded_docs: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PracticeDeckPayload {
+    pub role: String,
+    pub company: String,
+    pub items: Vec<PracticeQaItem>,
     pub grounded_docs: Vec<String>,
 }
 
@@ -813,6 +833,197 @@ pub fn extract_json_object(raw: &str) -> Option<String> {
     Some(trimmed[start..=end].to_string())
 }
 
+pub fn resolve_target_role(settings: &AppSettings) -> String {
+    let raw = if settings.setup_role == "Custom" || settings.setup_role == "Other" {
+        settings.setup_custom_role.trim()
+    } else {
+        settings.setup_role.trim()
+    };
+    if raw.is_empty() {
+        "Software Engineer".to_string()
+    } else {
+        raw.to_string()
+    }
+}
+
+async fn gather_role_jd_rag_context(
+    storage: &StorageManager,
+    settings: &AppSettings,
+    query_seed: &str,
+) -> (String, crate::models::RagRetrievalOutcome) {
+    let (resume_ctx, refs_arc, fts5) = {
+        let rc = storage
+            .resume_docs
+            .lock()
+            .ok()
+            .map(|d| build_resume_context(&d, query_seed))
+            .unwrap_or_default();
+        let refs = storage.get_reference_docs_arc();
+        let fts = if settings.rag_enabled && !refs.is_empty() {
+            Some(storage.search_fts5_scores(query_seed, 25))
+        } else {
+            None
+        };
+        (rc, refs, fts)
+    };
+    let ref_slice: Vec<&crate::models::ParsedReferenceDoc> =
+        refs_arc.iter().map(|d| d.as_ref()).collect();
+    let rag = if settings.rag_enabled && !ref_slice.is_empty() {
+        retrieve_enterprise_rag_refs(
+            &storage.data_dir,
+            settings,
+            &ref_slice,
+            fts5.as_ref(),
+            query_seed,
+            &settings.setup_techs,
+        )
+        .await
+    } else {
+        Default::default()
+    };
+    (resume_ctx, rag)
+}
+
+pub fn parse_practice_deck_json(
+    raw: &str,
+    role: &str,
+    company: &str,
+    grounded_docs: &[String],
+) -> PracticeDeckPayload {
+    let val = extract_json_object(raw)
+        .and_then(|j| serde_json::from_str::<Value>(&j).ok())
+        .or_else(|| serde_json::from_str::<Value>(raw.trim()).ok());
+
+    let mut items = Vec::new();
+    if let Some(arr) = val
+        .as_ref()
+        .and_then(|v| v.get("items").and_then(|x| x.as_array()).or_else(|| v.as_array()))
+    {
+        for entry in arr.iter().take(10) {
+            let q = entry
+                .get("question")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .unwrap_or_default()
+                .to_string();
+            if q.is_empty() {
+                continue;
+            }
+            let cat = entry
+                .get("category")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Role & JD")
+                .to_string();
+            let ans = entry
+                .get("modelAnswer")
+                .or_else(|| entry.get("answer"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .unwrap_or("")
+                .to_string();
+            let pts = entry
+                .get("keyPoints")
+                .or_else(|| entry.get("expectedPoints"))
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            items.push(PracticeQaItem {
+                question: q,
+                category: cat,
+                model_answer: ans,
+                key_points: pts,
+                grounded_docs: grounded_docs.to_vec(),
+            });
+        }
+    }
+
+    if items.is_empty() && !raw.trim().is_empty() {
+        items.push(PracticeQaItem {
+            question: format!("Walk me through your core experience for the {role} role."),
+            category: "Role & JD".to_string(),
+            model_answer: raw.trim().to_string(),
+            key_points: Vec::new(),
+            grounded_docs: grounded_docs.to_vec(),
+        });
+    }
+
+    PracticeDeckPayload {
+        role: role.to_string(),
+        company: company.to_string(),
+        items,
+        grounded_docs: grounded_docs.to_vec(),
+    }
+}
+
+/// Generates a full Role + JD + Resume/RAG-grounded Question & Model Answer deck for Self-Practice & Model Testing.
+pub async fn generate_practice_deck_with_ai(
+    storage: &StorageManager,
+    ai: &AiOrchestrator,
+    topic: Option<String>,
+    difficulty: Option<String>,
+    count: Option<usize>,
+) -> Result<PracticeDeckPayload, String> {
+    let settings = storage.get_settings();
+    let role = resolve_target_role(&settings);
+    let company = settings.setup_company.trim().to_string();
+    let topic_str = topic.unwrap_or_default().trim().to_string();
+    let diff_str = difficulty
+        .filter(|d| !d.trim().is_empty())
+        .unwrap_or_else(|| "Mid-Senior".to_string());
+    let q_count = count.unwrap_or(5).clamp(3, 8);
+
+    let query_seed = format!(
+        "{} {} {} {} {}",
+        role,
+        company,
+        topic_str,
+        settings.setup_techs.join(" "),
+        settings.setup_jd.chars().take(400).collect::<String>()
+    );
+    let (resume_ctx, rag) = gather_role_jd_rag_context(storage, &settings, &query_seed).await;
+
+    let sys = "You are a senior interview coach preparing high-impact questions AND concise, natural, speakable model answers tailored strictly to the candidate's target role, Job Description, and uploaded documents. Respond with STRICT valid JSON only (no markdown fences): {\"items\":[{\"question\":\"...\",\"category\":\"Role & JD|Technical|Behavioral · STAR|System Design\",\"modelAnswer\":\"Speakable first-person answer ready to say aloud (4-6 clear sentences or bullets).\",\"keyPoints\":[\"...\"]}]}.";
+    let mut user = format!(
+        "Target Role: {role}\nDifficulty: {diff_str}\nRequested Questions: {q_count}\n"
+    );
+    if !company.is_empty() {
+        user.push_str(&format!("Company: {company}\n"));
+    }
+    if !settings.setup_techs.is_empty() {
+        user.push_str(&format!("Tech Stack: {}\n", settings.setup_techs.join(", ")));
+    }
+    if !settings.setup_jd.trim().is_empty() {
+        let jd_clip: String = settings.setup_jd.trim().chars().take(2400).collect();
+        user.push_str(&format!("Job Description:\n{jd_clip}\n\n"));
+    }
+    if !topic_str.is_empty() {
+        user.push_str(&format!("Focus Topic: {topic_str}\n"));
+    }
+    if !resume_ctx.is_empty() {
+        let r_clip: String = resume_ctx.chars().take(1200).collect();
+        user.push_str(&format!("Candidate Resume Context:\n{r_clip}\n\n"));
+    }
+    if !rag.context_block.is_empty() {
+        let rag_clip: String = rag.context_block.chars().take(2200).collect();
+        user.push_str(&format!("Uploaded Study Material / RAG Excerpts:\n{rag_clip}\n\n"));
+    }
+    user.push_str(&format!(
+        "Create {q_count} realistic, distinct interview questions covering the Role & JD requirements (mix Technical, Role/JD scenario, and Behavioral/STAR) — each with a clear, confident first-person modelAnswer the candidate can study or speak aloud."
+    ));
+
+    let raw = ai.complete_prompt(&settings, sys, &user, Some(2200)).await?;
+    Ok(parse_practice_deck_json(
+        &raw,
+        &role,
+        &company,
+        &rag.matched_docs,
+    ))
+}
+
 pub async fn generate_mock_question_with_ai(
     storage: &StorageManager,
     ai: &AiOrchestrator,
@@ -820,11 +1031,7 @@ pub async fn generate_mock_question_with_ai(
     difficulty: Option<String>,
 ) -> Result<MockQuestionPayload, String> {
     let settings = storage.get_settings();
-    let role = if settings.setup_role.trim().is_empty() {
-        "Software Engineer".to_string()
-    } else {
-        settings.setup_role.trim().to_string()
-    };
+    let role = resolve_target_role(&settings);
     let company = settings.setup_company.trim().to_string();
     let topic_str = topic.unwrap_or_default().trim().to_string();
     let diff_str = difficulty
@@ -838,36 +1045,7 @@ pub async fn generate_mock_question_with_ai(
         topic_str,
         settings.setup_techs.join(" ")
     );
-    let (resume_ctx, refs_arc, fts5) = {
-        let rc = storage
-            .resume_docs
-            .lock()
-            .ok()
-            .map(|d| build_resume_context(&d, &query_seed))
-            .unwrap_or_default();
-        let refs = storage.get_reference_docs_arc();
-        let fts = if settings.rag_enabled && !refs.is_empty() {
-            Some(storage.search_fts5_scores(&query_seed, 25))
-        } else {
-            None
-        };
-        (rc, refs, fts)
-    };
-    let ref_slice: Vec<&crate::models::ParsedReferenceDoc> =
-        refs_arc.iter().map(|d| d.as_ref()).collect();
-    let rag = if settings.rag_enabled && !ref_slice.is_empty() {
-        retrieve_enterprise_rag_refs(
-            &storage.data_dir,
-            &settings,
-            &ref_slice,
-            fts5.as_ref(),
-            &query_seed,
-            &settings.setup_techs,
-        )
-        .await
-    } else {
-        Default::default()
-    };
+    let (resume_ctx, rag) = gather_role_jd_rag_context(storage, &settings, &query_seed).await;
 
     let sys = "You are a senior technical & behavioral interviewer creating realistic single interview questions. Respond with STRICT valid JSON only (no markdown fences) having exact keys: {\"question\":\"...\",\"category\":\"Technical|Behavioral|System Design\",\"hint\":\"...\",\"expectedPoints\":[\"...\"]}.";
     let mut user = format!("Target Role: {role}\nDifficulty: {diff_str}\n");
@@ -1381,5 +1559,26 @@ mod tests {
         assert_eq!(rep.avg_wpm, 140.0);
         assert_eq!(rep.total_fillers, 1);
         assert!(rep.eye_contact_pct.is_none());
+    }
+
+    #[test]
+    fn practice_deck_parser_and_role_resolution_work() {
+        let mut s = AppSettings::default();
+        s.setup_role = "Custom".into();
+        s.setup_custom_role = "  Principal Salesforce Architect  ".into();
+        assert_eq!(resolve_target_role(&s), "Principal Salesforce Architect");
+
+        let raw_json = r#"```json
+        {"items":[
+          {"question":"How do you handle SOQL 101 limits?","category":"Role & JD","modelAnswer":"I bulkify triggers using maps and queueables.","keyPoints":["Use Sets/Maps","Avoid queries in loops"]},
+          {"question":"Describe a production outage you fixed.","category":"Behavioral · STAR","modelAnswer":"When API latency spiked 5x, I profiled connection pooling and fixed leak.","keyPoints":["Metric impact"]}
+        ]}
+        ```"#;
+        let deck = parse_practice_deck_json(raw_json, "Salesforce Architect", "Acme", &["apex_guide.pdf".into()]);
+        assert_eq!(deck.items.len(), 2);
+        assert_eq!(deck.items[0].category, "Role & JD");
+        assert!(deck.items[0].model_answer.contains("bulkify"));
+        assert_eq!(deck.items[0].key_points.len(), 2);
+        assert_eq!(deck.items[0].grounded_docs, vec!["apex_guide.pdf"]);
     }
 }

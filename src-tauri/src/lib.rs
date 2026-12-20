@@ -27,8 +27,9 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use ai_stream::{default_model_for, AiOrchestrator, AskQuestionRequest};
 use analytics::{
     compute_session_analytics, evaluate_qa_with_ai, generate_mock_question_with_ai,
-    generate_session_report_with_ai, vision_cache_dir, vision_models_status, AnalyticsEngine,
-    MockQuestionPayload, VideoFrameFeedback, VisionModelsStatus,
+    generate_practice_deck_with_ai, generate_session_report_with_ai, vision_cache_dir,
+    vision_models_status, AnalyticsEngine, MockQuestionPayload, PracticeDeckPayload,
+    VideoFrameFeedback, VisionModelsStatus,
 };
 use audio_stt::{list_audio_devices, AudioSttEngine, SttStatusPayload};
 use docs_parser::{decode_base64_payload, parse_reference_bytes, parse_reference_file_path};
@@ -239,12 +240,94 @@ fn hide_control_window(app: &AppHandle) {
     }
 }
 
+pub(crate) fn compute_work_area_fit(
+    work_x: i32,
+    work_y: i32,
+    work_w: u32,
+    work_h: u32,
+    scale: f64,
+    ideal_logical_w: f64,
+    ideal_logical_h: f64,
+) -> (i32, i32, u32, u32) {
+    let sc = scale.max(1.0);
+    let avail_w = (work_w as f64).max(360.0);
+    let avail_h = (work_h as f64).max(360.0);
+    let max_w = (avail_w - 16.0 * sc).max(320.0);
+    let max_h = (avail_h - 14.0 * sc).max(320.0);
+    let w = (ideal_logical_w * sc).min(max_w).round() as u32;
+    let target_h = (ideal_logical_h * sc).min((avail_h * 0.92).floor()).min(max_h);
+    let h = target_h.max(360.0_f64.min(max_h)).round() as u32;
+    let x = work_x + ((work_w as i32 - w as i32) / 2).max(0);
+    let y = work_y + ((work_h as i32 - h as i32) / 2).max(0);
+    (x, y, w, h)
+}
+
+fn fit_window_to_work_area(win: &tauri::WebviewWindow, ideal_logical_w: f64, ideal_logical_h: f64) {
+    let Some(mon) = win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| win.primary_monitor().ok().flatten())
+        .or_else(|| win.available_monitors().ok().and_then(|v| v.into_iter().next()))
+    else {
+        return;
+    };
+    let wa = mon.work_area();
+    let sc = mon.scale_factor();
+    let (x, y, w, h) = compute_work_area_fit(
+        wa.position.x,
+        wa.position.y,
+        wa.size.width,
+        wa.size.height,
+        sc,
+        ideal_logical_w,
+        ideal_logical_h,
+    );
+    let _ = win.set_size(Size::Physical(PhysicalSize::new(w, h)));
+    let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+}
+
+fn ensure_window_inside_work_area(win: &tauri::WebviewWindow) {
+    let Some(mon) = win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| win.primary_monitor().ok().flatten())
+    else {
+        return;
+    };
+    let wa = mon.work_area();
+    let Ok(pos) = win.outer_position() else { return };
+    let Ok(sz) = win.outer_size() else { return };
+    let wa_right = wa.position.x + wa.size.width as i32;
+    let wa_bottom = wa.position.y + wa.size.height as i32;
+    let overflows = pos.x < wa.position.x
+        || pos.y < wa.position.y
+        || (pos.x + sz.width as i32) > wa_right
+        || (pos.y + sz.height as i32) > wa_bottom;
+    if overflows {
+        let clamped_w = sz.width.min(wa.size.width.saturating_sub(16).max(320));
+        let clamped_h = sz.height.min(wa.size.height.saturating_sub(14).max(320));
+        let nx = pos
+            .x
+            .clamp(wa.position.x, (wa_right - clamped_w as i32).max(wa.position.x));
+        let ny = pos
+            .y
+            .clamp(wa.position.y, (wa_bottom - clamped_h as i32).max(wa.position.y));
+        if clamped_w != sz.width || clamped_h != sz.height {
+            let _ = win.set_size(Size::Physical(PhysicalSize::new(clamped_w, clamped_h)));
+        }
+        let _ = win.set_position(Position::Physical(PhysicalPosition::new(nx, ny)));
+    }
+}
+
 fn show_control_window(app: &AppHandle) {
     if let Some(ctrl) = app.get_webview_window("control") {
         let _ = ctrl.hide();
         set_window_taskbar_hidden(&ctrl, false);
         let _ = ctrl.set_skip_taskbar(false);
         let _ = ctrl.unminimize();
+        ensure_window_inside_work_area(&ctrl);
         let _ = ctrl.show();
         apply_content_protection(&ctrl);
         let _ = ctrl.set_focus();
@@ -1310,6 +1393,53 @@ async fn generate_mock_question(
 }
 
 #[tauri::command]
+async fn generate_practice_deck(
+    state: State<'_, AppState>,
+    topic: Option<String>,
+    difficulty: Option<String>,
+    count: Option<usize>,
+) -> Result<PracticeDeckPayload, String> {
+    generate_practice_deck_with_ai(&state.storage, &state.ai, topic, difficulty, count).await
+}
+
+#[tauri::command]
+fn practice_test_in_overlay(app: AppHandle, state: State<AppState>, question: String) -> Result<(), String> {
+    let q = question.trim().to_string();
+    if q.is_empty() {
+        return Err("Enter or generate a question to test on the Overlay.".to_string());
+    }
+    state.refresh_session_start_if_empty();
+    toggle_overlay_visibility_impl(&app, &state, Some(true));
+    let (sid, sdate) = state.current_session_meta();
+    trigger_ai_ask(
+        app,
+        Arc::clone(&state.storage),
+        Arc::clone(&state.ai),
+        Arc::clone(&state.mobile),
+        Arc::clone(&state.audio),
+        sid,
+        sdate,
+        AskQuestionRequest {
+            question: q,
+            screenshots: Vec::new(),
+            screenshot_path: None,
+            test_mode: false,
+            follow_up: false,
+            history_qa: Vec::new(),
+            models_to_try: Vec::new(),
+        },
+    );
+    Ok(())
+}
+
+#[tauri::command]
+fn fit_control_to_screen(app: AppHandle) {
+    if let Some(ctrl) = app.get_webview_window("control") {
+        fit_window_to_work_area(&ctrl, 510.0, 760.0);
+    }
+}
+
+#[tauri::command]
 async fn start_mock_answer(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1977,8 +2107,9 @@ pub fn run() {
             };
             sync_mobile_settings(&state, &settings);
 
-            // Configure Control window
+            // Configure Control window (auto-fit inside screen work area above Taskbar / Dock)
             if let Some(ctrl) = app.get_webview_window("control") {
+                fit_window_to_work_area(&ctrl, 510.0, 760.0);
                 apply_content_protection(&ctrl);
                 let _ = ctrl.show();
                 let _ = ctrl.set_focus();
@@ -2030,6 +2161,7 @@ pub fn run() {
                     }
                 }
                 apply_content_protection(&overlay);
+                ensure_window_inside_work_area(&overlay);
                 set_overlay_no_activate(&overlay, settings.anti_tab_switch_shield);
                 set_overlay_opacity_and_clickthrough(&overlay, settings.opacity, false);
 
@@ -2115,6 +2247,9 @@ pub fn run() {
             prepare_vision_models,
             clear_vision_model_cache,
             generate_mock_question,
+            generate_practice_deck,
+            practice_test_in_overlay,
+            fit_control_to_screen,
             start_mock_answer,
             analyze_mock_frame,
             unload_mock_vision,

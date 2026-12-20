@@ -1615,3 +1615,39 @@ fn feature_analytics_rag_persistence_privacy_and_export() {
     drop(reloaded);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn feature_window_auto_fit_and_practice_studio() {
+    use crate::compute_work_area_fit;
+
+    // 1. Work-area window fit keeps Control strictly above Windows Taskbar across DPI & laptop sizes
+    // Case A: 1920x1080 @ 150% DPI -> 60px taskbar -> work_h = 1020 physical (680 logical)
+    let (x1, y1, w1, h1) = compute_work_area_fit(0, 0, 1920, 1020, 1.5, 510.0, 760.0);
+    assert!(x1 >= 0 && y1 >= 0);
+    assert!(y1 + h1 as i32 <= 1020, "Window overflowed below taskbar ({} > 1020)", y1 + h1 as i32);
+    assert!(w1 <= 1920);
+
+    // Case B: 1366x768 @ 100% DPI -> 48px taskbar -> work_h = 720
+    let (x2, y2, _w2, h2) = compute_work_area_fit(0, 0, 1366, 720, 1.0, 510.0, 760.0);
+    assert!(x2 >= 0 && y2 >= 0);
+    assert!(y2 + h2 as i32 <= 720, "768p laptop overflowed taskbar ({} > 720)", y2 + h2 as i32);
+
+    // Case C: Secondary monitor offset with top taskbar
+    let (x3, y3, _w3, h3) = compute_work_area_fit(1920, 48, 2560, 1392, 1.25, 510.0, 760.0);
+    assert!(x3 >= 1920 && y3 >= 48);
+    assert!(y3 + h3 as i32 <= 48 + 1392);
+
+    // 2. tauri.conf.json minHeight allows shrinking smoothly on compact laptops
+    let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).expect("valid tauri.conf.json");
+    let ctrl_win = &conf["app"]["windows"][0];
+    assert!(ctrl_win["minHeight"].as_u64().unwrap_or(999) <= 480);
+
+    // 3. Practice Studio UI & responsive auto-scaling media queries present in control.html
+    let ctrl_html = include_str!("../../ui/control.html");
+    assert!(ctrl_html.contains("@media (max-height: 760px)"));
+    assert!(ctrl_html.contains("@media (max-height: 670px)"));
+    assert!(ctrl_html.contains("id=\"practiceStudioCard\""));
+    assert!(ctrl_html.contains("generate_practice_deck"));
+    assert!(ctrl_html.contains("practice_test_in_overlay"));
+    assert!(ctrl_html.contains("fit_control_to_screen"));
+}
