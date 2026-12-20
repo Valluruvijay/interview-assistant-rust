@@ -797,28 +797,46 @@ fn get_overlay_collapsed_state(state: State<AppState>) -> bool {
 }
 
 fn open_url_in_system_browser(url: &str) {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return;
+    }
     #[cfg(test)]
     {
-        let _ = url;
+        let _ = trimmed;
         return;
     }
     #[cfg(not(test))]
     {
         #[cfg(windows)]
         {
-            let mut cmd = std::process::Command::new("cmd");
-            cmd.args(["/C", "start", "", url]);
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
-            let _ = cmd.spawn();
+            use std::ffi::OsStr;
+            use std::os::windows::ffi::OsStrExt;
+            use windows::core::PCWSTR;
+            use windows::Win32::UI::Shell::ShellExecuteW;
+            use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+            // Use ShellExecuteW directly so cmd.exe never splits OAuth query strings at '&'.
+            let verb: Vec<u16> = OsStr::new("open").encode_wide().chain(std::iter::once(0)).collect();
+            let target: Vec<u16> = OsStr::new(trimmed).encode_wide().chain(std::iter::once(0)).collect();
+            unsafe {
+                let _ = ShellExecuteW(
+                    None,
+                    PCWSTR(verb.as_ptr()),
+                    PCWSTR(target.as_ptr()),
+                    PCWSTR::null(),
+                    PCWSTR::null(),
+                    SW_SHOWNORMAL,
+                );
+            }
         }
         #[cfg(target_os = "macos")]
         {
-            let _ = std::process::Command::new("open").arg(url).spawn();
+            let _ = std::process::Command::new("open").arg(trimmed).spawn();
         }
         #[cfg(all(unix, not(target_os = "macos")))]
         {
-            let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+            let _ = std::process::Command::new("xdg-open").arg(trimmed).spawn();
         }
     }
 }

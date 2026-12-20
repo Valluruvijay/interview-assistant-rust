@@ -1720,6 +1720,9 @@ fn feature_window_auto_fit_and_practice_studio() {
         crate::models::AppSettings::default().auth_portal_url,
         "https://talently-ai-portal.talently-ai.workers.dev"
     );
+    // Ensure Windows browser launch uses ShellExecuteW (cmd /C start truncates OAuth URLs at '&')
+    assert!(lib_rs.contains("ShellExecuteW("));
+    assert!(!lib_rs.contains("cmd.args([\"/C\", \"start\", \"\", url])"));
     let root = project_root();
     assert!(root.join("portal").join("server.js").exists());
     assert!(root.join("portal").join("public").join("index.html").exists());
