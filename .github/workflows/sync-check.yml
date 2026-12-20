@@ -1,0 +1,40 @@
+name: "Sync Status & Local Backup"
+
+on:
+  workflow_dispatch:
+    inputs:
+      direction:
+        description: "What should this run do?"
+        type: choice
+        default: status
+        options:
+          - status
+          - tag-release
+      tag_name:
+        description: "Tag for release (only used when direction = tag-release, e.g. v2.0.1)"
+        required: false
+        type: string
+
+jobs:
+  sync-report:
+    # Only meaningful for the local rust-app repo, not when this workflow runs in the marketing-only repo
+    if: ${{ hashFiles('src-tauri/tauri.conf.json') != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Report sync status
+        if: ${{ inputs.direction == 'status' }}
+        run: |
+          echo "### Local <-> GitHub Sync Status" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          LAST=$(git log -1 --format='%h %s (%cr)')
+          echo "- **Last commit:** $LAST" >> $GITHUB_STEP_SUMMARY
+          COUNT=$(git log --format='%h' | wc -l)
+          echo "- **Total commits in repo:** $COUNT" >> $GITHUB_STEP_SUMMARY
+          echo "- **Files in repo:** $(git ls-files | wc -l)" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "If you expected newer local files here, run SYNC_GITHUB.bat on your PC." >> $GITHUB_STEP_SUMMARY
