@@ -1667,7 +1667,10 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("practiceMicVuBar"));
     assert!(ctrl_html.contains("mockStabilityBadge"));
     assert!(ctrl_html.contains("fit_control_to_screen"));
-    assert!(ctrl_html.contains("id=\"interviewCameraTrackToggle\""));
+    assert!(!ctrl_html.contains("interviewCameraTrackToggle"));
+    assert!(!ctrl_html.contains("liveCamStatusPill"));
+    assert!(!ctrl_html.contains("toggleInterviewCameraTracking"));
+    assert!(ctrl_html.contains("id=\"mockCameraToggle\""));
     assert!(ctrl_html.contains("startCameraVisionLoop"));
     assert!(ctrl_html.contains("stopMockCameraLoop"));
     assert!(ctrl_html.contains("listen('force-stop-practice-camera'"));

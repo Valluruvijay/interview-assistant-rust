@@ -608,8 +608,6 @@
 </style>
 </head>
 <body>
-<video id="sharedCamVideo" autoplay playsinline muted style="position:fixed; left:-4px; top:-4px; width:2px; height:2px; opacity:0.01; pointer-events:none;"></video>
-<canvas id="mockFrameCanvas" width="320" height="240" style="display:none;"></canvas>
 <div class="shell">
   <!-- TOP HEADER -->
   <div class="topbar" id="controlDragBar">
@@ -698,16 +696,9 @@
             </button>
           </div>
           <label class="toggle-row" id="realDeliveryTrackRow" style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:6px 10px; font-size:11.5px;">
-            <span>🎙️ Track My Speaking Delivery <span style="color:var(--text3); font-size:10.5px;">(WPM · Fillers · Pauses)</span></span>
+            <span>🎙️ Track My Speaking Delivery in Real Interview <span style="color:var(--text3); font-size:10.5px;">(WPM · Fillers · Pauses, Camera stays Off)</span></span>
             <span class="switch">
               <input type="checkbox" id="realDeliveryTrackToggle" onchange="toggleRealDeliveryTracking(this.checked)">
-              <span class="slider"></span>
-            </span>
-          </label>
-          <label class="toggle-row" id="interviewCameraTrackRow" style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:6px 10px; font-size:11.5px;">
-            <span>📷 Auto Camera Body Language <span class="badge" id="liveCamStatusPill" style="display:none; margin-left:4px;">🔴 Cam Active</span></span>
-            <span class="switch">
-              <input type="checkbox" id="interviewCameraTrackToggle" onchange="toggleInterviewCameraTracking(this.checked)">
               <span class="slider"></span>
             </span>
           </label>
@@ -875,6 +866,7 @@
 
           <div class="mock-cam-box" id="mockVideoBox">
             <video id="mockWebcamVideo" autoplay playsinline muted style="width:128px; height:96px; border-radius:7px; border:1px solid rgba(239,68,68,0.55); object-fit:cover; background:#000; transform:scaleX(-1);"></video>
+            <canvas id="mockFrameCanvas" width="320" height="240" style="display:none;"></canvas>
             <div class="col" style="gap:4px;">
               <div class="row" style="gap:6px;"><span class="rec-dot"></span><strong style="font-size:11px; color:#fca5a5;">Camera Active · Local RAM Only</strong></div>
               <div style="font-size:10.5px; color:var(--text3);">Analyzed locally (~4 FPS). Raw video is discarded immediately.</div>
@@ -1985,29 +1977,20 @@ async function toggleListening() {
         await stopPracticeSilently();
       }
       $('listenBtn').disabled = true;
-      const trackDel = !!$('realDeliveryTrackToggle')?.checked;
+      const trackDel = !settings.practiceMode && !!$('realDeliveryTrackToggle')?.checked;
       await invoke('set_real_delivery_tracking', { enabled: trackDel }).catch(() => {});
 
-      const camRequested = !!$('interviewCameraTrackToggle')?.checked;
-      let camErrNote = '';
-      if (camRequested) {
-        const camRes = await startCameraVisionLoop({ forPractice: false });
-        if (!camRes.ok && camRes.error) {
-          camErrNote = ` (Camera off: ${camRes.error})`;
-        }
-      }
-
       await invoke('start_listening');
-      setStatus((settings.practiceMode
-        ? '🧪 Testing AI Models via Microphone Only'
-        : '🔊 Listening via System Audio + Analytics Active') + camErrNote);
+      setStatus(settings.practiceMode
+        ? '🧪 Testing AI Models via Microphone Only (Camera Off)'
+        : (trackDel
+          ? '🔊 Listening via System Audio + Speaking Delivery Active (Camera Off)'
+          : '🔊 Listening via System Audio Only (Camera Off)'));
     } else {
-      stopMockCameraLoop();
       await invoke('stop_listening');
       setStatus('Interview ended — Analytics updated.');
     }
   } catch (e) {
-    stopMockCameraLoop();
     setStatus('⚠ ' + e);
     alert(String(e));
   } finally {
@@ -2541,10 +2524,6 @@ async function initControl() {
   const trackSaved = localStorage.getItem('ia_track_delivery_real') !== '0';
   $('realDeliveryTrackToggle').checked = trackSaved;
   invoke('set_real_delivery_tracking', { enabled: trackSaved }).catch(() => {});
-  const camSaved = localStorage.getItem('ia_track_camera_interview') !== '0';
-  if ($('interviewCameraTrackToggle')) {
-    $('interviewCameraTrackToggle').checked = camSaved;
-  }
 
   const s = await invoke('get_settings');
   syncUiFromSettings(s);
@@ -2866,18 +2845,8 @@ function toggleRealDeliveryTracking(enabled) {
   localStorage.setItem('ia_track_delivery_real', enabled ? '1' : '0');
   invoke('set_real_delivery_tracking', { enabled: !!enabled }).catch(() => {});
   setStatus(enabled
-    ? '🎙️ Speaking Delivery tracking enabled (WPM · Fillers · Pauses)'
-    : 'Speaking delivery tracking off');
-}
-
-function toggleInterviewCameraTracking(enabled) {
-  localStorage.setItem('ia_track_camera_interview', enabled ? '1' : '0');
-  if (!enabled && !mockRecordingActive && mockMediaStream) {
-    stopMockCameraLoop();
-  }
-  setStatus(enabled
-    ? '📷 Auto Camera Body-Language tracking enabled (Starts on Interview Start, stops on Finish)'
-    : 'Camera Body-Language tracking off for Interviews');
+    ? '🎙️ Real Interview Speaking Delivery tracking enabled (Mic analytics only, Camera Off)'
+    : 'Real Interview speaking delivery tracking off');
 }
 
 async function refreshVisionModelsStatus() {
@@ -2939,16 +2908,13 @@ function stopMockCameraLoop() {
     mockMediaStream.getTracks().forEach(t => { try { t.stop(); } catch (_) {} });
     mockMediaStream = null;
   }
-  const sharedVid = $('sharedCamVideo');
-  if (sharedVid) sharedVid.srcObject = null;
   const vid = $('mockWebcamVideo');
   if (vid) vid.srcObject = null;
   $('mockVideoBox').style.display = 'none';
-  if ($('liveCamStatusPill')) $('liveCamStatusPill').style.display = 'none';
   invoke('unload_mock_vision').catch(() => {});
 }
 
-async function startCameraVisionLoop({ forPractice }) {
+async function startCameraVisionLoop() {
   stopMockCameraLoop();
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     return { ok: false, error: 'Camera API unavailable in WebView.' };
@@ -2959,52 +2925,35 @@ async function startCameraVisionLoop({ forPractice }) {
       video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 10, max: 15 } },
       audio: false
     });
-    const sharedVid = $('sharedCamVideo');
-    if (sharedVid) {
-      sharedVid.srcObject = mockMediaStream;
-      sharedVid.play().catch(() => {});
-    }
-    if (forPractice) {
-      $('mockWebcamVideo').srcObject = mockMediaStream;
-      $('mockVideoBox').style.display = 'flex';
-      $('mockEyeBadge').textContent = '👁 Eye: Tracking…';
-      $('mockPostureBadge').textContent = '🧍 Posture: Tracking…';
-      $('mockStabilityBadge').textContent = '🎯 Head: Tracking…';
-    } else if ($('liveCamStatusPill')) {
-      $('liveCamStatusPill').style.display = 'inline-block';
-      $('liveCamStatusPill').textContent = '🔴 Cam Active';
-    }
+    const vid = $('mockWebcamVideo');
+    vid.srcObject = mockMediaStream;
+    vid.play().catch(() => {});
+    $('mockVideoBox').style.display = 'flex';
+    $('mockEyeBadge').textContent = '👁 Eye: Tracking…';
+    $('mockPostureBadge').textContent = '🧍 Posture: Tracking…';
+    $('mockStabilityBadge').textContent = '🎯 Head: Tracking…';
 
     refreshVisionModelsStatus();
     const canvas = $('mockFrameCanvas');
     const ctx = canvas.getContext('2d');
-    const intervalMs = forPractice ? 250 : 650;
     mockFrameTimer = setInterval(async () => {
-      const vid = $('sharedCamVideo') || $('mockWebcamVideo');
-      const active = forPractice ? mockRecordingActive : isListening;
-      if (!active || mockFrameBusy || !mockMediaStream || !vid || vid.readyState < 2) return;
+      if (!mockRecordingActive || mockFrameBusy || !mockMediaStream || !vid || vid.readyState < 2) return;
       mockFrameBusy = true;
       try {
         ctx.drawImage(vid, 0, 0, 320, 240);
         const dataUri = canvas.toDataURL('image/jpeg', 0.72);
         const fb = await invoke('analyze_mock_frame', { frameDataUri: dataUri });
-        if (forPractice) {
-          $('mockEyeBadge').textContent = fb.faceVisible
-            ? (fb.eyeContact ? `👁 Eye: Good (${fb.summary?.eyeContactPct ?? 0}%)` : `👁 Eye: Away (${fb.summary?.eyeContactPct ?? 0}%)`)
-            : '👁 Face Not Visible';
-          $('mockPostureBadge').textContent = `🧍 Posture: ${fb.summary?.postureStabilityPct ?? 0}%`;
-          $('mockStabilityBadge').textContent = `🎯 Head: ${fb.summary?.headStabilityPct ?? 0}%`;
-        } else if ($('liveCamStatusPill') && fb.summary) {
-          $('liveCamStatusPill').textContent = `🔴 Eye ${fb.summary.eyeContactPct ?? 0}% · Posture ${fb.summary.postureStabilityPct ?? 0}%`;
-        }
+        $('mockEyeBadge').textContent = fb.faceVisible
+          ? (fb.eyeContact ? `👁 Eye: Good (${fb.summary?.eyeContactPct ?? 0}%)` : `👁 Eye: Away (${fb.summary?.eyeContactPct ?? 0}%)`)
+          : '👁 Face Not Visible';
+        $('mockPostureBadge').textContent = `🧍 Posture: ${fb.summary?.postureStabilityPct ?? 0}%`;
+        $('mockStabilityBadge').textContent = `🎯 Head: ${fb.summary?.headStabilityPct ?? 0}%`;
       } catch (frameErr) {
-        if (forPractice) {
-          $('mockCamErrBox').style.display = 'block';
-          $('mockCamErrBox').textContent = '⚠ Vision analysis frame error: ' + frameErr;
-        }
+        $('mockCamErrBox').style.display = 'block';
+        $('mockCamErrBox').textContent = '⚠ Vision analysis frame error: ' + frameErr;
       }
       mockFrameBusy = false;
-    }, intervalMs);
+    }, 250);
 
     return { ok: true };
   } catch (camErr) {
@@ -3023,7 +2972,7 @@ async function startMockAnswer() {
 
   let camEnabled = false;
   if (withCamera) {
-    const camRes = await startCameraVisionLoop({ forPractice: true });
+    const camRes = await startCameraVisionLoop();
     camEnabled = camRes.ok;
     if (!camRes.ok) {
       $('mockCamErrBox').style.display = 'block';
