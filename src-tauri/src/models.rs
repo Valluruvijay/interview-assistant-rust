@@ -41,7 +41,7 @@ pub struct AppSettings {
     pub hide_taskbar_in_setup: bool,
     #[serde(default = "default_true")]
     pub launch_to_logo: bool,
-    #[serde(default)]
+    #[serde(default = "default_auth_portal_url")]
     pub auth_portal_url: String,
     #[serde(default)]
     pub auth_session_token: String,
@@ -101,6 +101,7 @@ pub struct AppSettings {
     pub extra: HashMap<String, Value>,
 }
 
+fn default_auth_portal_url() -> String { "https://talently-ai-portal.talently-ai.workers.dev".to_string() }
 fn default_provider() -> String { "chatgpt".to_string() }
 fn default_stt_engine() -> String { "gemini-transcribe-live-1".to_string() }
 fn default_sys_device() -> String { "desktop".to_string() }
@@ -138,7 +139,7 @@ impl Default for AppSettings {
             anti_tab_switch_shield: true,
             hide_taskbar_in_setup: true,
             launch_to_logo: true,
-            auth_portal_url: String::new(),
+            auth_portal_url: default_auth_portal_url(),
             auth_session_token: String::new(),
             auth_user_email: String::new(),
             auth_user_name: String::new(),

@@ -301,7 +301,7 @@ async function loadStatus() {
     if (missing.length && !st.user) {
       const b = document.getElementById('setupBanner');
       b.style.display = 'block';
-      b.innerHTML = 'OAuth setup needed for: ' + missing.join(' &amp; ') + '. Add keys in <code>portal/.env</code> and restart.';
+      b.innerHTML = 'OAuth setup needed for: ' + missing.join(' &amp; ') + '. Add secrets in Cloudflare Worker Settings (or <code>portal/.env</code> for local dev).';
     }
 
     if (st.installers) {

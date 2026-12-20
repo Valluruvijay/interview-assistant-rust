@@ -1716,6 +1716,10 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("id=\"authPortalUrlInput\""));
     assert!(lib_rs.contains("fn start_desktop_oauth_login("));
     assert!(lib_rs.contains("fn check_desktop_auth_heartbeat("));
+    assert_eq!(
+        crate::models::AppSettings::default().auth_portal_url,
+        "https://talently-ai-portal.talently-ai.workers.dev"
+    );
     let root = project_root();
     assert!(root.join("portal").join("server.js").exists());
     assert!(root.join("portal").join("public").join("index.html").exists());
