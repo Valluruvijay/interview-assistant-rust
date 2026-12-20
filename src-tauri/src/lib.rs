@@ -622,6 +622,9 @@ fn save_overlay_bounds(app: AppHandle, state: State<AppState>) -> Result<(), Str
 
 #[tauri::command]
 fn show_overlay(app: AppHandle, state: State<AppState>) -> bool {
+    if state.overlay_collapsed.load(Ordering::Relaxed) {
+        let _ = set_overlay_dot_mode(&app, &state, false);
+    }
     toggle_overlay_visibility_impl(&app, &state, Some(true))
 }
 
@@ -632,6 +635,11 @@ fn hide_overlay(app: AppHandle, state: State<AppState>) -> bool {
 
 #[tauri::command]
 fn toggle_overlay(app: AppHandle, state: State<AppState>) -> bool {
+    let is_vis = state.overlay_visible.load(Ordering::Relaxed);
+    if !is_vis && state.overlay_collapsed.load(Ordering::Relaxed) {
+        let _ = set_overlay_dot_mode(&app, &state, false);
+        return toggle_overlay_visibility_impl(&app, &state, Some(true));
+    }
     toggle_overlay_visibility_impl(&app, &state, None)
 }
 
@@ -669,9 +677,36 @@ fn set_overlay_dot_mode(
         .get_webview_window("overlay")
         .ok_or_else(|| "Overlay window missing".to_string())?;
     let cur = state.overlay_collapsed.load(Ordering::Relaxed);
+    if enter_dot {
+        // Always hide Control before early-return so clicking ↑ from Control ALWAYS folds into the round Logo
+        hide_control_window(app);
+    }
     if enter_dot == cur {
         if enter_dot && !state.overlay_visible.load(Ordering::Relaxed) {
-            toggle_overlay_visibility_impl(app, state, Some(true));
+            let monitor = overlay
+                .current_monitor()
+                .ok()
+                .flatten()
+                .or_else(|| overlay.primary_monitor().ok().flatten())
+                .or_else(|| overlay.available_monitors().ok().and_then(|v| v.into_iter().next()));
+            if let Some(m) = monitor {
+                let mp = m.position();
+                let ms = m.size();
+                let (nx, ny, dot_w, dot_h) =
+                    compute_webcam_dot_bounds(mp.x, mp.y, ms.width, m.scale_factor());
+                let _ = overlay.set_resizable(false);
+                let _ = overlay.set_size(Size::Physical(PhysicalSize::new(dot_w, dot_h)));
+                let _ = overlay.set_position(Position::Physical(PhysicalPosition::new(nx, ny)));
+            }
+            let _ = overlay.set_skip_taskbar(true);
+            set_window_taskbar_hidden(&overlay, true);
+            let _ = overlay.show();
+            state.overlay_visible.store(true, Ordering::Relaxed);
+            state.overlay_ghost_hidden.store(false, Ordering::Relaxed);
+            let s = state.storage.get_settings();
+            apply_overlay_win32_state(app, state, &s);
+            let _ = app.emit("overlay-visibility-changed", json!({ "visible": true }));
+            let _ = app.emit("overlay-collapsed", json!({ "collapsed": true }));
         }
         return Ok(cur);
     }

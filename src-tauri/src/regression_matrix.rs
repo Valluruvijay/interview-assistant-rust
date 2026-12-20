@@ -1688,6 +1688,12 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(lib_rs.contains("\"endedSessionIndex\""));
     assert!(lib_rs.contains("fn set_overlay_dot_mode("));
     assert!(lib_rs.contains("expand_overlay_from_dot"));
+    // Ensure hide_control_window runs BEFORE `if enter_dot == cur` so clicking ↑ from Control always folds into Logo
+    let fn_pos = lib_rs.find("fn set_overlay_dot_mode(").expect("set_overlay_dot_mode");
+    let fn_slice = &lib_rs[fn_pos..fn_pos + 1200];
+    let hide_pos = fn_slice.find("hide_control_window(app);").expect("hide_control_window before early return");
+    let early_pos = fn_slice.find("if enter_dot == cur").expect("early return check");
+    assert!(hide_pos < early_pos, "hide_control_window(app) must run before `if enter_dot == cur`");
     assert!(lib_rs.contains("\"Alt+D\""));
     assert!(lib_rs.contains("set_resizable(false)"));
     assert!(lib_rs.contains("set_resizable(true)"));
