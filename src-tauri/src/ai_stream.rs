@@ -51,7 +51,7 @@ impl AiOrchestrator {
     pub fn new() -> Self {
         let http = Client::builder()
             .tcp_keepalive(std::time::Duration::from_secs(20))
-            .pool_idle_timeout(std::time::Duration::from_secs(60))
+            .pool_idle_timeout(std::time::Duration::from_secs(300))
             .connect_timeout(std::time::Duration::from_secs(10))
             .build()
             .unwrap_or_else(|_| Client::new());

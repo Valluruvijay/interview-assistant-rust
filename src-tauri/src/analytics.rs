@@ -308,7 +308,16 @@ impl SpeechDeliveryTracker {
                 self.interim_segment.trim().to_string()
             };
             if !piece.is_empty() {
-                self.final_segments.push(piece);
+                if let Some(last) = self.final_segments.last_mut() {
+                    let merged = crate::audio_stt::merge_overlapping_phrases(last, &piece);
+                    if merged.len() <= last.len() + piece.len() + 2 && merged != format!("{last} {piece}") {
+                        *last = merged;
+                    } else {
+                        self.final_segments.push(piece);
+                    }
+                } else {
+                    self.final_segments.push(piece);
+                }
             }
             self.interim_segment.clear();
         } else {
@@ -724,7 +733,7 @@ impl VisionRuntime {
             }
         }
 
-        if best_score < 0.58 || best_box[2] <= best_box[0] || best_box[3] <= best_box[1] {
+        if best_score < 0.42 || best_box[2] <= best_box[0] || best_box[3] <= best_box[1] {
             let obs = FrameLandmarkObservation {
                 face_visible: false,
                 eye_contact: false,

@@ -56,11 +56,36 @@ pub fn is_local_model_ready_on_disk(app_data_dir: &Path) -> bool {
 
 fn is_local_embedder_loaded(app_data_dir: &Path) -> bool {
     let target = fastembed_cache_dir(app_data_dir);
+    // Non-blocking try_lock: if background prewarm is still loading ONNX weights, do NOT stall Q1!
     local_embedder_slot()
-        .lock()
+        .try_lock()
         .ok()
         .and_then(|g| g.as_ref().map(|(p, _)| *p == target))
         .unwrap_or(false)
+}
+
+/// Pre-builds the BM25 CorpusIndex in background so Q1 has 0ms indexing latency on large PDFs.
+pub fn prewarm_corpus_cache_async(docs: Vec<Arc<ParsedReferenceDoc>>) {
+    if docs.is_empty() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let _ = tokio::task::spawn_blocking(move || {
+            let enabled: Vec<&ParsedReferenceDoc> = docs
+                .iter()
+                .map(|d| d.as_ref())
+                .filter(|d| d.summary.enabled && !d.chunks.is_empty())
+                .collect();
+            if enabled.is_empty() {
+                return;
+            }
+            let sig = corpus_signature(&enabled);
+            if let Ok(mut guard) = corpus_cache().lock() {
+                let _ = guard.get_or_build(&sig, &enabled);
+            }
+        })
+        .await;
+    });
 }
 
 /// Preloads FastEmbed ONNX weights when an interview starts so Q1 has zero model-load delay.
@@ -690,7 +715,7 @@ pub async fn retrieve_enterprise_rag_refs(
             let cached = cache().lock().ok().and_then(|c| c.get(&cache_key));
             if let Some(vec) = cached {
                 q_vec = Some((provider.to_string(), vec));
-            } else if is_local_embedder_loaded(cache_root) || is_local_model_ready_on_disk(cache_root) {
+            } else if is_local_embedder_loaded(cache_root) {
                 let root_owned = cache_root.to_path_buf();
                 let q_slice = vec![question.trim().to_string()];
                 if let Ok(Ok(mut vecs)) = tokio::task::spawn_blocking(move || {
@@ -705,6 +730,10 @@ pub async fn retrieve_enterprise_rag_refs(
                         q_vec = Some((provider.to_string(), vec));
                     }
                 }
+            } else if is_local_model_ready_on_disk(cache_root) {
+                // FastEmbed is still warming in background: answer Q1 immediately via FTS5+BM25 (0ms block)
+                // while background prewarm finishes loading ONNX for Q2+.
+                prewarm_local_embedder_async(cache_root.to_path_buf());
             }
         }
     }

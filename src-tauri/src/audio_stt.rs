@@ -2164,6 +2164,7 @@ async fn run_gemini_live_session(
                     }
                     Some(Ok(frame @ (Message::Text(_) | Message::Binary(_)))) => {
                         if let Some(v) = parse_ws_json_frame(frame) {
+                            let was_setup_done = setup_done;
                             match handle_gemini_ws_json(
                                 engine,
                                 app,
@@ -2189,6 +2190,20 @@ async fn run_gemini_live_session(
                                 GeminiFrameAction::Transient(err) => {
                                     return Err(make_transient(err, setup_done, got_transcript));
                                 }
+                            }
+                            if !was_setup_done && setup_done && !pending_pcm.is_empty() {
+                                let b64 = B64.encode(&pending_pcm);
+                                pending_pcm.clear();
+                                let flush_frame = json!({
+                                    "realtimeInput": {
+                                        "audio": {
+                                            "mimeType": "audio/pcm;rate=16000",
+                                            "data": b64
+                                        }
+                                    }
+                                });
+                                let _ = send_ws_timeout(&mut write, Message::Text(flush_frame.to_string().into())).await;
+                                last_audio_sent_at = std::time::Instant::now();
                             }
                         }
                     }

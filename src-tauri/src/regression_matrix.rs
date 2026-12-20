@@ -1649,5 +1649,9 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("id=\"practiceStudioCard\""));
     assert!(ctrl_html.contains("generate_practice_deck"));
     assert!(ctrl_html.contains("practice_test_in_overlay"));
+    assert!(ctrl_html.contains("show_practice_qa_in_overlay"));
+    assert!(ctrl_html.contains("clearPracticeDeck"));
+    assert!(ctrl_html.contains("practiceMicVuBar"));
+    assert!(ctrl_html.contains("mockStabilityBadge"));
     assert!(ctrl_html.contains("fit_control_to_screen"));
 }

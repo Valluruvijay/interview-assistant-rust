@@ -803,8 +803,13 @@ fn finish_interview_session(app: &AppHandle, state: &AppState) {
 #[tauri::command]
 fn start_listening(app: AppHandle, state: State<AppState>) -> Result<(), String> {
     let s = state.storage.get_settings();
-    if s.rag_enabled && s.rag_use_ai_embeddings {
-        crate::rag_engine::prewarm_local_embedder_async(state.storage.data_dir.clone());
+    state.ai.warm_provider(&s.provider);
+    if s.rag_enabled {
+        let refs = state.storage.get_reference_docs_arc();
+        crate::rag_engine::prewarm_corpus_cache_async(refs);
+        if s.rag_use_ai_embeddings {
+            crate::rag_engine::prewarm_local_embedder_async(state.storage.data_dir.clone());
+        }
     }
     state
         .audio
@@ -1433,6 +1438,52 @@ fn practice_test_in_overlay(app: AppHandle, state: State<AppState>, question: St
 }
 
 #[tauri::command]
+fn show_practice_qa_in_overlay(
+    app: AppHandle,
+    state: State<AppState>,
+    question: String,
+    answer: String,
+    category: Option<String>,
+) -> Result<(), String> {
+    let q = question.trim().to_string();
+    let a = answer.trim().to_string();
+    if q.is_empty() {
+        return Err("Practice question is empty.".to_string());
+    }
+    state.refresh_session_start_if_empty();
+    toggle_overlay_visibility_impl(&app, &state, Some(true));
+    let intent = category
+        .filter(|s| !s.trim().is_empty())
+        .map(|c| format!("Practice Q&A · {c}"))
+        .unwrap_or_else(|| "Practice Q&A".to_string());
+    let start_ms = Utc::now().timestamp_millis();
+    let _ = app.emit(
+        "show-question",
+        json!({
+            "question": q,
+            "intent": intent,
+            "startTime": start_ms,
+            "screenshots": Vec::<String>::new(),
+        }),
+    );
+    state.mobile.on_question_asked(&q, &intent, start_ms, Vec::new());
+    if !a.is_empty() {
+        let _ = app.emit("answer-chunk", &a);
+        state.mobile.on_answer_chunk(&a);
+    }
+    let _ = app.emit(
+        "answer-done",
+        json!({
+            "totalSec": 0.0,
+            "answer": a,
+            "question": q,
+        }),
+    );
+    state.mobile.on_answer_done();
+    Ok(())
+}
+
+#[tauri::command]
 fn fit_control_to_screen(app: AppHandle) {
     if let Some(ctrl) = app.get_webview_window("control") {
         fit_window_to_work_area(&ctrl, 510.0, 760.0);
@@ -1626,10 +1677,9 @@ async fn evaluate_mock_qa(
         .candidate_answer
         .clone()
         .filter(|s| !s.trim().is_empty())
-        .or(item.answer.clone())
         .unwrap_or_default();
     if cand_txt.trim().is_empty() {
-        return Err("No candidate spoken transcript recorded for this item.".to_string());
+        return Err("No candidate spoken transcript recorded for this question yet. Use Record My Answer in Practice Mode first.".to_string());
     }
     let docs = item.rag_matched_docs.clone().unwrap_or_default();
     let ev = evaluate_qa_with_ai(
@@ -2087,6 +2137,13 @@ pub fn run() {
 
             let settings = storage.get_settings();
             ai.warm_provider(&settings.provider);
+            if settings.rag_enabled {
+                let refs = storage.get_reference_docs_arc();
+                crate::rag_engine::prewarm_corpus_cache_async(refs);
+                if settings.rag_use_ai_embeddings {
+                    crate::rag_engine::prewarm_local_embedder_async(storage.data_dir.clone());
+                }
+            }
 
             let state = AppState {
                 storage: Arc::clone(&storage),
@@ -2111,6 +2168,36 @@ pub fn run() {
             if let Some(ctrl) = app.get_webview_window("control") {
                 fit_window_to_work_area(&ctrl, 510.0, 760.0);
                 apply_content_protection(&ctrl);
+                #[cfg(windows)]
+                {
+                    let _ = ctrl.with_webview(|wv| {
+                        use webview2_com::Microsoft::Web::WebView2::Win32::{
+                            COREWEBVIEW2_PERMISSION_KIND, COREWEBVIEW2_PERMISSION_KIND_CAMERA,
+                            COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+                        };
+                        use webview2_com::PermissionRequestedEventHandler;
+                        unsafe {
+                            if let Ok(core) = wv.controller().CoreWebView2() {
+                                let mut token = 0i64;
+                                let _ = core.add_PermissionRequested(
+                                    &PermissionRequestedEventHandler::create(Box::new(|_, args| {
+                                        if let Some(args) = args {
+                                            let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+                                            if args.PermissionKind(&mut kind).is_ok()
+                                                && (kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA
+                                                    || kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE)
+                                            {
+                                                let _ = args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+                                            }
+                                        }
+                                        Ok(())
+                                    })),
+                                    &mut token,
+                                );
+                            }
+                        }
+                    });
+                }
                 let _ = ctrl.show();
                 let _ = ctrl.set_focus();
                 let app_ctrl = app.handle().clone();
@@ -2249,6 +2336,7 @@ pub fn run() {
             generate_mock_question,
             generate_practice_deck,
             practice_test_in_overlay,
+            show_practice_qa_in_overlay,
             fit_control_to_screen,
             start_mock_answer,
             analyze_mock_frame,

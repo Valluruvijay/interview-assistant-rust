@@ -2642,6 +2642,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.26.2",
  "urlencoding",
+ "webview2-com",
  "windows 0.58.0",
  "zip",
 ]
