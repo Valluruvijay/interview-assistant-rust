@@ -5,11 +5,11 @@
   <key>LSMinimumSystemVersion</key>
   <string>10.15</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Interview Copilot needs audio input access to transcribe interview questions and practice sessions in real time.</string>
+  <string>Talently AI needs audio input access to transcribe interview questions and practice sessions in real time.</string>
   <key>NSAudioCaptureUsageDescription</key>
-  <string>Interview Copilot captures meeting system audio during Real Interview sessions.</string>
+  <string>Talently AI captures meeting system audio during Real Interview sessions.</string>
   <key>NSScreenCaptureUsageDescription</key>
-  <string>Interview Copilot captures screen content only when you trigger a manual screen question solve.</string>
+  <string>Talently AI captures screen content only when you trigger a manual screen question solve.</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>

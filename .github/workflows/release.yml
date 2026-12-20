@@ -73,7 +73,7 @@ jobs:
         with:
           tauriScript: "tauri"
           tagName: "v__VERSION__"
-          releaseName: "Interview Copilot v__VERSION__ (Windows & macOS)"
+          releaseName: "Talently AI v__VERSION__ (Windows & macOS)"
           releaseBody: |
             ### Direct Installers (All Supported Windows & macOS Versions)
 

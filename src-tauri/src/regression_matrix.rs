@@ -1692,19 +1692,25 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(lib_rs.contains("set_resizable(false)"));
     assert!(lib_rs.contains("set_resizable(true)"));
     assert!(ctrl_html.contains("id=\"hideTaskbarToggleApp\""));
+    assert!(ctrl_html.contains("id=\"launchToLogoToggleApp\""));
+    assert!(ctrl_html.contains("minimize_to_logo"));
     assert!(ctrl_html.contains("toggleWebcamDotMode"));
+    assert!(ctrl_html.contains("close-red"));
     assert!(ov_html.contains("id=\"webcamDotBtn\""));
+    assert!(ov_html.contains("on_logo_clicked"));
+    assert!(ov_html.contains("get_overlay_collapsed_state"));
     assert!(ov_html.contains("expand_overlay_from_dot"));
+    assert!(ov_html.contains("closeAppFromOverlay"));
 
     let (dx1, dy1, dw1, dh1) = crate::compute_webcam_dot_bounds(0, 0, 1920, 1.0);
     assert_eq!(dw1, dh1);
-    assert!((36..=88).contains(&dw1));
+    assert!((44..=96).contains(&dw1));
     assert_eq!(dx1 + (dw1 as i32) / 2, 960);
     assert!(dy1 >= 4 && dy1 <= 16);
 
     let (dx2, dy2, dw2, dh2) = crate::compute_webcam_dot_bounds(1920, 0, 2560, 1.5);
     assert_eq!(dw2, dh2);
-    assert_eq!(dw2, 66);
+    assert_eq!(dw2, 78);
     assert_eq!(dx2 + (dw2 as i32) / 2, 1920 + 1280);
     assert!(dy2 >= 6 && dy2 <= 16);
 

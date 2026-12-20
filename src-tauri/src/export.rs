@@ -67,7 +67,7 @@ pub fn build_session_report_text(session: &InterviewSession) -> String {
         .map(|d| d.with_timezone(&Local).format("%a %d %b %Y, %I:%M %p").to_string())
         .unwrap_or_else(|_| session.date.clone());
     let mut out = format!(
-        "Interview Assistant (Rust Edition) — {title}\nDate: {dt_label}\nRole: {}\nCompany: {}\n\n{}\n\n",
+        "Talently AI — {title}\nDate: {dt_label}\nRole: {}\nCompany: {}\n\n{}\n\n",
         if session.role.is_empty() { "General" } else { &session.role },
         if session.company.trim().is_empty() { "N/A" } else { session.company.trim() },
         "=".repeat(60)

@@ -56,6 +56,7 @@ pub struct AppState {
     pub session_id: Mutex<u64>,
     pub session_date: Mutex<String>,
     pub overlay_visible: AtomicBool,
+    pub overlay_has_cards: AtomicBool,
     pub overlay_collapsed: AtomicBool,
     pub overlay_pre_collapse_bounds: Mutex<(i32, i32, u32, u32)>,
     pub overlay_ghost_hidden: AtomicBool,
@@ -173,10 +174,13 @@ fn trigger_ai_ask(
     state_audio.clear_turn_and_pending(&app, &state_mobile);
 
     if let Some(st) = app.try_state::<AppState>() {
-        if !st.overlay_visible.load(Ordering::Relaxed)
-            && !st.overlay_ghost_hidden.load(Ordering::Relaxed)
-        {
-            toggle_overlay_visibility_impl(&app, &st, Some(true));
+        st.overlay_has_cards.store(true, Ordering::Relaxed);
+        if !st.overlay_ghost_hidden.load(Ordering::Relaxed) {
+            if st.overlay_collapsed.load(Ordering::Relaxed) {
+                let _ = set_overlay_dot_mode(&app, &st, false);
+            } else if !st.overlay_visible.load(Ordering::Relaxed) {
+                toggle_overlay_visibility_impl(&app, &st, Some(true));
+            }
         }
     }
 
@@ -322,22 +326,56 @@ fn ensure_window_inside_work_area(win: &tauri::WebviewWindow) {
     }
 }
 
+fn anchor_control_top_center(win: &tauri::WebviewWindow) {
+    let monitor = win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| win.primary_monitor().ok().flatten())
+        .or_else(|| win.available_monitors().ok().and_then(|v| v.into_iter().next()));
+    if let Some(m) = monitor {
+        let wa = m.work_area();
+        let sz = win.outer_size().unwrap_or(PhysicalSize::new(500, 640));
+        let sc = m.scale_factor().max(1.0);
+        let nx = wa.position.x + ((wa.size.width as i32 - sz.width as i32) / 2);
+        let ny = wa.position.y + (8.0 * sc).round() as i32;
+        let _ = win.set_position(Position::Physical(PhysicalPosition::new(nx, ny)));
+    }
+}
+
 fn show_control_window(app: &AppHandle) {
     if let Some(ctrl) = app.get_webview_window("control") {
-        let hide_tb = app
-            .state::<AppState>()
-            .storage
-            .get_settings()
-            .hide_taskbar_in_setup;
+        let st = app.state::<AppState>();
+        let hide_tb = st.storage.get_settings().hide_taskbar_in_setup;
+        if st.overlay_collapsed.load(Ordering::Relaxed) {
+            if let Some(ov) = app.get_webview_window("overlay") {
+                let _ = ov.hide();
+            }
+            st.overlay_visible.store(false, Ordering::Relaxed);
+            let _ = app.emit("overlay-visibility-changed", json!({ "visible": false }));
+        }
         let _ = ctrl.hide();
         set_window_taskbar_hidden(&ctrl, hide_tb);
         let _ = ctrl.set_skip_taskbar(hide_tb);
         let _ = ctrl.unminimize();
-        ensure_window_inside_work_area(&ctrl);
+        fit_window_to_work_area(&ctrl, 510.0, 760.0);
+        anchor_control_top_center(&ctrl);
         let _ = ctrl.show();
         apply_content_protection(&ctrl);
         let _ = ctrl.set_focus();
         let _ = app.emit("control-visibility-changed", json!({ "visible": true }));
+    }
+}
+
+fn open_card_from_logo(app: &AppHandle, state: &AppState) {
+    let active_session = state.audio.is_listening()
+        || state.audio.is_mock_mode()
+        || state.overlay_has_cards.load(Ordering::Relaxed);
+    if active_session {
+        let _ = set_overlay_dot_mode(app, state, false);
+        toggle_overlay_visibility_impl(app, state, Some(true));
+    } else {
+        show_control_window(app);
     }
 }
 
@@ -498,7 +536,7 @@ pub(crate) fn compute_webcam_dot_bounds(
     scale: f64,
 ) -> (i32, i32, u32, u32) {
     let sc = scale.max(1.0);
-    let size = (44.0 * sc).round().clamp(36.0, 88.0) as u32;
+    let size = (52.0 * sc).round().clamp(44.0, 96.0) as u32;
     let nx = mx + ((mw as i32 - size as i32) / 2);
     let ny = my + (6.0 * sc).round() as i32;
     (nx, ny, size, size)
@@ -661,6 +699,7 @@ fn set_overlay_dot_mode(
         };
         state.overlay_collapsed.store(true, Ordering::Relaxed);
         state.overlay_visible.store(true, Ordering::Relaxed);
+        hide_control_window(app);
         let _ = overlay.set_skip_taskbar(true);
         set_window_taskbar_hidden(&overlay, true);
         let _ = overlay.set_resizable(false);
@@ -705,6 +744,21 @@ fn expand_overlay_from_dot(app: AppHandle, state: State<AppState>) -> bool {
         return true;
     }
     false
+}
+
+#[tauri::command]
+fn minimize_to_logo(app: AppHandle, state: State<AppState>) -> Result<bool, String> {
+    set_overlay_dot_mode(&app, &state, true)
+}
+
+#[tauri::command]
+fn on_logo_clicked(app: AppHandle, state: State<AppState>) {
+    open_card_from_logo(&app, &state);
+}
+
+#[tauri::command]
+fn get_overlay_collapsed_state(state: State<AppState>) -> bool {
+    state.overlay_collapsed.load(Ordering::Relaxed)
 }
 
 #[tauri::command]
@@ -815,6 +869,7 @@ fn get_audio_devices() -> AudioDeviceList {
 
 fn clear_live_session_buffers(app: &AppHandle, state: &AppState) {
     state.ai.abort_active();
+    state.overlay_has_cards.store(false, Ordering::Relaxed);
     state.audio.clear_transcripts(app, &state.mobile);
     state.mobile.clear_staged_screenshots();
     state.mobile.on_answer_clear();
@@ -1046,6 +1101,7 @@ fn start_listening(app: AppHandle, state: State<AppState>) -> Result<(), String>
         .start_listening(app.clone(), Arc::clone(&state.storage), Arc::clone(&state.mobile))?;
     state.refresh_session_start_if_empty();
     hide_control_window(&app);
+    let _ = set_overlay_dot_mode(&app, &state, false);
     toggle_overlay_visibility_impl(&app, &state, Some(true));
     Ok(())
 }
@@ -1167,6 +1223,7 @@ fn abort_ai(state: State<AppState>) {
 #[tauri::command]
 fn clear_overlay(app: AppHandle, state: State<AppState>) {
     state.ai.abort_active();
+    state.overlay_has_cards.store(false, Ordering::Relaxed);
     state.mobile.on_answer_clear();
     state.audio.clear_transcripts(&app, &state.mobile);
     let _ = app.emit("overlay-cleared", json!({}));
@@ -1649,6 +1706,8 @@ fn practice_test_in_overlay(app: AppHandle, state: State<AppState>, question: St
         g.0 = q.clone();
     }
     state.refresh_session_start_if_empty();
+    state.overlay_has_cards.store(true, Ordering::Relaxed);
+    let _ = set_overlay_dot_mode(&app, &state, false);
     toggle_overlay_visibility_impl(&app, &state, Some(true));
     let (sid, sdate) = state.current_session_meta();
     trigger_ai_ask(
@@ -1694,6 +1753,8 @@ fn show_practice_qa_in_overlay(
         }
     }
     state.refresh_session_start_if_empty();
+    state.overlay_has_cards.store(true, Ordering::Relaxed);
+    let _ = set_overlay_dot_mode(&app, &state, false);
     toggle_overlay_visibility_impl(&app, &state, Some(true));
     let intent = category
         .filter(|s| !s.trim().is_empty())
@@ -2156,8 +2217,19 @@ fn register_global_shortcuts(app: &AppHandle) {
                         }
                     }
                     "toggle-dot" => {
-                        let next = !state.overlay_collapsed.load(Ordering::Relaxed);
-                        let _ = set_overlay_dot_mode(app_handle, &state, next);
+                        let ctrl_vis = app_handle
+                            .get_webview_window("control")
+                            .and_then(|w| w.is_visible().ok())
+                            .unwrap_or(false);
+                        if ctrl_vis {
+                            let _ = set_overlay_dot_mode(app_handle, &state, true);
+                        } else if state.overlay_collapsed.load(Ordering::Relaxed)
+                            && state.overlay_visible.load(Ordering::Relaxed)
+                        {
+                            open_card_from_logo(app_handle, &state);
+                        } else {
+                            let _ = set_overlay_dot_mode(app_handle, &state, true);
+                        }
                     }
                     _ => {}
                 }
@@ -2334,11 +2406,8 @@ pub fn run() {
     audio_stt::ensure_tls_crypto_provider();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(ctrl) = app.get_webview_window("control") {
-                let _ = ctrl.unminimize();
-                let _ = ctrl.show();
-                let _ = ctrl.set_focus();
-            }
+            let st = app.state::<AppState>();
+            open_card_from_logo(app, &st);
         }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -2408,6 +2477,7 @@ pub fn run() {
                 session_id: Mutex::new(Utc::now().timestamp_millis().max(1) as u64),
                 session_date: Mutex::new(Utc::now().to_rfc3339()),
                 overlay_visible: AtomicBool::new(false),
+                overlay_has_cards: AtomicBool::new(false),
                 overlay_collapsed: AtomicBool::new(false),
                 overlay_pre_collapse_bounds: Mutex::new((
                     settings.overlay_x.unwrap_or(100),
@@ -2461,8 +2531,12 @@ pub fn run() {
                         }
                     });
                 }
-                let _ = ctrl.show();
-                let _ = ctrl.set_focus();
+                let launch_to_logo = settings.launch_to_logo;
+                anchor_control_top_center(&ctrl);
+                if !launch_to_logo {
+                    let _ = ctrl.show();
+                    let _ = ctrl.set_focus();
+                }
                 let app_ctrl = app.handle().clone();
                 ctrl.on_window_event(move |ev| {
                     if let WindowEvent::CloseRequested { api, .. } = ev {
@@ -2526,7 +2600,13 @@ pub fn run() {
             }
 
             set_keep_awake(true);
+            let launch_as_logo = settings.launch_to_logo;
             app.manage(state);
+
+            if launch_as_logo {
+                let st = app.state::<AppState>();
+                let _ = set_overlay_dot_mode(app.handle(), &st, true);
+            }
 
             register_global_shortcuts(app.handle());
             spawn_mobile_action_pump(app.handle().clone(), action_rx);
@@ -2550,6 +2630,9 @@ pub fn run() {
             set_overlay_click_through,
             toggle_overlay_collapse,
             expand_overlay_from_dot,
+            minimize_to_logo,
+            on_logo_clicked,
+            get_overlay_collapsed_state,
             minimize_control,
             close_app,
             capture_screen,
@@ -2614,5 +2697,5 @@ pub fn run() {
             clear_session_analytics
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Interview Assistant Rust application");
+        .expect("error while running Talently AI application");
 }

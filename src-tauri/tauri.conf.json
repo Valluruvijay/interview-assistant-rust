@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "AMD Audio Service",
+  "productName": "Talently AI",
   "version": "2.0.0",
   "identifier": "com.interviewassistant.rust",
   "build": {

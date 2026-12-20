@@ -1,8 +1,8 @@
 [package]
 name = "interview-assistant-rust"
 version = "2.0.0"
-description = "Interview Assistant — Native Rust & Tauri v2 Edition"
-authors = ["Interview Assistant"]
+description = "Talently AI — Native Rust & Tauri v2 Desktop App"
+authors = ["Talently AI"]
 edition = "2021"
 
 [lib]

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Interview Copilot — Studio Console</title>
+<title>Talently AI</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   :root {
@@ -77,6 +77,38 @@
   }
   .top-btn:hover { border-color: var(--accent); color: #fff; }
   .top-btn.danger:hover { border-color: var(--danger); color: #fca5a5; }
+  .top-btn.close-red {
+    background: #ef4444;
+    border-color: #dc2626;
+    color: #fff;
+    padding: 4px 9px;
+    font-weight: 800;
+  }
+  .top-btn.close-red:hover { background: #dc2626; color: #fff; }
+  .brand-logo-circle {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: #000000;
+    border: 1.5px solid rgba(255, 255, 255, 0.22);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    overflow: hidden;
+    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  }
+  .brand-logo-circle img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .brand-logo-circle.live {
+    border-color: #10b981;
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.4), 0 1px 4px rgba(0, 0, 0, 0.35);
+  }
 
   /* 3-Light Readiness Checklist Strip */
   .readiness-bar {
@@ -612,15 +644,16 @@
   <!-- TOP HEADER -->
   <div class="topbar" id="controlDragBar">
     <div class="brand-row">
-      <div class="logo-dot" id="hdrDot"></div>
-      <span class="brand-name">Interview Copilot</span>
+      <span class="brand-logo-circle" id="hdrDot" title="Talently AI">
+        <img src="./talently-logo.png" alt="Talently AI">
+      </span>
+      <span class="brand-name">Talently AI</span>
     </div>
     <div class="top-actions">
-      <button class="top-btn" onclick="openMobileModal()" title="View live answers on your phone">📱 Phone View</button>
+      <button class="top-btn" onclick="openMobileModal()" title="View live answers on your phone">📱 Phone</button>
       <button class="top-btn" onclick="toggleOverlayWin()" id="overlayToggleTopBtn">👁️ Show/Hide</button>
-      <button class="top-btn" onclick="invoke('fit_control_to_screen')" title="Auto-fit window inside screen above taskbar">⛶ Fit</button>
-      <button class="top-btn" onclick="invoke('minimize_control')" title="Minimize">—</button>
-      <button class="top-btn danger" onclick="invoke('close_app')" title="Exit App">✕</button>
+      <button class="top-btn" onclick="invoke('minimize_to_logo')" title="Minimize to logo (Alt+D)">↑</button>
+      <button class="top-btn close-red" onclick="invoke('close_app')" title="Close App">✕</button>
     </div>
   </div>
 
@@ -1160,8 +1193,12 @@
           <label class="switch"><input type="checkbox" id="clickThroughToggleApp" onchange="invoke('set_overlay_click_through', { enabled: this.checked })"><span class="slider"></span></label>
         </label>
         <label class="toggle-row">
-          <span>Hide Setup Window from Taskbar &amp; Alt+Tab <span style="color:var(--text3); font-size:10.5px;">(Background mode · Ctrl+Shift+M)</span></span>
+          <span>Hide App from Taskbar &amp; Alt+Tab <span style="color:var(--text3); font-size:10.5px;">(Logo mode · Ctrl+Shift+M)</span></span>
           <label class="switch"><input type="checkbox" id="hideTaskbarToggleApp" onchange="savePatch({ hideTaskbarInSetup: this.checked })"><span class="slider"></span></label>
+        </label>
+        <label class="toggle-row">
+          <span>Launch Directly as Floating Camera Logo <span style="color:var(--text3); font-size:10.5px;">(Click logo to open card)</span></span>
+          <label class="switch"><input type="checkbox" id="launchToLogoToggleApp" onchange="savePatch({ launchToLogo: this.checked })"><span class="slider"></span></label>
         </label>
         <div class="col">
           <label class="lbl">Screen Monitor</label>
@@ -1170,7 +1207,8 @@
             <button class="btn btn-sm" onclick="refreshDisplays()">↻</button>
             <button class="btn btn-primary btn-sm" onclick="moveOverlayDisplay()">Move Here</button>
             <button class="btn btn-sm" onclick="snapWebcamPreset()" title="Align Answer Window top-center under camera">📌 Top-Center</button>
-            <button class="btn btn-sm" onclick="toggleWebcamDotMode()" title="Shrink Answer Window into a tiny dot under your camera (Alt+D)">● Dot Mode</button>
+            <button class="btn btn-sm" onclick="invoke('fit_control_to_screen')" title="Auto-fit window inside screen above taskbar">⛶ Fit</button>
+            <button class="btn btn-sm" onclick="toggleWebcamDotMode()" title="Minimize to floating camera logo (Alt+D)">↑ Logo Mode</button>
           </div>
         </div>
       </div>
@@ -1706,7 +1744,8 @@ function syncUiFromSettings(s) {
   $('appFontSlider').value = fs;
   $('appFontLbl').textContent = fs + ' px';
   $('shieldToggleApp').checked = s.antiTabSwitchShield !== false;
-  if ($('hideTaskbarToggleApp')) $('hideTaskbarToggleApp').checked = !!s.hideTaskbarInSetup;
+  if ($('hideTaskbarToggleApp')) $('hideTaskbarToggleApp').checked = s.hideTaskbarInSetup !== false;
+  if ($('launchToLogoToggleApp')) $('launchToLogoToggleApp').checked = s.launchToLogo !== false;
 
   updateReadinessPills(s);
   updateSessionPreviewLabel();
@@ -2364,9 +2403,9 @@ function snapWebcamPreset() {
   }).catch(e => setStatus('Top-center align error: ' + e));
 }
 function toggleWebcamDotMode() {
-  invoke('toggle_overlay_collapse').then((isDot) => {
-    setStatus(isDot ? '● Minimized to Webcam Dot (Click dot or Alt+D to expand)' : 'Expanded Answer Window');
-  }).catch(e => setStatus('Dot mode error: ' + e));
+  invoke('minimize_to_logo').then(() => {
+    setStatus('Minimized to floating Camera Logo (Click logo or Alt+D to open)');
+  }).catch(e => setStatus('Logo mode error: ' + e));
 }
 
 // ── Sessions ──

@@ -37,8 +37,10 @@ pub struct AppSettings {
     pub overlay_height: Option<u32>,
     #[serde(default = "default_true")]
     pub anti_tab_switch_shield: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub hide_taskbar_in_setup: bool,
+    #[serde(default = "default_true")]
+    pub launch_to_logo: bool,
     #[serde(default = "default_true")]
     pub auto_send: bool,
     #[serde(default)]
@@ -122,7 +124,8 @@ impl Default for AppSettings {
             overlay_width: Some(460),
             overlay_height: Some(580),
             anti_tab_switch_shield: true,
-            hide_taskbar_in_setup: false,
+            hide_taskbar_in_setup: true,
+            launch_to_logo: true,
             auto_send: true,
             practice_mode: false,
             silence_threshold_db: default_silence_db(),

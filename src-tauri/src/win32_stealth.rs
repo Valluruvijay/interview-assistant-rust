@@ -328,7 +328,7 @@ pub fn capture_screen_to_jpeg(screenshots_dir: &Path, shot_id: u64) -> Result<St
             .map_err(|e| format!("macOS screencapture launch failed: {e}"))?;
         if !status.success() || !tmp_png.exists() {
             let _ = std::fs::remove_file(&tmp_png);
-            return Err("macOS Screen Recording permission needed: allow Interview Copilot under System Settings -> Privacy & Security -> Screen Recording.".to_string());
+            return Err("macOS Screen Recording permission needed: allow Talently AI under System Settings -> Privacy & Security -> Screen Recording.".to_string());
         }
         let img = image::open(&tmp_png)
             .map(|dyn_img| dyn_img.to_rgb8())

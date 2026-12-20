@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Stealth Overlay</title>
+<title>Talently AI</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   :root {
@@ -516,46 +516,65 @@
   }
   body.theme-light .end-btn { color: #b91c1c; }
 
+  .brand-logo-mini {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #000000;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    overflow: hidden;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+  }
+  .brand-logo-mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .close-red {
+    background: #ef4444 !important;
+    color: #ffffff !important;
+    border-color: #dc2626 !important;
+    border-radius: 6px !important;
+    font-weight: 700 !important;
+  }
+  .close-red:hover { background: #dc2626 !important; }
+
   .webcam-dot {
     display: none;
-    width: 28px;
-    height: 28px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
     border: 1.5px solid rgba(255, 255, 255, 0.28);
-    background: rgba(11, 15, 23, 0.9);
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+    background: #000000;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.55);
     align-items: center;
     justify-content: center;
     cursor: pointer;
     padding: 0;
+    overflow: hidden;
     user-select: none;
+    transition: transform 0.14s ease, border-color 0.18s ease, box-shadow 0.18s ease;
   }
-  .webcam-dot:hover { transform: scale(1.08); border-color: rgba(255, 255, 255, 0.52); }
-  .dot-core {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: #64748b;
-    transition: background 0.18s ease, box-shadow 0.18s ease;
+  .webcam-dot:hover { transform: scale(1.07); border-color: rgba(255, 255, 255, 0.55); }
+  .webcam-dot img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+  .webcam-dot.listening {
+    border-color: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.35), 0 3px 12px rgba(0, 0, 0, 0.42);
+    animation: logoPulse 1.8s ease-in-out infinite;
   }
-  .webcam-dot.listening .dot-core {
-    background: #10b981;
-    box-shadow: 0 0 8px rgba(16, 185, 129, 0.85);
-    animation: dotPulse 1.8s ease-in-out infinite;
+  .webcam-dot.thinking {
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.45), 0 3px 12px rgba(0, 0, 0, 0.42);
+    animation: logoPulse 0.95s ease-in-out infinite;
   }
-  .webcam-dot.thinking .dot-core {
-    background: #38bdf8;
-    box-shadow: 0 0 9px rgba(56, 189, 248, 0.95);
-    animation: dotPulse 0.9s ease-in-out infinite;
+  .webcam-dot.pending {
+    border-color: #f59e0b;
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.45), 0 3px 12px rgba(0, 0, 0, 0.42);
+    animation: logoPulse 1.15s ease-in-out infinite;
   }
-  .webcam-dot.pending .dot-core {
-    background: #f59e0b;
-    box-shadow: 0 0 9px rgba(245, 158, 11, 0.95);
-    animation: dotPulse 1.1s ease-in-out infinite;
-  }
-  @keyframes dotPulse {
-    0%, 100% { transform: scale(0.92); opacity: 0.88; }
-    50% { transform: scale(1.16); opacity: 1; }
+  @keyframes logoPulse {
+    0%, 100% { transform: scale(0.96); }
+    50% { transform: scale(1.05); }
   }
 
   body.collapsed .shell {
@@ -574,16 +593,17 @@
   body.collapsed .webcam-dot { display: flex !important; }
 </style>
 </head>
-<body class="theme-dark">
+<body class="theme-dark collapsed">
 <div class="shell">
-  <button type="button" class="webcam-dot" id="webcamDotBtn" title="Click to expand · Right-click for Control · Drag to move · Alt+D" aria-label="Expand Copilot">
-    <span class="dot-core"></span>
+  <button type="button" class="webcam-dot" id="webcamDotBtn" title="Talently AI · Click to open · Right-click for Setup · Drag to move · Alt+D" aria-label="Open Talently AI">
+    <img src="./talently-logo.png" alt="Talently AI">
   </button>
-  <div class="bar" id="dragBar" title="Drag to move overlay">
+  <div class="bar" id="dragBar" title="Drag to move Talently AI">
     <div class="bar-left">
-      <span class="drag-grip">⠿</span>
-      <div class="orb" id="orb"></div>
-      <span class="brand">Copilot</span>
+      <span class="brand-logo-mini" title="Talently AI">
+        <img src="./talently-logo.png" alt="Talently AI">
+      </span>
+      <span class="brand">Talently AI</span>
       <div class="model-picker" id="modelPicker">
         <button class="model-btn" id="overlayModelSelect" onclick="toggleModelMenu()">⚡ GPT-6 Luna</button>
         <div class="model-menu" id="modelMenu"></div>
@@ -595,8 +615,8 @@
     </div>
     <div class="bar-right">
       <span class="status-pill" id="st">Screen-Share Safe</span>
-      <button class="icon-btn" onclick="toggleCollapse()" id="collapseBtn" title="Shrink to Camera Dot (Alt+D)">●</button>
-      <button class="icon-btn" onclick="hideOverlayWindow()" title="Hide Overlay (Ctrl+Shift+H)">✕</button>
+      <button class="icon-btn" onclick="toggleCollapse()" id="collapseBtn" title="Minimize to logo (Alt+D)">↑</button>
+      <button class="icon-btn close-red" onclick="closeAppFromOverlay()" title="Close App">✕</button>
     </div>
   </div>
 
@@ -760,7 +780,7 @@ if (dotBtnEl) {
     if (!dotDown) return;
     dotDown = false;
     if (!dotDragged && document.body.classList.contains('collapsed')) {
-      toggleCollapse();
+      invoke('on_logo_clicked').catch(() => {});
     }
   });
   dotBtnEl.addEventListener('contextmenu', (e) => {
@@ -894,13 +914,17 @@ function changeOverlayOpacity(val) {
 function syncCollapseStateUi(collapsed) {
   const isDot = !!collapsed;
   document.body.classList.toggle('collapsed', isDot);
-  $('collapseBtn').textContent = isDot ? '[+]' : '●';
+  $('collapseBtn').textContent = '↑';
 }
 
 function toggleCollapse() {
   invoke('toggle_overlay_collapse').then((collapsed) => {
     syncCollapseStateUi(collapsed);
   }).catch(() => {});
+}
+
+function closeAppFromOverlay() {
+  invoke('close_app').catch(() => {});
 }
 
 function hideOverlayWindow() {
@@ -1245,8 +1269,12 @@ function updatePendingBanner(show, text = '', shots = null) {
 // ── Tauri Event Listeners ──────────────────────────────
 async function initOverlay() {
   try {
-    const s = await invoke('get_settings');
+    const [s, isCol] = await Promise.all([
+      invoke('get_settings'),
+      invoke('get_overlay_collapsed_state')
+    ]);
     applySettingsToUi(s);
+    syncCollapseStateUi(!!isCol);
   } catch (_) {}
 
   await listen('settings-updated', (e) => applySettingsToUi(e.payload));
