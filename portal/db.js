@@ -69,6 +69,13 @@ function createPortalDb(dbPath, defaults = {}) {
   seedConfig.run('win_exe_url', defaults.winExeUrl || '');
   seedConfig.run('win_msi_url', defaults.winMsiUrl || '');
   seedConfig.run('mac_dmg_url', defaults.macDmgUrl || '');
+  seedConfig.run('updater_pub_date', defaults.updaterPubDate || '');
+  seedConfig.run('win_arm64_url', defaults.winArm64Url || '');
+  seedConfig.run('mac_updater_url', defaults.macUpdaterUrl || '');
+  seedConfig.run('win_x64_sig', defaults.winX64Sig || '');
+  seedConfig.run('win_arm64_sig', defaults.winArm64Sig || '');
+  seedConfig.run('mac_arm64_sig', defaults.macArm64Sig || '');
+  seedConfig.run('mac_x64_sig', defaults.macX64Sig || '');
 
   function getConfig() {
     const rows = db.prepare('SELECT key, value FROM app_config').all();
@@ -78,13 +85,21 @@ function createPortalDb(dbPath, defaults = {}) {
       latestVersion: map.latest_version || '2.0.0',
       minRequiredVersion: map.min_required_version || '2.0.0',
       releaseNotes: map.release_notes || '',
+      updaterPubDate: map.updater_pub_date || '',
       winExeUrl: map.win_exe_url || '',
       winMsiUrl: map.win_msi_url || '',
-      macDmgUrl: map.mac_dmg_url || ''
+      winArm64Url: map.win_arm64_url || '',
+      macDmgUrl: map.mac_dmg_url || '',
+      macUpdaterUrl: map.mac_updater_url || '',
+      winX64Sig: map.win_x64_sig || '',
+      winArm64Sig: map.win_arm64_sig || '',
+      macArm64Sig: map.mac_arm64_sig || '',
+      macX64Sig: map.mac_x64_sig || ''
     };
   }
 
   function updateConfig(patch) {
+    const prevCfg = getConfig();
     const stmt = db.prepare(
       'INSERT INTO app_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
     );
@@ -92,14 +107,26 @@ function createPortalDb(dbPath, defaults = {}) {
       latestVersion: 'latest_version',
       minRequiredVersion: 'min_required_version',
       releaseNotes: 'release_notes',
+      updaterPubDate: 'updater_pub_date',
       winExeUrl: 'win_exe_url',
       winMsiUrl: 'win_msi_url',
-      macDmgUrl: 'mac_dmg_url'
+      winArm64Url: 'win_arm64_url',
+      macDmgUrl: 'mac_dmg_url',
+      macUpdaterUrl: 'mac_updater_url',
+      winX64Sig: 'win_x64_sig',
+      winArm64Sig: 'win_arm64_sig',
+      macArm64Sig: 'mac_arm64_sig',
+      macX64Sig: 'mac_x64_sig'
     };
     for (const [k, dbKey] of Object.entries(allowed)) {
       if (typeof patch[k] === 'string') {
-        stmt.run(dbKey, patch[k].trim().slice(0, 1200));
+        stmt.run(dbKey, patch[k].trim().slice(0, 4000));
       }
+    }
+    const nextLatest = typeof patch.latestVersion === 'string' ? patch.latestVersion.trim() : prevCfg.latestVersion;
+    const explicitPubDate = typeof patch.updaterPubDate === 'string' ? patch.updaterPubDate.trim() : '';
+    if (!explicitPubDate && (!prevCfg.updaterPubDate || nextLatest !== prevCfg.latestVersion)) {
+      stmt.run('updater_pub_date', new Date().toISOString());
     }
     return getConfig();
   }

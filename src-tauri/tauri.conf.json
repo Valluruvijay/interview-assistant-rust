@@ -66,5 +66,16 @@
         "installMode": "both"
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAzNTQwODgyOUU4MENGNjAKUldSZ3o0Q2VnZ2hVQXpmL0hiTkVGbU9ydktoQklvVEpFTjNLd2thR0R0QU9NdGVLdmNoOWZvNkgK",
+      "endpoints": [
+        "https://talently-ai-portal.talently-ai.workers.dev/api/desktop/updater/{{target}}/{{arch}}/{{current_version}}"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

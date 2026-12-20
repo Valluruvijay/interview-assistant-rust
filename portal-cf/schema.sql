@@ -52,4 +52,11 @@ INSERT OR IGNORE INTO app_config (key, value) VALUES
   ('release_notes', 'Initial Talently AI release with Practice Studio, RAG Knowledge Base, and Camera Logo mode.'),
   ('win_exe_url', ''),
   ('win_msi_url', ''),
-  ('mac_dmg_url', '');
+  ('mac_dmg_url', ''),
+  ('updater_pub_date', ''),
+  ('win_arm64_url', ''),
+  ('mac_updater_url', ''),
+  ('win_x64_sig', ''),
+  ('win_arm64_sig', ''),
+  ('mac_arm64_sig', ''),
+  ('mac_x64_sig', '');

@@ -2444,7 +2444,10 @@ function toggleWebcamDotMode() {
 }
 
 let pendingPortalUpdateUrl = '';
+let updaterPhase = ''; // '', 'downloading', 'ready', 'installing', 'error'
+let updaterReadyVersion = '';
 let desktopHeartbeatTimer = null;
+let autoUpdateTimer = null;
 let lastAuthSignedIn = false;
 function syncAuthGateUi(s) {
   const portalUrl = (s.authPortalUrl || '').trim();
@@ -2497,7 +2500,66 @@ async function logoutDesktop() {
   }
 }
 
-function openPortalUpdateLink() {
+function applyUpdaterBanner(d) {
+  const banner = $('updateNoticeBanner');
+  const text = $('updateNoticeText');
+  const btn = $('updateNoticeBtn');
+  if (!banner || !text || !btn || !d) return;
+  updaterPhase = d.phase || '';
+  if (d.phase === 'downloading') {
+    const pct = Math.max(0, Math.min(100, Number(d.pct) || 0));
+    text.textContent = `⬇ Downloading Talently AI v${d.version}… (${pct}%)`;
+    btn.textContent = 'Downloading…';
+    btn.disabled = true;
+    banner.style.background = 'rgba(56,189,248,0.14)';
+    banner.style.borderBottomColor = 'rgba(56,189,248,0.38)';
+    banner.style.color = '#bae6fd';
+    banner.style.display = 'flex';
+  } else if (d.phase === 'ready') {
+    updaterReadyVersion = d.version || '';
+    text.textContent = `✅ Talently AI v${d.version} downloaded & ready!`;
+    btn.textContent = 'Restart to Update';
+    btn.disabled = false;
+    banner.style.background = 'rgba(16,185,129,0.18)';
+    banner.style.borderBottomColor = 'rgba(16,185,129,0.45)';
+    banner.style.color = '#a7f3d0';
+    banner.style.display = 'flex';
+  } else if (d.phase === 'installing') {
+    text.textContent = `🔄 Installing Talently AI v${d.version}… restarting shortly.`;
+    btn.textContent = 'Restarting…';
+    btn.disabled = true;
+    banner.style.display = 'flex';
+  } else if (d.phase === 'error') {
+    if (pendingPortalUpdateUrl) {
+      text.textContent = `🆕 Talently AI v${d.version} available`;
+      btn.disabled = false;
+      btn.textContent = 'Download Update';
+      banner.style.display = 'flex';
+    } else {
+      banner.style.display = 'none';
+    }
+  }
+}
+
+async function checkAndDownloadUpdate() {
+  if (updaterPhase === 'ready' || updaterPhase === 'installing') return;
+  try {
+    const res = await invoke('check_and_download_update');
+    if (res && res.ready) {
+      applyUpdaterBanner({ phase: 'ready', version: res.version, notes: res.notes, pct: 100 });
+    }
+  } catch (_) {}
+}
+
+async function openPortalUpdateLink() {
+  if (updaterPhase === 'ready') {
+    try {
+      await invoke('install_downloaded_update');
+    } catch (e) {
+      setStatus('⚠ Update install error: ' + e);
+    }
+    return;
+  }
   if (pendingPortalUpdateUrl) {
     invoke('open_external_url', { url: pendingPortalUpdateUrl }).catch(() => {});
   }
@@ -2511,6 +2573,9 @@ async function checkDesktopHeartbeat() {
       if ($('authLockStatus') && res.error) $('authLockStatus').textContent = res.error;
       return;
     }
+    if (updaterPhase === 'downloading' || updaterPhase === 'ready' || updaterPhase === 'installing') {
+      return;
+    }
     const upd = res?.updateInfo;
     const banner = $('updateNoticeBanner');
     if (banner && upd && upd.updateAvailable) {
@@ -2518,10 +2583,13 @@ async function checkDesktopHeartbeat() {
       $('updateNoticeText').textContent = upd.forceUpdate
         ? `⚠ Required update v${upd.latestVersion} available`
         : `🆕 Talently AI v${upd.latestVersion} available`;
+      $('updateNoticeBtn').textContent = 'Download Update';
+      $('updateNoticeBtn').disabled = false;
       banner.style.display = 'flex';
       if (upd.forceUpdate && $('authLockOverlay')) {
         $('authLockStatus').textContent = `Please update to v${upd.latestVersion} to continue.`;
       }
+      checkAndDownloadUpdate();
     } else if (banner) {
       banner.style.display = 'none';
     }
@@ -2709,6 +2777,12 @@ async function initControl() {
   refreshDisplays();
   refreshVisionModelsStatus();
 
+  await listen('updater-status', (e) => applyUpdaterBanner(e.payload));
+  setTimeout(() => checkAndDownloadUpdate(), 3000);
+  window.addEventListener('online', () => checkAndDownloadUpdate());
+  if (!autoUpdateTimer) {
+    autoUpdateTimer = setInterval(() => checkAndDownloadUpdate(), 1800000);
+  }
   await listen('settings-updated', (e) => syncUiFromSettings(e.payload));
   await listen('auth-state-changed', (e) => {
     const d = e.payload || {};

@@ -23,6 +23,12 @@ use tauri::{
 };
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_updater::{Update, UpdaterExt};
+
+pub struct PendingUpdateState {
+    pub pending: tokio::sync::Mutex<Option<(Update, Vec<u8>)>>,
+    pub checking: AtomicBool,
+}
 
 use ai_stream::{default_model_for, AiOrchestrator, AskQuestionRequest};
 use analytics::{
@@ -1034,6 +1040,160 @@ async fn check_desktop_auth_heartbeat(
             Ok(json!({ "required": true, "authenticated": true, "offline": true }))
         }
     }
+}
+
+#[tauri::command]
+async fn check_and_download_update(
+    app: AppHandle,
+    upd_state: State<'_, PendingUpdateState>,
+) -> Result<Value, String> {
+    if upd_state
+        .checking
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(json!({ "available": false, "busy": true }));
+    }
+    struct ResetFlag<'a>(&'a AtomicBool);
+    impl Drop for ResetFlag<'_> {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::SeqCst);
+        }
+    }
+    let _reset = ResetFlag(&upd_state.checking);
+
+    if let Some((ref existing, _)) = *upd_state.pending.lock().await {
+        return Ok(json!({
+            "available": true,
+            "ready": true,
+            "version": existing.version.clone(),
+            "notes": existing.body.clone().unwrap_or_default()
+        }));
+    }
+
+    let updater = match app.updater() {
+        Ok(u) => u,
+        Err(e) => return Ok(json!({ "available": false, "error": e.to_string() })),
+    };
+
+    let update = match updater.check().await {
+        Ok(Some(u)) => u,
+        Ok(None) => return Ok(json!({ "available": false, "ready": false })),
+        Err(_) => return Ok(json!({ "available": false, "offline": true })),
+    };
+
+    let version = update.version.clone();
+    let notes = update.body.clone().unwrap_or_default();
+    let _ = app.emit(
+        "updater-status",
+        json!({
+            "phase": "downloading",
+            "version": version,
+            "notes": notes,
+            "pct": 0
+        }),
+    );
+
+    let app_prog = app.clone();
+    let ver_prog = version.clone();
+    let notes_prog = notes.clone();
+    let downloaded_bytes = Arc::new(AtomicU64::new(0));
+    let last_pct = Arc::new(AtomicU64::new(0));
+
+    let bytes = match update
+        .download(
+            move |chunk_len, content_len| {
+                let done = downloaded_bytes
+                    .fetch_add(chunk_len as u64, Ordering::Relaxed)
+                    .saturating_add(chunk_len as u64);
+                if let Some(total) = content_len {
+                    if total > 0 {
+                        let pct = ((done.saturating_mul(100)) / total).min(99);
+                        let prev = last_pct.load(Ordering::Relaxed);
+                        if pct >= prev.saturating_add(5) || pct == 99 {
+                            last_pct.store(pct, Ordering::Relaxed);
+                            let _ = app_prog.emit(
+                                "updater-status",
+                                json!({
+                                    "phase": "downloading",
+                                    "version": ver_prog,
+                                    "notes": notes_prog,
+                                    "pct": pct
+                                }),
+                            );
+                        }
+                    }
+                }
+            },
+            || {},
+        )
+        .await
+    {
+        Ok(b) => b,
+        Err(e) => {
+            let _ = app.emit(
+                "updater-status",
+                json!({
+                    "phase": "error",
+                    "version": version,
+                    "notes": notes,
+                    "error": e.to_string()
+                }),
+            );
+            return Ok(json!({
+                "available": true,
+                "ready": false,
+                "version": version,
+                "notes": notes,
+                "error": e.to_string()
+            }));
+        }
+    };
+
+    *upd_state.pending.lock().await = Some((update, bytes));
+    let _ = app.emit(
+        "updater-status",
+        json!({
+            "phase": "ready",
+            "version": version,
+            "notes": notes,
+            "pct": 100
+        }),
+    );
+
+    Ok(json!({
+        "available": true,
+        "ready": true,
+        "version": version,
+        "notes": notes
+    }))
+}
+
+#[tauri::command]
+async fn install_downloaded_update(
+    app: AppHandle,
+    upd_state: State<'_, PendingUpdateState>,
+) -> Result<(), String> {
+    let pair = upd_state.pending.lock().await.take();
+    let Some((update, bytes)) = pair else {
+        return Err("No downloaded update is ready to install.".to_string());
+    };
+    let version = update.version.clone();
+    let _ = app.emit(
+        "updater-status",
+        json!({ "phase": "installing", "version": version }),
+    );
+    if let Err(e) = update.install(&bytes) {
+        *upd_state.pending.lock().await = Some((update, bytes));
+        let _ = app.emit(
+            "updater-status",
+            json!({ "phase": "ready", "version": version, "pct": 100, "error": e.to_string() }),
+        );
+        return Err(format!("Failed to install update: {e}"));
+    }
+    #[cfg(not(target_os = "windows"))]
+    app.restart();
+    Ok(())
 }
 
 #[tauri::command]
@@ -2700,6 +2860,16 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            #[cfg(desktop)]
+            {
+                let _ = app
+                    .handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build());
+            }
+            app.manage(PendingUpdateState {
+                pending: tokio::sync::Mutex::new(None),
+                checking: AtomicBool::new(false),
+            });
             let app_data = app
                 .path()
                 .app_data_dir()
@@ -2925,6 +3095,8 @@ pub fn run() {
             open_external_url,
             start_desktop_oauth_login,
             check_desktop_auth_heartbeat,
+            check_and_download_update,
+            install_downloaded_update,
             logout_desktop_account,
             minimize_control,
             close_app,

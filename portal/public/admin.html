@@ -318,6 +318,44 @@
         <label>Release Notes</label>
         <textarea id="cfgNotes" rows="2"></textarea>
       </div>
+      <details id="updaterSigDetails" style="border:1px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--bg2);">
+        <summary style="cursor:pointer; font-size:12.5px; font-weight:700; color:var(--blue); user-select:none;">Signed Auto-Updater Artifacts (Ed25519 .sig &amp; Extra Platforms)</summary>
+        <div style="font-size:11.5px; color:var(--muted); margin:8px 0 10px; line-height:1.5;">
+          Apps check <code>/api/desktop/updater/{{target}}/{{arch}}/{{current_version}}</code> automatically in the background. Paste the direct installer URLs above plus the full <code>.sig</code> file text from your release build so updates verify cryptographically and show a 1-click <strong>Restart to Update</strong> banner.
+        </div>
+        <div class="config-grid">
+          <div class="field">
+            <label>Windows ARM64 .exe URL</label>
+            <input type="text" id="cfgWinArm64" placeholder="https://.../Talently-AI_arm64-setup.exe">
+          </div>
+          <div class="field">
+            <label>macOS Updater Archive URL (.app.tar.gz)</label>
+            <input type="text" id="cfgMacUpdater" placeholder="https://.../Talently-AI.app.tar.gz">
+          </div>
+          <div class="field">
+            <label>Publish Date (RFC 3339, auto-filled if blank)</label>
+            <input type="text" id="cfgPubDate" placeholder="2026-12-20T18:00:00.000Z">
+          </div>
+        </div>
+        <div class="config-grid" style="margin-top:10px;">
+          <div class="field">
+            <label>Windows x64 .sig (from *_x64-setup.exe.sig)</label>
+            <textarea id="cfgWinX64Sig" rows="3" placeholder="dW50cnVzdGVkIGNvbW1lbnQ6..."></textarea>
+          </div>
+          <div class="field">
+            <label>Windows ARM64 .sig (from *_arm64-setup.exe.sig)</label>
+            <textarea id="cfgWinArm64Sig" rows="3" placeholder="dW50cnVzdGVkIGNvbW1lbnQ6..."></textarea>
+          </div>
+          <div class="field">
+            <label>macOS Apple Silicon (aarch64) .sig</label>
+            <textarea id="cfgMacArm64Sig" rows="3" placeholder="dW50cnVzdGVkIGNvbW1lbnQ6..."></textarea>
+          </div>
+          <div class="field">
+            <label>macOS Intel (x86_64) .sig</label>
+            <textarea id="cfgMacX64Sig" rows="3" placeholder="dW50cnVzdGVkIGNvbW1lbnQ6..."></textarea>
+          </div>
+        </div>
+      </details>
       <div>
         <button class="btn primary" onclick="saveAppConfig()">Save Release Settings</button>
       </div>
@@ -421,6 +459,13 @@ async function loadDashboard() {
   document.getElementById('cfgWinMsi').value = c.winMsiUrl || '';
   document.getElementById('cfgMacDmg').value = c.macDmgUrl || '';
   document.getElementById('cfgNotes').value = c.releaseNotes || '';
+  document.getElementById('cfgWinArm64').value = c.winArm64Url || '';
+  document.getElementById('cfgMacUpdater').value = c.macUpdaterUrl || '';
+  document.getElementById('cfgPubDate').value = c.updaterPubDate || '';
+  document.getElementById('cfgWinX64Sig').value = c.winX64Sig || '';
+  document.getElementById('cfgWinArm64Sig').value = c.winArm64Sig || '';
+  document.getElementById('cfgMacArm64Sig').value = c.macArm64Sig || '';
+  document.getElementById('cfgMacX64Sig').value = c.macX64Sig || '';
 
   await Promise.all([loadUsers(), loadDownloads()]);
 }
@@ -507,14 +552,25 @@ async function saveAppConfig() {
       minRequiredVersion: document.getElementById('cfgMin').value,
       winExeUrl: document.getElementById('cfgWinExe').value,
       winMsiUrl: document.getElementById('cfgWinMsi').value,
+      winArm64Url: document.getElementById('cfgWinArm64').value,
       macDmgUrl: document.getElementById('cfgMacDmg').value,
+      macUpdaterUrl: document.getElementById('cfgMacUpdater').value,
+      updaterPubDate: document.getElementById('cfgPubDate').value,
+      winX64Sig: document.getElementById('cfgWinX64Sig').value,
+      winArm64Sig: document.getElementById('cfgWinArm64Sig').value,
+      macArm64Sig: document.getElementById('cfgMacArm64Sig').value,
+      macX64Sig: document.getElementById('cfgMacX64Sig').value,
       releaseNotes: document.getElementById('cfgNotes').value
     })
   });
   const el = document.getElementById('cfgMsg');
   if (res.ok) {
+    const data = await res.json().catch(() => ({}));
+    if (data.appConfig && data.appConfig.updaterPubDate) {
+      document.getElementById('cfgPubDate').value = data.appConfig.updaterPubDate;
+    }
     el.className = 'msg';
-    el.textContent = '✓ Saved! Desktop apps check this on restart.';
+    el.textContent = '✓ Saved! Desktop apps pick up signed updates automatically.';
   } else {
     el.className = 'err';
     el.textContent = '⚠ Failed saving config.';

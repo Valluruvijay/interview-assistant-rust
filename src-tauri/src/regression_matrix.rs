@@ -1733,6 +1733,17 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("desktopHeartbeatTimer"));
     let tauri_conf = std::fs::read_to_string(root.join("src-tauri").join("tauri.conf.json")).unwrap();
     assert!(tauri_conf.contains("\"publisher\": \"AI Evaluations\""));
+    assert!(tauri_conf.contains("\"updater\""));
+    assert!(tauri_conf.contains("/api/desktop/updater/{{target}}/{{arch}}/{{current_version}}"));
+    let cargo_toml = std::fs::read_to_string(root.join("src-tauri").join("Cargo.toml")).unwrap();
+    assert!(cargo_toml.contains("tauri-plugin-updater"));
+    assert!(root.join("src-tauri").join("tauri.updater.conf.json").exists());
+    assert!(lib_rs.contains("fn check_and_download_update("));
+    assert!(lib_rs.contains("fn install_downloaded_update("));
+    assert!(ctrl_html.contains("check_and_download_update"));
+    assert!(ctrl_html.contains("install_downloaded_update"));
+    assert!(ctrl_html.contains("Restart to Update"));
+    assert!(admin_html.contains("id=\"cfgWinX64Sig\""));
 
     let (dx1, dy1, dw1, dh1) = crate::compute_webcam_dot_bounds(0, 0, 1920, 1.0);
     assert_eq!(dw1, dh1);

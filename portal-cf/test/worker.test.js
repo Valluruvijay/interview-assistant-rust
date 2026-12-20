@@ -156,8 +156,28 @@ test('Cloudflare Worker + D1 full OAuth, downloads, heartbeat, blocking & admin 
   await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/config', {
     method: 'PUT',
     headers: { Cookie: admCookie, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ latestVersion: '2.2.0', minRequiredVersion: '2.1.0' })
+    body: JSON.stringify({ latestVersion: '2.2.0', minRequiredVersion: '2.1.0', releaseNotes: 'Signed auto-update' })
   }), env);
+
+  // Tauri v2 updater returns 204 when missing signature or when already up to date
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/updater/windows/x86_64/2.0.0'), env)).status, 204);
+
+  // Once Ed25519 signature is saved, updater returns 200 JSON for older versions and 204 for current/newer
+  await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/config', {
+    method: 'PUT',
+    headers: { Cookie: admCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ winX64Sig: 'dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZQo=' })
+  }), env);
+  const updRes = await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/updater/windows/x86_64/2.0.0'), env);
+  assert.equal(updRes.status, 200);
+  const updJson = await updRes.json();
+  assert.equal(updJson.version, '2.2.0');
+  assert.equal(updJson.notes, 'Signed auto-update');
+  assert.ok(updJson.pub_date && !Number.isNaN(Date.parse(updJson.pub_date)));
+  assert.equal(updJson.platforms['windows-x86_64'].url, 'https://releases.example.com/Talently-AI-setup.exe');
+  assert.equal(updJson.platforms['windows-x86_64'].signature, 'dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZQo=');
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/updater/windows/x86_64/2.2.0'), env)).status, 204);
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/updater/darwin/aarch64/2.0.0'), env)).status, 204);
 
   const hb = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/heartbeat', {
     method: 'POST',

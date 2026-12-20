@@ -173,8 +173,39 @@ function createPortalServer(options = {}) {
     minRequiredVersion: env.MIN_REQUIRED_VERSION || '2.0.0',
     winExeUrl: env.WIN_EXE_URL || '',
     winMsiUrl: env.WIN_MSI_URL || '',
-    macDmgUrl: env.MAC_DMG_URL || ''
+    winArm64Url: env.WIN_ARM64_URL || '',
+    macDmgUrl: env.MAC_DMG_URL || '',
+    macUpdaterUrl: env.MAC_UPDATER_URL || ''
   });
+
+  function buildTauriUpdaterPayload(cfg, target, arch, currentVersion) {
+    if (compareSemver(cfg.latestVersion, currentVersion) <= 0) return null;
+    const platKey = `${String(target || '').toLowerCase()}-${String(arch || '').toLowerCase()}`;
+    const platMap = {
+      'windows-x86_64': { url: cfg.winExeUrl, signature: cfg.winX64Sig },
+      'windows-aarch64': { url: cfg.winArm64Url, signature: cfg.winArm64Sig },
+      'darwin-aarch64': { url: cfg.macUpdaterUrl || cfg.macDmgUrl, signature: cfg.macArm64Sig },
+      'darwin-x86_64': { url: cfg.macUpdaterUrl || cfg.macDmgUrl, signature: cfg.macX64Sig }
+    };
+    const entry = platMap[platKey];
+    if (!entry) return null;
+    const artifactUrl = String(entry.url || '').trim();
+    const signature = String(entry.signature || '').trim();
+    if (!artifactUrl || !(artifactUrl.startsWith('https://') || artifactUrl.startsWith('http://')) || !signature) {
+      return null;
+    }
+    return {
+      version: String(cfg.latestVersion).replace(/^v/i, '').trim(),
+      notes: String(cfg.releaseNotes || ''),
+      pub_date: String(cfg.updaterPubDate || new Date().toISOString()),
+      platforms: {
+        [platKey]: {
+          url: artifactUrl,
+          signature
+        }
+      }
+    };
+  }
 
   function getAuthUser(req) {
     const cookies = parseCookies(req.headers.cookie);
@@ -460,6 +491,24 @@ function createPortalServer(options = {}) {
       if (method === 'GET' && pathname === '/api/desktop/updates') {
         const cur = urlObj.searchParams.get('currentVersion') || '0.0.0';
         return sendJson(res, 200, buildUpdateInfo(cur));
+      }
+
+      // Tauri v2 dynamic updater endpoint (Ed25519 signature required)
+      const updaterMatch = pathname.match(/^\/api\/desktop\/updater\/([^/]+)\/([^/]+)\/([^/]+)$/);
+      if (method === 'GET' && updaterMatch) {
+        const cfg = db.getConfig();
+        const payload = buildTauriUpdaterPayload(
+          cfg,
+          decodeURIComponent(updaterMatch[1]),
+          decodeURIComponent(updaterMatch[2]),
+          decodeURIComponent(updaterMatch[3])
+        );
+        if (!payload) {
+          res.writeHead(204, { 'Cache-Control': 'no-store' });
+          res.end();
+          return;
+        }
+        return sendJson(res, 200, payload);
       }
 
       // Admin login (optional secret key when configured)

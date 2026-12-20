@@ -206,9 +206,45 @@ async function getConfig(db, env) {
     latestVersion: map.latest_version || env.LATEST_VERSION || '2.0.0',
     minRequiredVersion: map.min_required_version || env.MIN_REQUIRED_VERSION || '2.0.0',
     releaseNotes: map.release_notes || '',
+    updaterPubDate: map.updater_pub_date || '',
     winExeUrl: map.win_exe_url || env.WIN_EXE_URL || '',
     winMsiUrl: map.win_msi_url || env.WIN_MSI_URL || '',
-    macDmgUrl: map.mac_dmg_url || env.MAC_DMG_URL || ''
+    winArm64Url: map.win_arm64_url || env.WIN_ARM64_URL || '',
+    macDmgUrl: map.mac_dmg_url || env.MAC_DMG_URL || '',
+    macUpdaterUrl: map.mac_updater_url || env.MAC_UPDATER_URL || '',
+    winX64Sig: map.win_x64_sig || '',
+    winArm64Sig: map.win_arm64_sig || '',
+    macArm64Sig: map.mac_arm64_sig || '',
+    macX64Sig: map.mac_x64_sig || ''
+  };
+}
+
+function buildTauriUpdaterPayload(cfg, target, arch, currentVersion) {
+  if (compareSemver(cfg.latestVersion, currentVersion) <= 0) return null;
+  const platKey = `${String(target || '').toLowerCase()}-${String(arch || '').toLowerCase()}`;
+  const platMap = {
+    'windows-x86_64': { url: cfg.winExeUrl, signature: cfg.winX64Sig },
+    'windows-aarch64': { url: cfg.winArm64Url, signature: cfg.winArm64Sig },
+    'darwin-aarch64': { url: cfg.macUpdaterUrl || cfg.macDmgUrl, signature: cfg.macArm64Sig },
+    'darwin-x86_64': { url: cfg.macUpdaterUrl || cfg.macDmgUrl, signature: cfg.macX64Sig }
+  };
+  const entry = platMap[platKey];
+  if (!entry) return null;
+  const artifactUrl = String(entry.url || '').trim();
+  const signature = String(entry.signature || '').trim();
+  if (!artifactUrl || !(artifactUrl.startsWith('https://') || artifactUrl.startsWith('http://')) || !signature) {
+    return null;
+  }
+  return {
+    version: String(cfg.latestVersion).replace(/^v/i, '').trim(),
+    notes: String(cfg.releaseNotes || ''),
+    pub_date: String(cfg.updaterPubDate || new Date().toISOString()),
+    platforms: {
+      [platKey]: {
+        url: artifactUrl,
+        signature
+      }
+    }
   };
 }
 
@@ -588,6 +624,20 @@ export function createWorkerHandler(deps = {}) {
         return jsonResp(await buildUpdateInfo(url.searchParams.get('currentVersion') || '0.0.0'));
       }
 
+      // Tauri v2 dynamic updater endpoint (Ed25519 signature required)
+      const updaterMatch = method === 'GET' && pathname.match(/^\/api\/desktop\/updater\/([^/]+)\/([^/]+)\/([^/]+)$/);
+      if (updaterMatch) {
+        const cfg = await getConfig(db, env);
+        const target = decodeURIComponent(updaterMatch[1]);
+        const arch = decodeURIComponent(updaterMatch[2]);
+        const currentVersion = decodeURIComponent(updaterMatch[3]);
+        const payload = buildTauriUpdaterPayload(cfg, target, arch, currentVersion);
+        if (!payload) {
+          return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+        }
+        return jsonResp(payload, 200);
+      }
+
       // Admin Key Login
       if (method === 'POST' && pathname === '/api/admin/login') {
         if (!adminAccessKey) {
@@ -716,19 +766,33 @@ export function createWorkerHandler(deps = {}) {
 
         if (method === 'PUT' && pathname === '/api/admin/config') {
           const body = await request.json().catch(() => ({}));
+          const prevCfg = await getConfig(db, env);
           const allowed = {
             latestVersion: 'latest_version',
             minRequiredVersion: 'min_required_version',
             releaseNotes: 'release_notes',
+            updaterPubDate: 'updater_pub_date',
             winExeUrl: 'win_exe_url',
             winMsiUrl: 'win_msi_url',
-            macDmgUrl: 'mac_dmg_url'
+            winArm64Url: 'win_arm64_url',
+            macDmgUrl: 'mac_dmg_url',
+            macUpdaterUrl: 'mac_updater_url',
+            winX64Sig: 'win_x64_sig',
+            winArm64Sig: 'win_arm64_sig',
+            macArm64Sig: 'mac_arm64_sig',
+            macX64Sig: 'mac_x64_sig'
           };
           for (const [k, dbKey] of Object.entries(allowed)) {
             if (typeof body[k] === 'string') {
               await db.prepare('INSERT INTO app_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-                .bind(dbKey, body[k].trim().slice(0, 1200)).run();
+                .bind(dbKey, body[k].trim().slice(0, 4000)).run();
             }
+          }
+          const nextLatest = typeof body.latestVersion === 'string' ? body.latestVersion.trim() : prevCfg.latestVersion;
+          const explicitPubDate = typeof body.updaterPubDate === 'string' ? body.updaterPubDate.trim() : '';
+          if (!explicitPubDate && (!prevCfg.updaterPubDate || nextLatest !== prevCfg.latestVersion)) {
+            await db.prepare('INSERT INTO app_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+              .bind('updater_pub_date', new Date().toISOString()).run();
           }
           return jsonResp({ appConfig: await getConfig(db, env) });
         }

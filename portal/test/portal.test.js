@@ -188,6 +188,20 @@ test('Portal OAuth callbacks, downloads, heartbeat, blocking, admin auth & CSV e
       headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
       body: JSON.stringify({ latestVersion: '2.1.0', minRequiredVersion: '2.0.5', releaseNotes: 'Faster RAG' })
     });
+    // Tauri v2 updater returns 204 until signature is provided
+    assert.equal((await fetch(`${base}/api/desktop/updater/windows/x86_64/2.0.0`)).status, 204);
+    await fetch(`${base}/api/admin/config`, {
+      method: 'PUT',
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ winX64Sig: 'dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZQo=' })
+    });
+    const updRes = await fetch(`${base}/api/desktop/updater/windows/x86_64/2.0.0`);
+    assert.equal(updRes.status, 200);
+    const updJson = await updRes.json();
+    assert.equal(updJson.version, '2.1.0');
+    assert.equal(updJson.platforms['windows-x86_64'].url, 'https://example.com/Talently-AI-setup.exe');
+    assert.equal(updJson.platforms['windows-x86_64'].signature, 'dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZQo=');
+    assert.equal((await fetch(`${base}/api/desktop/updater/windows/x86_64/2.1.0`)).status, 204);
     const hb2 = await (await fetch(`${base}/api/desktop/heartbeat`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${aliceToken}`, 'Content-Type': 'application/json' },
