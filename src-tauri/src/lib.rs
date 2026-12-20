@@ -57,7 +57,7 @@ pub struct AppState {
     pub session_date: Mutex<String>,
     pub overlay_visible: AtomicBool,
     pub overlay_collapsed: AtomicBool,
-    pub overlay_pre_collapse_h: Mutex<u32>,
+    pub overlay_pre_collapse_bounds: Mutex<(i32, i32, u32, u32)>,
     pub overlay_ghost_hidden: AtomicBool,
     pub overlay_click_through: AtomicBool,
     pub overlay_follow_up: AtomicBool,
@@ -324,9 +324,14 @@ fn ensure_window_inside_work_area(win: &tauri::WebviewWindow) {
 
 fn show_control_window(app: &AppHandle) {
     if let Some(ctrl) = app.get_webview_window("control") {
+        let hide_tb = app
+            .state::<AppState>()
+            .storage
+            .get_settings()
+            .hide_taskbar_in_setup;
         let _ = ctrl.hide();
-        set_window_taskbar_hidden(&ctrl, false);
-        let _ = ctrl.set_skip_taskbar(false);
+        set_window_taskbar_hidden(&ctrl, hide_tb);
+        let _ = ctrl.set_skip_taskbar(hide_tb);
         let _ = ctrl.unminimize();
         ensure_window_inside_work_area(&ctrl);
         let _ = ctrl.show();
@@ -385,6 +390,12 @@ fn update_settings(
         state.ai.warm_provider(&updated.provider);
     }
     apply_overlay_win32_state(&app, &state, &updated);
+    if prev.hide_taskbar_in_setup != updated.hide_taskbar_in_setup {
+        if let Some(ctrl) = app.get_webview_window("control") {
+            set_window_taskbar_hidden(&ctrl, updated.hide_taskbar_in_setup);
+            let _ = ctrl.set_skip_taskbar(updated.hide_taskbar_in_setup);
+        }
+    }
     sync_mobile_settings(&state, &updated);
     let _ = app.emit("settings-updated", &updated);
 
@@ -480,6 +491,19 @@ fn move_overlay_to_display(
     Ok(updated)
 }
 
+pub(crate) fn compute_webcam_dot_bounds(
+    mx: i32,
+    my: i32,
+    mw: u32,
+    scale: f64,
+) -> (i32, i32, u32, u32) {
+    let sc = scale.max(1.0);
+    let size = (44.0 * sc).round().clamp(36.0, 88.0) as u32;
+    let nx = mx + ((mw as i32 - size as i32) / 2);
+    let ny = my + (6.0 * sc).round() as i32;
+    (nx, ny, size, size)
+}
+
 pub(crate) fn compute_webcam_snap_bounds(
     mx: i32,
     my: i32,
@@ -520,6 +544,7 @@ fn snap_overlay_webcam(app: AppHandle, state: State<AppState>) -> Result<AppSett
         compute_webcam_snap_bounds(mpos.x, mpos.y, msz.width, msz.height, scale);
 
     state.overlay_collapsed.store(false, Ordering::Relaxed);
+    let _ = overlay.set_resizable(true);
     overlay
         .set_size(Size::Physical(PhysicalSize::new(strip_w, strip_h)))
         .map_err(|e| e.to_string())?;
@@ -546,17 +571,14 @@ fn save_overlay_bounds(app: AppHandle, state: State<AppState>) -> Result<(), Str
     let pos = overlay.outer_position().map_err(|e| e.to_string())?;
     let sz = overlay.outer_size().map_err(|e| e.to_string())?;
     if state.overlay_collapsed.load(Ordering::Relaxed) {
-        let _ = state
-            .storage
-            .update_settings_patch(json!({ "overlayX": pos.x, "overlayY": pos.y, "overlayWidth": sz.width }))?;
-    } else {
-        let _ = state.storage.update_settings_patch(json!({
-            "overlayX": pos.x,
-            "overlayY": pos.y,
-            "overlayWidth": sz.width,
-            "overlayHeight": sz.height
-        }))?;
+        return Ok(());
     }
+    let _ = state.storage.update_settings_patch(json!({
+        "overlayX": pos.x,
+        "overlayY": pos.y,
+        "overlayWidth": sz.width,
+        "overlayHeight": sz.height
+    }))?;
     Ok(())
 }
 
@@ -600,33 +622,89 @@ fn set_overlay_click_through(app: AppHandle, state: State<AppState>, enabled: bo
     enabled
 }
 
-#[tauri::command]
-fn toggle_overlay_collapse(app: AppHandle, state: State<AppState>) -> Result<bool, String> {
+fn set_overlay_dot_mode(
+    app: &AppHandle,
+    state: &AppState,
+    enter_dot: bool,
+) -> Result<bool, String> {
     let overlay = app
         .get_webview_window("overlay")
         .ok_or_else(|| "Overlay window missing".to_string())?;
-    let next = !state.overlay_collapsed.load(Ordering::Relaxed);
-    state.overlay_collapsed.store(next, Ordering::Relaxed);
-    let sz = overlay
-        .outer_size()
-        .unwrap_or(PhysicalSize::new(480, 580));
-    if next {
-        if let Ok(mut h) = state.overlay_pre_collapse_h.lock() {
-            *h = sz.height.max(220);
+    let cur = state.overlay_collapsed.load(Ordering::Relaxed);
+    if enter_dot == cur {
+        if enter_dot && !state.overlay_visible.load(Ordering::Relaxed) {
+            toggle_overlay_visibility_impl(app, state, Some(true));
         }
-        let collapsed_h = (52.0 * overlay.scale_factor().unwrap_or(1.0)).round() as u32;
-        let _ = overlay.set_size(Size::Physical(PhysicalSize::new(sz.width, collapsed_h)));
-    } else {
-        let saved_h = state
-            .overlay_pre_collapse_h
-            .lock()
-            .map(|h| *h)
-            .unwrap_or(580)
-            .max(260);
-        let _ = overlay.set_size(Size::Physical(PhysicalSize::new(sz.width, saved_h)));
+        return Ok(cur);
     }
-    let _ = app.emit("overlay-collapsed", json!({ "collapsed": next }));
-    Ok(next)
+
+    if enter_dot {
+        let pos = overlay.outer_position().unwrap_or(PhysicalPosition::new(100, 60));
+        let sz = overlay.outer_size().unwrap_or(PhysicalSize::new(480, 580));
+        if sz.width >= 200 && sz.height >= 160 {
+            if let Ok(mut b) = state.overlay_pre_collapse_bounds.lock() {
+                *b = (pos.x, pos.y, sz.width, sz.height);
+            }
+        }
+        let monitor = overlay
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| overlay.primary_monitor().ok().flatten())
+            .or_else(|| overlay.available_monitors().ok().and_then(|v| v.into_iter().next()));
+        let (nx, ny, dot_w, dot_h) = if let Some(m) = monitor {
+            let mp = m.position();
+            let ms = m.size();
+            compute_webcam_dot_bounds(mp.x, mp.y, ms.width, m.scale_factor())
+        } else {
+            (pos.x, 6, 44, 44)
+        };
+        state.overlay_collapsed.store(true, Ordering::Relaxed);
+        state.overlay_visible.store(true, Ordering::Relaxed);
+        let _ = overlay.set_skip_taskbar(true);
+        set_window_taskbar_hidden(&overlay, true);
+        let _ = overlay.set_resizable(false);
+        let _ = overlay.set_size(Size::Physical(PhysicalSize::new(dot_w, dot_h)));
+        let _ = overlay.set_position(Position::Physical(PhysicalPosition::new(nx, ny)));
+        let _ = overlay.show();
+        state.overlay_ghost_hidden.store(false, Ordering::Relaxed);
+        let s = state.storage.get_settings();
+        apply_overlay_win32_state(app, state, &s);
+        let _ = app.emit("overlay-visibility-changed", json!({ "visible": true }));
+    } else {
+        let (ox, oy, ow, oh) = state
+            .overlay_pre_collapse_bounds
+            .lock()
+            .map(|b| *b)
+            .unwrap_or((100, 60, 480, 580));
+        state.overlay_collapsed.store(false, Ordering::Relaxed);
+        let _ = overlay.set_resizable(true);
+        let _ = overlay.set_size(Size::Physical(PhysicalSize::new(ow.max(360), oh.max(240))));
+        let _ = overlay.set_position(Position::Physical(PhysicalPosition::new(ox, oy)));
+        ensure_window_inside_work_area(&overlay);
+        let s = state.storage.get_settings();
+        apply_overlay_win32_state(app, state, &s);
+    }
+    let _ = app.emit("overlay-collapsed", json!({ "collapsed": enter_dot }));
+    Ok(enter_dot)
+}
+
+#[tauri::command]
+fn toggle_overlay_collapse(app: AppHandle, state: State<AppState>) -> Result<bool, String> {
+    let next = !state.overlay_collapsed.load(Ordering::Relaxed);
+    set_overlay_dot_mode(&app, &state, next)
+}
+
+#[tauri::command]
+fn expand_overlay_from_dot(app: AppHandle, state: State<AppState>) -> bool {
+    if state.overlay_ghost_hidden.load(Ordering::Relaxed) {
+        return false;
+    }
+    if state.overlay_collapsed.load(Ordering::Relaxed) {
+        let _ = set_overlay_dot_mode(&app, &state, false);
+        return true;
+    }
+    false
 }
 
 #[tauri::command]
@@ -1921,6 +1999,7 @@ fn register_global_shortcuts(app: &AppHandle) {
         ("Alt+P", "mic-pause"),
         ("Alt+S", "capture-solve"),
         ("Ctrl+Shift+M", "toggle-control"),
+        ("Alt+D", "toggle-dot"),
         ("Ctrl+Shift+Up", "move-up"),
         ("Ctrl+Shift+Down", "move-down"),
         ("Ctrl+Shift+Left", "move-left"),
@@ -2075,6 +2154,10 @@ fn register_global_shortcuts(app: &AppHandle) {
                         } else {
                             show_control_window(app_handle);
                         }
+                    }
+                    "toggle-dot" => {
+                        let next = !state.overlay_collapsed.load(Ordering::Relaxed);
+                        let _ = set_overlay_dot_mode(app_handle, &state, next);
                     }
                     _ => {}
                 }
@@ -2326,7 +2409,12 @@ pub fn run() {
                 session_date: Mutex::new(Utc::now().to_rfc3339()),
                 overlay_visible: AtomicBool::new(false),
                 overlay_collapsed: AtomicBool::new(false),
-                overlay_pre_collapse_h: Mutex::new(settings.overlay_height.unwrap_or(580)),
+                overlay_pre_collapse_bounds: Mutex::new((
+                    settings.overlay_x.unwrap_or(100),
+                    settings.overlay_y.unwrap_or(60),
+                    settings.overlay_width.unwrap_or(480),
+                    settings.overlay_height.unwrap_or(580),
+                )),
                 overlay_ghost_hidden: AtomicBool::new(false),
                 overlay_click_through: AtomicBool::new(false),
                 overlay_follow_up: AtomicBool::new(false),
@@ -2339,6 +2427,10 @@ pub fn run() {
             if let Some(ctrl) = app.get_webview_window("control") {
                 fit_window_to_work_area(&ctrl, 510.0, 760.0);
                 apply_content_protection(&ctrl);
+                if settings.hide_taskbar_in_setup {
+                    set_window_taskbar_hidden(&ctrl, true);
+                    let _ = ctrl.set_skip_taskbar(true);
+                }
                 #[cfg(windows)]
                 {
                     let _ = ctrl.with_webview(|wv| {
@@ -2457,6 +2549,7 @@ pub fn run() {
             set_overlay_interactive,
             set_overlay_click_through,
             toggle_overlay_collapse,
+            expand_overlay_from_dot,
             minimize_control,
             close_app,
             capture_screen,

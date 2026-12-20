@@ -1159,6 +1159,10 @@
           <span>Click Through Window Behind (Alt+T)</span>
           <label class="switch"><input type="checkbox" id="clickThroughToggleApp" onchange="invoke('set_overlay_click_through', { enabled: this.checked })"><span class="slider"></span></label>
         </label>
+        <label class="toggle-row">
+          <span>Hide Setup Window from Taskbar &amp; Alt+Tab <span style="color:var(--text3); font-size:10.5px;">(Background mode · Ctrl+Shift+M)</span></span>
+          <label class="switch"><input type="checkbox" id="hideTaskbarToggleApp" onchange="savePatch({ hideTaskbarInSetup: this.checked })"><span class="slider"></span></label>
+        </label>
         <div class="col">
           <label class="lbl">Screen Monitor</label>
           <div class="row">
@@ -1166,6 +1170,7 @@
             <button class="btn btn-sm" onclick="refreshDisplays()">↻</button>
             <button class="btn btn-primary btn-sm" onclick="moveOverlayDisplay()">Move Here</button>
             <button class="btn btn-sm" onclick="snapWebcamPreset()" title="Align Answer Window top-center under camera">📌 Top-Center</button>
+            <button class="btn btn-sm" onclick="toggleWebcamDotMode()" title="Shrink Answer Window into a tiny dot under your camera (Alt+D)">● Dot Mode</button>
           </div>
         </div>
       </div>
@@ -1701,6 +1706,7 @@ function syncUiFromSettings(s) {
   $('appFontSlider').value = fs;
   $('appFontLbl').textContent = fs + ' px';
   $('shieldToggleApp').checked = s.antiTabSwitchShield !== false;
+  if ($('hideTaskbarToggleApp')) $('hideTaskbarToggleApp').checked = !!s.hideTaskbarInSetup;
 
   updateReadinessPills(s);
   updateSessionPreviewLabel();
@@ -2356,6 +2362,11 @@ function snapWebcamPreset() {
   invoke('snap_overlay_webcam').then(() => {
     setStatus('Aligned Answer Window top-center');
   }).catch(e => setStatus('Top-center align error: ' + e));
+}
+function toggleWebcamDotMode() {
+  invoke('toggle_overlay_collapse').then((isDot) => {
+    setStatus(isDot ? '● Minimized to Webcam Dot (Click dot or Alt+D to expand)' : 'Expanded Answer Window');
+  }).catch(e => setStatus('Dot mode error: ' + e));
 }
 
 // ── Sessions ──

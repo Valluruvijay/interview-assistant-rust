@@ -516,14 +516,69 @@
   }
   body.theme-light .end-btn { color: #b91c1c; }
 
+  .webcam-dot {
+    display: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.28);
+    background: rgba(11, 15, 23, 0.9);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    user-select: none;
+  }
+  .webcam-dot:hover { transform: scale(1.08); border-color: rgba(255, 255, 255, 0.52); }
+  .dot-core {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #64748b;
+    transition: background 0.18s ease, box-shadow 0.18s ease;
+  }
+  .webcam-dot.listening .dot-core {
+    background: #10b981;
+    box-shadow: 0 0 8px rgba(16, 185, 129, 0.85);
+    animation: dotPulse 1.8s ease-in-out infinite;
+  }
+  .webcam-dot.thinking .dot-core {
+    background: #38bdf8;
+    box-shadow: 0 0 9px rgba(56, 189, 248, 0.95);
+    animation: dotPulse 0.9s ease-in-out infinite;
+  }
+  .webcam-dot.pending .dot-core {
+    background: #f59e0b;
+    box-shadow: 0 0 9px rgba(245, 158, 11, 0.95);
+    animation: dotPulse 1.1s ease-in-out infinite;
+  }
+  @keyframes dotPulse {
+    0%, 100% { transform: scale(0.92); opacity: 0.88; }
+    50% { transform: scale(1.16); opacity: 1; }
+  }
+
+  body.collapsed .shell {
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    align-items: center;
+    justify-content: center;
+  }
+  body.collapsed .bar,
+  body.collapsed #liveSpeechStrip,
   body.collapsed .chat-container,
   body.collapsed .scroll-nav,
   body.collapsed .pending-panel,
   body.collapsed .bottom-bar { display: none !important; }
+  body.collapsed .webcam-dot { display: flex !important; }
 </style>
 </head>
 <body class="theme-dark">
 <div class="shell">
+  <button type="button" class="webcam-dot" id="webcamDotBtn" title="Click to expand · Right-click for Control · Drag to move · Alt+D" aria-label="Expand Copilot">
+    <span class="dot-core"></span>
+  </button>
   <div class="bar" id="dragBar" title="Drag to move overlay">
     <div class="bar-left">
       <span class="drag-grip">⠿</span>
@@ -540,7 +595,7 @@
     </div>
     <div class="bar-right">
       <span class="status-pill" id="st">Screen-Share Safe</span>
-      <button class="icon-btn" onclick="toggleCollapse()" id="collapseBtn" title="Shrink / Expand">[-]</button>
+      <button class="icon-btn" onclick="toggleCollapse()" id="collapseBtn" title="Shrink to Camera Dot (Alt+D)">●</button>
       <button class="icon-btn" onclick="hideOverlayWindow()" title="Hide Overlay (Ctrl+Shift+H)">✕</button>
     </div>
   </div>
@@ -670,13 +725,50 @@ $('dragBar').addEventListener('mousedown', (e) => {
   }).catch(() => {});
 });
 window.addEventListener('mouseup', () => {
+  if (document.body.classList.contains('collapsed')) return;
   setTimeout(() => invoke('save_overlay_bounds').catch(() => {}), 300);
 });
 let resizeSaveTimer = null;
 window.addEventListener('resize', () => {
+  if (document.body.classList.contains('collapsed')) return;
   clearTimeout(resizeSaveTimer);
   resizeSaveTimer = setTimeout(() => invoke('save_overlay_bounds').catch(() => {}), 450);
 });
+
+const dotBtnEl = $('webcamDotBtn');
+if (dotBtnEl) {
+  let dotDown = false;
+  let dotDragged = false;
+  let dotStartX = 0;
+  let dotStartY = 0;
+  dotBtnEl.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    dotDown = true;
+    dotDragged = false;
+    dotStartX = e.screenX;
+    dotStartY = e.screenY;
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dotDown || dotDragged) return;
+    if (Math.hypot(e.screenX - dotStartX, e.screenY - dotStartY) > 4) {
+      dotDragged = true;
+      dotDown = false;
+      currentWin.startDragging().catch(() => {});
+    }
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dotDown) return;
+    dotDown = false;
+    if (!dotDragged && document.body.classList.contains('collapsed')) {
+      toggleCollapse();
+    }
+  });
+  dotBtnEl.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    invoke('show_control').catch(() => {});
+  });
+}
 
 $('pendingEditInput').addEventListener('input', () => {
   userDirtyPending = true;
@@ -799,10 +891,15 @@ function changeOverlayOpacity(val) {
   }, 60);
 }
 
+function syncCollapseStateUi(collapsed) {
+  const isDot = !!collapsed;
+  document.body.classList.toggle('collapsed', isDot);
+  $('collapseBtn').textContent = isDot ? '[+]' : '●';
+}
+
 function toggleCollapse() {
   invoke('toggle_overlay_collapse').then((collapsed) => {
-    document.body.classList.toggle('collapsed', !!collapsed);
-    $('collapseBtn').textContent = collapsed ? '[+]' : '[-]';
+    syncCollapseStateUi(collapsed);
   }).catch(() => {});
 }
 
@@ -1155,14 +1252,14 @@ async function initOverlay() {
   await listen('settings-updated', (e) => applySettingsToUi(e.payload));
 
   await listen('overlay-collapsed', (e) => {
-    const c = !!e.payload?.collapsed;
-    document.body.classList.toggle('collapsed', c);
-    $('collapseBtn').textContent = c ? '[+]' : '[-]';
+    syncCollapseStateUi(!!e.payload?.collapsed);
   });
 
   await listen('stt-status', (e) => {
     const d = e.payload || {};
-    $('orb').classList.toggle('listening', !!d.listening && !d.paused);
+    const live = !!d.listening && !d.paused;
+    $('orb').classList.toggle('listening', live);
+    $('webcamDotBtn')?.classList.toggle('listening', live);
     if (!d.listening) {
       $('liveSpeechStrip').style.display = 'none';
     }
@@ -1220,6 +1317,11 @@ async function initOverlay() {
     activeAnswerRaw = '';
     userScrolledActive = !shouldFocus;
     $('orb').classList.add('thinking');
+    $('webcamDotBtn')?.classList.add('thinking');
+    $('webcamDotBtn')?.classList.remove('pending');
+    if (shouldFocus && document.body.classList.contains('collapsed')) {
+      invoke('expand_overlay_from_dot').catch(() => {});
+    }
     const pairs = Array.from(cc.querySelectorAll('.qa-pair'));
     if (shouldFocus) {
       focusedIndex = pairs.length - 1;
@@ -1251,6 +1353,7 @@ async function initOverlay() {
 
   await listen('answer-done', (e) => {
     $('orb').classList.remove('thinking');
+    $('webcamDotBtn')?.classList.remove('thinking');
     const d = e.payload || {};
     if (activePairEl) {
       if (rafPending) {
@@ -1296,6 +1399,10 @@ async function initOverlay() {
   await listen('pending-question', (e) => {
     const q = e.payload?.question || '';
     updatePendingBanner(true, q, null);
+    $('webcamDotBtn')?.classList.add('pending');
+    if (document.body.classList.contains('collapsed')) {
+      invoke('expand_overlay_from_dot').catch(() => {});
+    }
   });
 
   await listen('screenshot-staged', (e) => {
@@ -1310,8 +1417,14 @@ async function initOverlay() {
     $('pendingClearShotsBtn').style.display = 'none';
   });
 
-  await listen('pending-cleared', () => updatePendingBanner(false));
-  await listen('pending-rejected', () => updatePendingBanner(false));
+  await listen('pending-cleared', () => {
+    updatePendingBanner(false);
+    $('webcamDotBtn')?.classList.remove('pending');
+  });
+  await listen('pending-rejected', () => {
+    updatePendingBanner(false);
+    $('webcamDotBtn')?.classList.remove('pending');
+  });
 
   await listen('overlay-cleared', () => {
     $('liveSpeechStrip').style.display = 'none';
@@ -1327,6 +1440,7 @@ async function initOverlay() {
     activeAnswerRaw = '';
     userScrolledActive = false;
     autoAlignActive = true;
+    $('webcamDotBtn')?.classList.remove('thinking', 'pending');
     updateCardPager();
     updatePendingBanner(false);
   });

@@ -1686,6 +1686,27 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(lib_rs.contains("harvest_and_unload_vision"));
     assert!(lib_rs.contains("\"force-stop-practice-camera\""));
     assert!(lib_rs.contains("\"endedSessionIndex\""));
+    assert!(lib_rs.contains("fn set_overlay_dot_mode("));
+    assert!(lib_rs.contains("expand_overlay_from_dot"));
+    assert!(lib_rs.contains("\"Alt+D\""));
+    assert!(lib_rs.contains("set_resizable(false)"));
+    assert!(lib_rs.contains("set_resizable(true)"));
+    assert!(ctrl_html.contains("id=\"hideTaskbarToggleApp\""));
+    assert!(ctrl_html.contains("toggleWebcamDotMode"));
+    assert!(ov_html.contains("id=\"webcamDotBtn\""));
+    assert!(ov_html.contains("expand_overlay_from_dot"));
+
+    let (dx1, dy1, dw1, dh1) = crate::compute_webcam_dot_bounds(0, 0, 1920, 1.0);
+    assert_eq!(dw1, dh1);
+    assert!((36..=88).contains(&dw1));
+    assert_eq!(dx1 + (dw1 as i32) / 2, 960);
+    assert!(dy1 >= 4 && dy1 <= 16);
+
+    let (dx2, dy2, dw2, dh2) = crate::compute_webcam_dot_bounds(1920, 0, 2560, 1.5);
+    assert_eq!(dw2, dh2);
+    assert_eq!(dw2, 66);
+    assert_eq!(dx2 + (dw2 as i32) / 2, 1920 + 1280);
+    assert!(dy2 >= 6 && dy2 <= 16);
 
     // Verify Company / Role / JD appear BEFORE Real Interview / Test AI Models on Tab 1
     let idx_company = ctrl_html.find("id=\"companyInput\"").expect("companyInput");
