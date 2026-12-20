@@ -1660,11 +1660,30 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("generate_practice_deck"));
     assert!(ctrl_html.contains("practice_test_in_overlay"));
     assert!(ctrl_html.contains("show_practice_qa_in_overlay"));
+    assert!(ctrl_html.contains("focus_overlay_card"));
+    assert!(ctrl_html.contains("focus: i === 0"));
     assert!(ctrl_html.contains("clearPracticeDeck"));
     assert!(ctrl_html.contains("stopPracticeOnTabLeave"));
     assert!(ctrl_html.contains("practiceMicVuBar"));
     assert!(ctrl_html.contains("mockStabilityBadge"));
     assert!(ctrl_html.contains("fit_control_to_screen"));
+    assert!(ctrl_html.contains("id=\"interviewCameraTrackToggle\""));
+    assert!(ctrl_html.contains("startCameraVisionLoop"));
+    assert!(ctrl_html.contains("stopMockCameraLoop"));
+    assert!(ctrl_html.contains("listen('force-stop-practice-camera'"));
+    assert!(ctrl_html.contains("openAnalyticsTab(endedIdx)"));
+
+    let ov_html = include_str!("../../ui/overlay.html");
+    assert!(ov_html.contains("autoAlignActive"));
+    assert!(ov_html.contains("d.focus !== false"));
+    assert!(ov_html.contains("overlay-focus-card"));
+    assert!(ov_html.contains("notify_overlay_card_focused"));
+
+    let lib_rs = include_str!("lib.rs");
+    assert!(lib_rs.contains("harvest_and_unload_vision"));
+    assert!(lib_rs.contains("\"force-stop-practice-camera\""));
+    assert!(lib_rs.contains("\"endedSessionIndex\""));
+
     // Verify Company / Role / JD appear BEFORE Real Interview / Test AI Models on Tab 1
     let idx_company = ctrl_html.find("id=\"companyInput\"").expect("companyInput");
     let idx_jd = ctrl_html.find("id=\"jdInput\"").expect("jdInput");

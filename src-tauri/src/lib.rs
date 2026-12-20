@@ -36,9 +36,9 @@ use docs_parser::{decode_base64_payload, parse_reference_bytes, parse_reference_
 use export::{build_session_export_filename, export_session_to_path};
 use mobile_mirror::{MobileAction, MobileMirror};
 use models::{
-    AppSettings, AudioDeviceList, DisplayInfo, InterviewSession, MobileMirrorInfo,
-    RagRetrievalOutcome, ReferenceDocSummary, SessionAnalyticsReport, SessionQaItem,
-    SessionSummary, StagedScreenshot,
+    AppSettings, AudioDeviceList, DeliveryMetrics, DisplayInfo, InterviewSession, MobileMirrorInfo,
+    QaAiEvaluation, RagRetrievalOutcome, ReferenceDocSummary, SessionAnalyticsReport,
+    SessionQaItem, SessionSummary, StagedScreenshot, VideoBehaviorSummary,
 };
 use storage::{build_session_name, StorageManager};
 use win32_stealth::{
@@ -62,6 +62,7 @@ pub struct AppState {
     pub overlay_click_through: AtomicBool,
     pub overlay_follow_up: AtomicBool,
     pub preferred_ip: Mutex<Option<String>>,
+    pub active_practice_question: Mutex<(String, Vec<String>)>,
 }
 
 pub(crate) fn compute_next_session_id(prev_id: u64, now_ms: i64) -> u64 {
@@ -743,54 +744,205 @@ fn clear_live_session_buffers(app: &AppHandle, state: &AppState) {
     let _ = app.emit("overlay-cleared", json!({}));
 }
 
-fn finish_interview_session(app: &AppHandle, state: &AppState) {
-    let flushed_delivery = state.audio.flush_real_delivery_snapshot();
-    if let Ok(mut g) = state.analytics.vision.lock() {
-        g.unload();
+fn harvest_and_unload_vision(analytics: &AnalyticsEngine) -> Option<VideoBehaviorSummary> {
+    let mut g = analytics.vision.lock().ok()?;
+    let sum = g.tracker.summary();
+    g.tracker.reset();
+    g.unload();
+    if sum.enabled && sum.frames_analyzed > 0 {
+        Some(sum)
+    } else {
+        None
     }
-    state
-        .audio
-        .stop_listening(app, &state.storage, &state.mobile);
-    if let Some((cand_text, delivery)) = flushed_delivery {
-        let (sid, sdate) = state.current_session_meta();
-        let s = state.storage.get_settings();
-        let mut qa = state.storage.get_session_qa_by_id(sid);
-        if let Some(last_qa) = qa
-            .iter_mut()
-            .rev()
-            .find(|item| item.role.as_deref() != Some("candidate"))
-        {
-            if !cand_text.trim().is_empty() {
-                last_qa.candidate_answer = Some(cand_text);
-            }
-            last_qa.delivery = Some(delivery);
+}
+
+fn build_mock_qa_item(
+    question: &str,
+    docs: Vec<String>,
+    candidate_answer: String,
+    delivery: DeliveryMetrics,
+    video: Option<VideoBehaviorSummary>,
+    ai_review: Option<QaAiEvaluation>,
+) -> SessionQaItem {
+    let clean_q = question.trim();
+    let sample_or_note = ai_review
+        .as_ref()
+        .map(|ev| ev.improved_sample_answer.trim())
+        .filter(|t| !t.is_empty())
+        .unwrap_or("Practice & Delivery Turn (see Analytics Dashboard).")
+        .to_string();
+
+    SessionQaItem {
+        role: Some("interviewer".to_string()),
+        text: None,
+        question: Some(if clean_q.is_empty() {
+            "Mock Practice Response".to_string()
         } else {
-            qa.push(SessionQaItem {
-                role: Some("candidate".to_string()),
-                text: Some(cand_text.clone()),
-                candidate_answer: Some(cand_text),
-                delivery: Some(delivery),
-                time: Some(Utc::now().to_rfc3339()),
+            clean_q.to_string()
+        }),
+        answer: Some(sample_or_note),
+        time: Some(Utc::now().to_rfc3339()),
+        duration_sec: Some(delivery.duration_sec),
+        screenshot: None,
+        rag_hit_count: if docs.is_empty() { None } else { Some(docs.len()) },
+        rag_matched_docs: if docs.is_empty() { None } else { Some(docs) },
+        rag_confidence: None,
+        rag_strategy: Some("mock-coach".to_string()),
+        candidate_answer: Some(candidate_answer),
+        delivery: Some(delivery),
+        video,
+        ai_review,
+    }
+}
+
+async fn finish_interview_session(app: &AppHandle, state: &AppState) {
+    // Stop frontend webcam capture immediately so LED turns off before any network/AI cleanup.
+    let _ = app.emit("force-stop-practice-camera", json!({}));
+
+    let was_mock = state.audio.is_mock_mode();
+    let video_summary = harvest_and_unload_vision(&state.analytics);
+    let (sid, sdate) = state.current_session_meta();
+    let s = state.storage.get_settings();
+
+    if was_mock {
+        let (cand_text, delivery) = state
+            .audio
+            .stop_mock_listening(app, &state.storage, &state.mobile);
+        let (active_q, docs) = state
+            .active_practice_question
+            .lock()
+            .map(|mut g| std::mem::take(&mut *g))
+            .unwrap_or_default();
+
+        if !cand_text.trim().is_empty() || delivery.word_count > 0 || video_summary.is_some() {
+            let ai_review = if !cand_text.trim().is_empty() {
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(12),
+                    evaluate_qa_with_ai(
+                        &state.storage,
+                        &state.ai,
+                        &active_q,
+                        &cand_text,
+                        Some(&delivery),
+                        video_summary.as_ref(),
+                        &docs,
+                    ),
+                )
+                .await
+                .ok()
+                .and_then(|r| r.ok())
+            } else {
+                None
+            };
+            let mut qa = state.storage.get_session_qa_by_id(sid);
+            qa.push(build_mock_qa_item(
+                &active_q,
+                docs,
+                cand_text,
+                delivery,
+                video_summary,
+                ai_review,
+            ));
+            let _ = state.storage.save_session(InterviewSession {
+                id: sid,
+                name: String::new(),
+                date: sdate.clone(),
+                role: s.setup_role.clone(),
+                company: s.setup_company.clone(),
+                qa,
                 ..Default::default()
             });
         }
-        let _ = state.storage.save_session(InterviewSession {
-            id: sid,
-            name: String::new(),
-            date: sdate,
-            role: s.setup_role,
-            company: s.setup_company,
-            qa,
-            ..Default::default()
-        });
+    } else {
+        let flushed_delivery = state.audio.flush_real_delivery_snapshot();
+        state
+            .audio
+            .stop_listening(app, &state.storage, &state.mobile);
+        if let Ok(mut g) = state.active_practice_question.lock() {
+            g.0.clear();
+            g.1.clear();
+        }
+        if flushed_delivery.is_some() || video_summary.is_some() {
+            let mut qa = state.storage.get_session_qa_by_id(sid);
+            let (cand_text, delivery_opt) = match flushed_delivery {
+                Some((txt, del)) => (txt, Some(del)),
+                None => (String::new(), None),
+            };
+            if let Some(last_qa) = qa
+                .iter_mut()
+                .rev()
+                .find(|item| item.role.as_deref() != Some("candidate"))
+            {
+                if !cand_text.trim().is_empty() {
+                    last_qa.candidate_answer = Some(cand_text);
+                }
+                if let Some(del) = delivery_opt {
+                    last_qa.delivery = Some(del);
+                }
+                if let Some(vid) = video_summary {
+                    last_qa.video = Some(vid);
+                }
+            } else {
+                qa.push(SessionQaItem {
+                    role: Some("candidate".to_string()),
+                    text: Some(cand_text.clone()),
+                    candidate_answer: Some(cand_text),
+                    delivery: delivery_opt,
+                    video: video_summary,
+                    time: Some(Utc::now().to_rfc3339()),
+                    ..Default::default()
+                });
+            }
+            let _ = state.storage.save_session(InterviewSession {
+                id: sid,
+                name: String::new(),
+                date: sdate.clone(),
+                role: s.setup_role.clone(),
+                company: s.setup_company.clone(),
+                qa,
+                ..Default::default()
+            });
+        }
     }
+
+    // Finalize and persist analytics report on the active session BEFORE rotating session ID
+    let ended_session_index = state
+        .storage
+        .get_session_summaries()
+        .iter()
+        .position(|x| x.id == sid);
+    if let Some(idx) = ended_session_index {
+        if let Some(mut sess) = state.storage.get_session_by_index(idx) {
+            if !sess.qa.is_empty() {
+                let rep = compute_session_analytics(&sess);
+                sess.session_report = Some(rep);
+                let _ = state.storage.save_session(sess.clone());
+                let has_candidate_speech = sess.qa.iter().any(|item| {
+                    item.candidate_answer
+                        .as_deref()
+                        .map(|t| !t.trim().is_empty())
+                        .unwrap_or(false)
+                });
+                if has_candidate_speech {
+                    let _ = tokio::time::timeout(
+                        std::time::Duration::from_secs(10),
+                        generate_session_report_with_ai(&state.storage, &state.ai, idx),
+                    )
+                    .await;
+                }
+            }
+        }
+    }
+
     clear_live_session_buffers(app, state);
-    let s = state.storage.get_settings();
     let (ended_id, next_id, next_date, next_name) = state.rotate_session(&s.setup_company);
     let _ = app.emit(
         "session-ended",
         json!({
             "endedSessionId": ended_id,
+            "endedSessionIndex": ended_session_index,
+            "isPractice": was_mock,
+            "analyticsReady": ended_session_index.is_some(),
             "nextSessionId": next_id,
             "nextSessionDate": next_date,
             "nextSessionName": next_name,
@@ -821,13 +973,15 @@ fn start_listening(app: AppHandle, state: State<AppState>) -> Result<(), String>
 }
 
 #[tauri::command]
-fn stop_listening(app: AppHandle, state: State<AppState>) {
-    finish_interview_session(&app, &state);
+async fn stop_listening(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    finish_interview_session(&app, &state).await;
+    Ok(())
 }
 
 #[tauri::command]
-fn end_interview(app: AppHandle, state: State<AppState>) {
-    finish_interview_session(&app, &state);
+async fn end_interview(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    finish_interview_session(&app, &state).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1413,6 +1567,9 @@ fn practice_test_in_overlay(app: AppHandle, state: State<AppState>, question: St
     if q.is_empty() {
         return Err("Enter or generate a question to test on the Overlay.".to_string());
     }
+    if let Ok(mut g) = state.active_practice_question.lock() {
+        g.0 = q.clone();
+    }
     state.refresh_session_start_if_empty();
     toggle_overlay_visibility_impl(&app, &state, Some(true));
     let (sid, sdate) = state.current_session_meta();
@@ -1444,11 +1601,19 @@ fn show_practice_qa_in_overlay(
     question: String,
     answer: String,
     category: Option<String>,
+    rag_docs: Option<Vec<String>>,
+    focus: Option<bool>,
 ) -> Result<(), String> {
     let q = question.trim().to_string();
     let a = answer.trim().to_string();
     if q.is_empty() {
         return Err("Practice question is empty.".to_string());
+    }
+    let should_focus = focus.unwrap_or(true);
+    if let Ok(mut g) = state.active_practice_question.lock() {
+        if should_focus || g.0.is_empty() {
+            *g = (q.clone(), rag_docs.unwrap_or_default());
+        }
     }
     state.refresh_session_start_if_empty();
     toggle_overlay_visibility_impl(&app, &state, Some(true));
@@ -1464,6 +1629,7 @@ fn show_practice_qa_in_overlay(
             "intent": intent,
             "startTime": start_ms,
             "screenshots": Vec::<String>::new(),
+            "focus": should_focus,
         }),
     );
     state.mobile.on_question_asked(&q, &intent, start_ms, Vec::new());
@@ -1481,6 +1647,43 @@ fn show_practice_qa_in_overlay(
     );
     state.mobile.on_answer_done();
     Ok(())
+}
+
+#[tauri::command]
+fn focus_overlay_card(
+    app: AppHandle,
+    state: State<AppState>,
+    index: usize,
+    question: Option<String>,
+    rag_docs: Option<Vec<String>>,
+) {
+    if let Some(q) = question {
+        let trimmed = q.trim().to_string();
+        if !trimmed.is_empty() {
+            if let Ok(mut g) = state.active_practice_question.lock() {
+                *g = (trimmed, rag_docs.unwrap_or_default());
+            }
+        }
+    }
+    let _ = app.emit("overlay-focus-card", json!({ "index": index }));
+}
+
+#[tauri::command]
+fn notify_overlay_card_focused(
+    app: AppHandle,
+    state: State<AppState>,
+    index: usize,
+    question: Option<String>,
+) {
+    if let Some(q) = question {
+        let trimmed = q.trim().to_string();
+        if !trimmed.is_empty() {
+            if let Ok(mut g) = state.active_practice_question.lock() {
+                g.0 = trimmed;
+            }
+        }
+    }
+    let _ = app.emit("overlay-card-focused", json!({ "index": index }));
 }
 
 #[tauri::command]
@@ -1551,20 +1754,7 @@ async fn stop_mock_answer(
             .audio
             .stop_mock_listening(&app, &state.storage, &state.mobile);
 
-    let video_summary = {
-        let mut g = state
-            .analytics
-            .vision
-            .lock()
-            .map_err(|_| "Vision lock poisoned".to_string())?;
-        let sum = g.tracker.summary();
-        g.unload();
-        if sum.enabled && sum.frames_analyzed > 0 {
-            Some(sum)
-        } else {
-            None
-        }
-    };
+    let video_summary = harvest_and_unload_vision(&state.analytics);
 
     let clean_q = question.trim().to_string();
     let docs = rag_docs.unwrap_or_default();
@@ -1592,34 +1782,14 @@ async fn stop_mock_answer(
     let s = state.storage.get_settings();
     let mut qa = state.storage.get_session_qa_by_id(sid);
 
-    let sample_or_note = ai_review
-        .as_ref()
-        .map(|ev| ev.improved_sample_answer.trim())
-        .filter(|t| !t.is_empty())
-        .unwrap_or("Mock Interview Practice turn (see Coaching & Analytics panel).")
-        .to_string();
-
-    let item = SessionQaItem {
-        role: Some("interviewer".to_string()),
-        text: None,
-        question: Some(if clean_q.is_empty() {
-            "Mock Practice Response".to_string()
-        } else {
-            clean_q
-        }),
-        answer: Some(sample_or_note),
-        time: Some(Utc::now().to_rfc3339()),
-        duration_sec: Some(delivery.duration_sec),
-        screenshot: None,
-        rag_hit_count: if docs.is_empty() { None } else { Some(docs.len()) },
-        rag_matched_docs: if docs.is_empty() { None } else { Some(docs) },
-        rag_confidence: None,
-        rag_strategy: Some("mock-coach".to_string()),
-        candidate_answer: Some(candidate_answer),
-        delivery: Some(delivery),
-        video: video_summary,
+    let item = build_mock_qa_item(
+        &clean_q,
+        docs,
+        candidate_answer,
+        delivery,
+        video_summary,
         ai_review,
-    };
+    );
     qa.push(item.clone());
     let qa_index = qa.len().saturating_sub(1);
 
@@ -2161,6 +2331,7 @@ pub fn run() {
                 overlay_click_through: AtomicBool::new(false),
                 overlay_follow_up: AtomicBool::new(false),
                 preferred_ip: Mutex::new(None),
+                active_practice_question: Mutex::new((String::new(), Vec::new())),
             };
             sync_mobile_settings(&state, &settings);
 
@@ -2337,6 +2508,8 @@ pub fn run() {
             generate_practice_deck,
             practice_test_in_overlay,
             show_practice_qa_in_overlay,
+            focus_overlay_card,
+            notify_overlay_card_focused,
             fit_control_to_screen,
             start_mock_answer,
             analyze_mock_frame,

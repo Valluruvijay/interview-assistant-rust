@@ -824,7 +824,9 @@ impl AnalyticsEngine {
         let vis = Arc::clone(&self.vision);
         tokio::task::spawn_blocking(move || {
             let mut g = vis.lock().map_err(|_| "Vision lock poisoned".to_string())?;
-            g.ensure_loaded(&dir_clone)
+            g.ensure_loaded(&dir_clone)?;
+            g.tracker.reset();
+            Ok::<(), String>(())
         })
         .await
         .map_err(|e| e.to_string())??;

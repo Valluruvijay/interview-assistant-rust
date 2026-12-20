@@ -642,6 +642,8 @@ let focusedIndex = -1;
 let activeAnswerRaw = '';
 let rafPending = false;
 let userScrolledActive = false;
+let autoAlignActive = true;
+let suppressCardNotify = false;
 let programmaticScroll = false;
 let toastTimer = null;
 let userDirtyPending = false;
@@ -906,6 +908,15 @@ function updateCardPager() {
   renderCardPager(Array.from(cc.querySelectorAll('.qa-pair')));
 }
 
+function notifyOverlayFocusedCard(idx, pairEl) {
+  if (suppressCardNotify || idx < 0) return;
+  const qText = pairEl?.querySelector('.bubble-q .bubble-content')?.innerText?.trim() || '';
+  invoke('notify_overlay_card_focused', {
+    index: idx,
+    question: qText || null
+  }).catch(() => {});
+}
+
 function syncFocusedFromScroll() {
   const cc = $('chatContainer');
   if (!cc) return;
@@ -919,6 +930,7 @@ function syncFocusedFromScroll() {
     focusedPairEl = pairs[visibleIdx];
     pairs.forEach((p, i) => p.classList.toggle('active-focus', i === visibleIdx));
     renderCardPager(pairs);
+    notifyOverlayFocusedCard(visibleIdx, pairs[visibleIdx]);
   }
 }
 
@@ -996,6 +1008,7 @@ function focusPair(pairEl, instant = false) {
   if (idx >= 0) {
     focusedIndex = idx;
     renderCardPager(pairs);
+    notifyOverlayFocusedCard(idx, pairEl);
   }
   scrollPairToTop(pairEl, instant);
 }
@@ -1088,7 +1101,7 @@ function renderActiveAnswerFrame() {
   aEl.innerHTML = window.renderMarkdown(activeAnswerRaw);
   // Keep the user reading from the TOP of the newly generated answer while content streams downward;
   // once aligned at the top of activePairEl (or after user scrolls manually), never force-scroll to the end.
-  if (!userScrolledActive) {
+  if (autoAlignActive && !userScrolledActive) {
     scrollPairToTop(activePairEl, true);
   }
 }
@@ -1201,13 +1214,23 @@ async function initOverlay() {
     while (cc.querySelectorAll('.qa-pair').length > 40) {
       cc.querySelector('.qa-pair')?.remove();
     }
+    const shouldFocus = d.focus !== false;
+    autoAlignActive = shouldFocus;
     activePairEl = pair;
     activeAnswerRaw = '';
-    userScrolledActive = false;
+    userScrolledActive = !shouldFocus;
     $('orb').classList.add('thinking');
     const pairs = Array.from(cc.querySelectorAll('.qa-pair'));
-    focusedIndex = pairs.length - 1;
-    focusPair(pair, true);
+    if (shouldFocus) {
+      focusedIndex = pairs.length - 1;
+      focusPair(pair, true);
+    } else if (focusedIndex >= 0 && pairs[focusedIndex]) {
+      syncActiveCardHeight();
+      renderCardPager(pairs);
+    } else {
+      focusedIndex = 0;
+      focusPair(pairs[0], true);
+    }
   });
 
   await listen('reasoning-status', (e) => {
@@ -1303,6 +1326,7 @@ async function initOverlay() {
     focusedIndex = -1;
     activeAnswerRaw = '';
     userScrolledActive = false;
+    autoAlignActive = true;
     updateCardPager();
     updatePendingBanner(false);
   });
@@ -1321,6 +1345,17 @@ async function initOverlay() {
   await listen('overlay-switch-card', (e) => {
     const dir = Number(e.payload?.dir || 0);
     if (dir) stepCard(dir);
+  });
+
+  await listen('overlay-focus-card', (e) => {
+    const pairs = Array.from($('chatContainer').querySelectorAll('.qa-pair'));
+    const idx = Number(e.payload?.index ?? 0);
+    if (pairs[idx]) {
+      userScrolledActive = true;
+      suppressCardNotify = true;
+      focusPair(pairs[idx], false);
+      suppressCardNotify = false;
+    }
   });
 
   await listen('click-through-changed', (e) => {
