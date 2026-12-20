@@ -1,0 +1,14 @@
+{
+  "name": "talently-ai-portal",
+  "version": "1.0.0",
+  "description": "Talently AI Customer Login (Google/Gmail & GitHub OAuth), Tracked Downloads, Update Feed, and Admin Dashboard",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/portal.test.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

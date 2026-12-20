@@ -667,6 +667,24 @@
     <span class="status-line" id="statusText">Ready to begin</span>
   </div>
 
+  <!-- Update Notice Banner (shown on restart when portal advertises a newer version) -->
+  <div id="updateNoticeBanner" style="display:none; align-items:center; justify-content:space-between; gap:8px; padding:7px 14px; background:rgba(56,189,248,0.14); border-bottom:1px solid rgba(56,189,248,0.38); font-size:11.5px; color:#bae6fd; flex-shrink:0;">
+    <span id="updateNoticeText">New update available!</span>
+    <button type="button" class="btn btn-sm btn-primary" id="updateNoticeBtn" onclick="openPortalUpdateLink()">Download Update</button>
+  </div>
+
+  <!-- Optional Customer Login Gate (active ONLY when Auth Portal URL is configured) -->
+  <div id="authLockOverlay" style="display:none; position:fixed; inset:48px 0 0 0; z-index:950; background:rgba(8,12,19,0.98); padding:24px; flex-direction:column; align-items:center; justify-content:center; gap:14px; text-align:center;">
+    <img src="./talently-logo.png" alt="Talently AI" style="width:58px; height:58px; border-radius:50%; border:2px solid rgba(255,255,255,0.22); background:#000;">
+    <div style="font-size:19px; font-weight:800;">Sign in to Talently AI</div>
+    <div style="font-size:12.5px; color:var(--text3); max-width:320px;">Use your Gmail or GitHub account to unlock Real Interview, Practice Studio, and Analytics.</div>
+    <div style="display:flex; flex-direction:column; gap:9px; width:100%; max-width:290px;">
+      <button type="button" class="btn" style="background:#fff; color:#0f172a; border-color:#e2e8f0; justify-content:center; padding:10px;" onclick="startDesktopOAuth('google')">Continue with Google (Gmail)</button>
+      <button type="button" class="btn" style="background:#111827; color:#f8fafc; border-color:#334155; justify-content:center; padding:10px;" onclick="startDesktopOAuth('github')">Continue with GitHub</button>
+    </div>
+    <div id="authLockStatus" style="font-size:11.5px; color:#fcd34d; min-height:18px;"></div>
+  </div>
+
   <!-- 5 CALM STUDIO TABS -->
   <div class="tabs">
     <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live', this)">▶ Interview</button>
@@ -1215,6 +1233,22 @@
 
       <div class="card">
         <div class="card-title">
+          <span>🔐 Account &amp; Auth Portal</span>
+          <span class="badge" id="accountStatusBadge">Unlocked (Local)</span>
+        </div>
+        <div class="card-sub">Leave Portal URL blank for local mode. Set your hosted Talently AI Portal URL to require Gmail / GitHub sign-in &amp; track active users.</div>
+        <div class="row">
+          <input type="text" id="authPortalUrlInput" placeholder="https://portal.your-domain.com or http://localhost:3456" style="flex:1;">
+          <button type="button" class="btn btn-sm btn-primary" onclick="saveAuthPortalUrl()">Save</button>
+        </div>
+        <div class="row" id="accountSignedInRow" style="display:none; justify-content:space-between; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:7px 10px;">
+          <span id="accountUserLbl" style="font-size:11.5px; color:#6ee7b7;">Signed in</span>
+          <button type="button" class="btn btn-sm btn-danger" onclick="logoutDesktop()">Sign Out</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
           <span>📱 Second Screen (Phone) &amp; Past Interviews</span>
           <div class="row" style="gap:6px;">
             <span class="badge" id="mobileHeaderBadge">0 phones</span>
@@ -1746,6 +1780,7 @@ function syncUiFromSettings(s) {
   $('shieldToggleApp').checked = s.antiTabSwitchShield !== false;
   if ($('hideTaskbarToggleApp')) $('hideTaskbarToggleApp').checked = s.hideTaskbarInSetup !== false;
   if ($('launchToLogoToggleApp')) $('launchToLogoToggleApp').checked = s.launchToLogo !== false;
+  syncAuthGateUi(s);
 
   updateReadinessPills(s);
   updateSessionPreviewLabel();
@@ -2408,6 +2443,88 @@ function toggleWebcamDotMode() {
   }).catch(e => setStatus('Logo mode error: ' + e));
 }
 
+let pendingPortalUpdateUrl = '';
+function syncAuthGateUi(s) {
+  const portalUrl = (s.authPortalUrl || '').trim();
+  const hasTok = !!(s.authSessionToken && s.authSessionToken.trim());
+  if ($('authPortalUrlInput') && document.activeElement !== $('authPortalUrlInput')) {
+    $('authPortalUrlInput').value = portalUrl;
+  }
+  const lockEl = $('authLockOverlay');
+  if (lockEl) lockEl.style.display = (portalUrl && !hasTok) ? 'flex' : 'none';
+  if ($('accountStatusBadge')) {
+    $('accountStatusBadge').textContent = !portalUrl
+      ? 'Unlocked (Local)'
+      : (hasTok ? `Signed in (${s.authUserProvider === 'github' ? 'GitHub' : 'Gmail'})` : 'Sign-In Required');
+  }
+  if ($('accountSignedInRow')) {
+    $('accountSignedInRow').style.display = hasTok ? 'flex' : 'none';
+    if (hasTok) {
+      $('accountUserLbl').textContent = `${s.authUserEmail || s.authUserName || 'Account'} (${s.authUserProvider || 'oauth'})`;
+    }
+  }
+}
+
+async function saveAuthPortalUrl() {
+  const val = ($('authPortalUrlInput')?.value || '').trim().replace(/\/+$/, '');
+  await savePatch({ authPortalUrl: val });
+  setStatus(val ? `Auth Portal saved (${val})` : 'Auth Portal cleared — Local Unlocked mode');
+  checkDesktopHeartbeat();
+}
+
+async function startDesktopOAuth(provider) {
+  if ($('authLockStatus')) $('authLockStatus').textContent = `Opening browser for ${provider === 'google' ? 'Google (Gmail)' : 'GitHub'} sign-in…`;
+  try {
+    await invoke('start_desktop_oauth_login', { provider });
+    if ($('authLockStatus')) $('authLockStatus').textContent = '';
+    setStatus('✅ Signed in successfully!');
+    checkDesktopHeartbeat();
+  } catch (e) {
+    if ($('authLockStatus')) $('authLockStatus').textContent = '⚠ ' + e;
+  }
+}
+
+async function logoutDesktop() {
+  try {
+    const s = await invoke('logout_desktop_account');
+    syncUiFromSettings(s);
+    setStatus('Signed out.');
+  } catch (e) {
+    setStatus('Sign out error: ' + e);
+  }
+}
+
+function openPortalUpdateLink() {
+  if (pendingPortalUpdateUrl) {
+    invoke('open_external_url', { url: pendingPortalUpdateUrl }).catch(() => {});
+  }
+}
+
+async function checkDesktopHeartbeat() {
+  try {
+    const res = await invoke('check_desktop_auth_heartbeat');
+    if (res && res.required && !res.authenticated) {
+      if ($('authLockOverlay')) $('authLockOverlay').style.display = 'flex';
+      if ($('authLockStatus') && res.error) $('authLockStatus').textContent = res.error;
+      return;
+    }
+    const upd = res?.updateInfo;
+    const banner = $('updateNoticeBanner');
+    if (banner && upd && upd.updateAvailable) {
+      pendingPortalUpdateUrl = upd.downloadUrls?.windowsExe || '';
+      $('updateNoticeText').textContent = upd.forceUpdate
+        ? `⚠ Required update v${upd.latestVersion} available`
+        : `🆕 Talently AI v${upd.latestVersion} available`;
+      banner.style.display = 'flex';
+      if (upd.forceUpdate && $('authLockOverlay')) {
+        $('authLockStatus').textContent = `Please update to v${upd.latestVersion} to continue.`;
+      }
+    } else if (banner) {
+      banner.style.display = 'none';
+    }
+  } catch (_) {}
+}
+
 // ── Sessions ──
 async function loadSessions() {
   const list = await invoke('get_session_summaries');
@@ -2577,12 +2694,18 @@ async function initControl() {
 
   const s = await invoke('get_settings');
   syncUiFromSettings(s);
+  checkDesktopHeartbeat();
   refreshAudioDevices();
   await refreshDocSummaries();
   refreshDisplays();
   refreshVisionModelsStatus();
 
   await listen('settings-updated', (e) => syncUiFromSettings(e.payload));
+  await listen('auth-state-changed', (e) => {
+    const d = e.payload || {};
+    if (d.error && $('authLockStatus')) $('authLockStatus').textContent = d.error;
+    invoke('get_settings').then(syncUiFromSettings).catch(() => {});
+  });
 
   await listen('stt-status', (e) => {
     const d = e.payload || {};

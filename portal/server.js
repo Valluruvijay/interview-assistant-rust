@@ -1,0 +1,569 @@
+'use strict';
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { createPortalDb } = require('./db');
+const {
+  createJwt,
+  verifyJwt,
+  safeEqual,
+  parseCookies,
+  buildCookie,
+  compareSemver,
+  csvCell,
+  hashIp,
+  exchangeGoogleCode,
+  exchangeGitHubCode
+} = require('./auth');
+
+const USER_COOKIE = 'talently_session';
+const ADMIN_COOKIE = 'talently_admin';
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const DEFAULT_BUNDLE_DIR = path.resolve(__dirname, '..', 'src-tauri', 'target', 'release', 'bundle');
+
+function loadDotEnv(envPath) {
+  if (!fs.existsSync(envPath)) return;
+  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let val = trimmed.slice(eq + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (process.env[key] === undefined) {
+      process.env[key] = val;
+    }
+  }
+}
+
+function sendJson(res, status, data, extraHeaders = {}) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+    ...extraHeaders
+  });
+  res.end(body);
+}
+
+function sendHtml(res, status, html, extraHeaders = {}) {
+  res.writeHead(status, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    ...extraHeaders
+  });
+  res.end(html);
+}
+
+function redirect(res, location, extraHeaders = {}) {
+  res.writeHead(302, {
+    Location: location,
+    'Cache-Control': 'no-store',
+    ...extraHeaders
+  });
+  res.end();
+}
+
+function readJsonBody(req, maxBytes = 64 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new Error('Request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        reject(new Error('Invalid JSON payload'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function escHtml(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function messagePage(title, bodyHtml, linkHref = '/', linkText = '← Back to Talently AI') {
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escHtml(title)} — Talently AI</title>
+<style>
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+         background:#070a10; color:#f1f5f9; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; padding:24px; }
+  .card { max-width:480px; width:100%; background:#0f1623; border:1px solid #243045; border-radius:16px; padding:28px; box-shadow:0 20px 60px rgba(0,0,0,.5); }
+  h1 { font-size:20px; margin:0 0 10px; }
+  p { color:#94a3b8; font-size:14px; line-height:1.6; margin:0 0 18px; }
+  code { background:#1e293b; color:#67e8f9; padding:2px 6px; border-radius:5px; font-size:12.5px; }
+  a.btn { display:inline-block; background:#10b981; color:#042f2e; font-weight:700; text-decoration:none; padding:10px 16px; border-radius:10px; font-size:13.5px; }
+</style></head>
+<body><div class="card"><h1>${escHtml(title)}</h1>${bodyHtml}<a class="btn" href="${escHtml(linkHref)}">${escHtml(linkText)}</a></div></body></html>`;
+}
+
+function findLocalBundleFile(platform, bundleDir = DEFAULT_BUNDLE_DIR) {
+  const dirMap = {
+    'windows-exe': { sub: 'nsis', ext: '.exe' },
+    'windows-msi': { sub: 'msi', ext: '.msi' },
+    'mac-dmg': { sub: 'dmg', ext: '.dmg' }
+  };
+  const spec = dirMap[platform];
+  if (!spec) return null;
+  const fullDir = path.join(bundleDir, spec.sub);
+  if (!fs.existsSync(fullDir)) return null;
+  const entries = fs.readdirSync(fullDir)
+    .filter((f) => f.toLowerCase().endsWith(spec.ext))
+    .map((f) => {
+      const p = path.join(fullDir, f);
+      return { name: f, path: p, mtime: fs.statSync(p).mtimeMs };
+    })
+    .sort((a, b) => b.mtime - a.mtime);
+  return entries[0] || null;
+}
+
+function createPortalServer(options = {}) {
+  const env = options.env || process.env;
+  const baseUrl = String(options.baseUrl || env.BASE_URL || `http://localhost:${env.PORT || 3456}`).replace(/\/+$/, '');
+  const isHttps = baseUrl.startsWith('https://');
+  const sessionSecret = options.sessionSecret || env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+  if (!options.sessionSecret && !env.SESSION_SECRET) {
+    console.warn('[talently-portal] SESSION_SECRET not set — using ephemeral secret for this run. Set SESSION_SECRET in .env for production.');
+  }
+  const ipSalt = crypto.createHash('sha256').update(`ip:${sessionSecret}`).digest('hex').slice(0, 16);
+
+  const adminEmails = new Set(
+    String(options.adminEmails ?? env.ADMIN_EMAILS ?? '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const adminAccessKey = String(options.adminAccessKey ?? env.ADMIN_ACCESS_KEY ?? '').trim();
+
+  const googleClientId = String(env.GOOGLE_CLIENT_ID || '').trim();
+  const googleClientSecret = String(env.GOOGLE_CLIENT_SECRET || '').trim();
+  const githubClientId = String(env.GITHUB_CLIENT_ID || '').trim();
+  const githubClientSecret = String(env.GITHUB_CLIENT_SECRET || '').trim();
+
+  const allowDevSimulation = env.ALLOW_DEV_SIMULATION === 'true' || options.allowDevSimulation === true;
+  const bundleDir = options.bundleDir || DEFAULT_BUNDLE_DIR;
+
+  const db = createPortalDb(options.dbPath || env.DB_PATH || path.join(__dirname, 'data', 'talently.sqlite'), {
+    latestVersion: env.LATEST_VERSION || '2.0.0',
+    minRequiredVersion: env.MIN_REQUIRED_VERSION || '2.0.0',
+    winExeUrl: env.WIN_EXE_URL || '',
+    winMsiUrl: env.WIN_MSI_URL || '',
+    macDmgUrl: env.MAC_DMG_URL || ''
+  });
+
+  function getAuthUser(req) {
+    const cookies = parseCookies(req.headers.cookie);
+    let token = '';
+    const authHdr = String(req.headers.authorization || '');
+    if (authHdr.toLowerCase().startsWith('bearer ')) {
+      token = authHdr.slice(7).trim();
+    } else if (cookies[USER_COOKIE]) {
+      token = cookies[USER_COOKIE];
+    }
+    if (!token) return null;
+    const payload = verifyJwt(token, sessionSecret);
+    if (!payload || !payload.sub) return null;
+    return db.getUserById(payload.sub);
+  }
+
+  function checkIsAdmin(req, user) {
+    if (user && user.status === 'active' && adminEmails.has(String(user.email || '').toLowerCase())) {
+      return { ok: true, via: 'oauth', email: user.email };
+    }
+    const cookies = parseCookies(req.headers.cookie);
+    const hdrKey = String(req.headers['x-admin-key'] || '').trim();
+    if (adminAccessKey && hdrKey && safeEqual(hdrKey, adminAccessKey)) {
+      return { ok: true, via: 'key', email: 'admin-key' };
+    }
+    if (cookies[ADMIN_COOKIE]) {
+      const p = verifyJwt(cookies[ADMIN_COOKIE], sessionSecret);
+      if (p && p.role === 'admin' && adminAccessKey) {
+        return { ok: true, via: 'key-cookie', email: 'admin' };
+      }
+    }
+    return { ok: false, via: '', email: '' };
+  }
+
+  function buildUpdateInfo(currentVersion = '0.0.0') {
+    const cfg = db.getConfig();
+    const updateAvailable = compareSemver(cfg.latestVersion, currentVersion) > 0;
+    const forceUpdate = compareSemver(cfg.minRequiredVersion, currentVersion) > 0;
+    return {
+      latestVersion: cfg.latestVersion,
+      minRequiredVersion: cfg.minRequiredVersion,
+      updateAvailable,
+      forceUpdate,
+      releaseNotes: cfg.releaseNotes,
+      downloadUrls: {
+        windowsExe: `${baseUrl}/api/download/windows-exe`,
+        windowsMsi: `${baseUrl}/api/download/windows-msi`,
+        macDmg: `${baseUrl}/api/download/mac-dmg`
+      }
+    };
+  }
+
+  function serveStatic(res, filePath, contentType) {
+    if (!fs.existsSync(filePath)) return sendJson(res, 404, { error: 'Not found' });
+    const data = fs.readFileSync(filePath);
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': filePath.endsWith('.html') ? 'no-cache' : 'public, max-age=3600'
+    });
+    res.end(data);
+  }
+
+  const exchangeGoogle = options.exchangeGoogle || exchangeGoogleCode;
+  const exchangeGitHub = options.exchangeGitHub || exchangeGitHubCode;
+
+  async function handleOAuthStart(req, res, urlObj, provider) {
+    const isGoogle = provider === 'google';
+    const configured = isGoogle ? Boolean(googleClientId && googleClientSecret) : Boolean(githubClientId && githubClientSecret);
+    const flow = urlObj.searchParams.get('flow') === 'desktop' ? 'desktop' : 'web';
+    const nextPath = urlObj.searchParams.get('next') || '/';
+    const desktopPortRaw = parseInt(urlObj.searchParams.get('desktop_port') || '', 10);
+    const desktopPort = flow === 'desktop' && Number.isInteger(desktopPortRaw) && desktopPortRaw >= 1024 && desktopPortRaw <= 65535
+      ? desktopPortRaw
+      : null;
+    const desktopState = flow === 'desktop' ? String(urlObj.searchParams.get('desktop_state') || '').slice(0, 128) : '';
+
+    if (flow === 'desktop' && !desktopPort) {
+      return sendHtml(res, 400, messagePage('Invalid Desktop Callback', '<p>Missing valid localhost callback port from the Talently AI desktop app.</p>'));
+    }
+
+    if (!configured) {
+      const label = isGoogle ? 'Google (Gmail)' : 'GitHub';
+      const envHint = isGoogle ? '<code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code>' : '<code>GITHUB_CLIENT_ID</code> and <code>GITHUB_CLIENT_SECRET</code>';
+      const cbUri = `${baseUrl}/auth/${provider}/callback`;
+      return sendHtml(
+        res,
+        503,
+        messagePage(
+          `${label} OAuth Not Configured Yet`,
+          `<p>Add ${envHint} inside <code>portal/.env</code> and restart the portal server.</p><p>Authorized Redirect / Callback URL:<br><code>${escHtml(cbUri)}</code></p>`
+        )
+      );
+    }
+
+    const state = crypto.randomBytes(24).toString('base64url');
+    db.createOAuthState({ state, provider, flow, nextPath, desktopPort, desktopState });
+    const redirectUri = `${baseUrl}/auth/${provider}/callback`;
+
+    if (isGoogle) {
+      const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+      authUrl.searchParams.set('client_id', googleClientId);
+      authUrl.searchParams.set('redirect_uri', redirectUri);
+      authUrl.searchParams.set('response_type', 'code');
+      authUrl.searchParams.set('scope', 'openid email profile');
+      authUrl.searchParams.set('state', state);
+      authUrl.searchParams.set('prompt', 'select_account');
+      return redirect(res, authUrl.toString());
+    }
+
+    const ghUrl = new URL('https://github.com/login/oauth/authorize');
+    ghUrl.searchParams.set('client_id', githubClientId);
+    ghUrl.searchParams.set('redirect_uri', redirectUri);
+    ghUrl.searchParams.set('scope', 'read:user user:email');
+    ghUrl.searchParams.set('state', state);
+    return redirect(res, ghUrl.toString());
+  }
+
+  async function handleOAuthCallback(req, res, urlObj, provider) {
+    const errParam = urlObj.searchParams.get('error');
+    if (errParam) {
+      return sendHtml(res, 400, messagePage('Sign-In Cancelled', `<p>Provider returned: <code>${escHtml(errParam)}</code></p>`));
+    }
+    const code = urlObj.searchParams.get('code') || '';
+    const state = urlObj.searchParams.get('state') || '';
+    const saved = db.consumeOAuthState(state, provider);
+    if (!code || !saved) {
+      return sendHtml(res, 400, messagePage('Invalid or Expired Sign-In Session', '<p>Please return to the login page and try signing in again.</p>'));
+    }
+
+    try {
+      const redirectUri = `${baseUrl}/auth/${provider}/callback`;
+      const profile = provider === 'google'
+        ? await exchangeGoogle({ code, clientId: googleClientId, clientSecret: googleClientSecret, redirectUri })
+        : await exchangeGitHub({ code, clientId: githubClientId, clientSecret: githubClientSecret, redirectUri });
+
+      const user = db.upsertOAuthUser(profile);
+      if (user.status === 'blocked') {
+        return sendHtml(res, 403, messagePage('Account Blocked', '<p>Your Talently AI account has been paused by the administrator.</p>'));
+      }
+
+      const token = createJwt({ sub: user.id, email: user.email, provider: user.provider }, sessionSecret);
+      if (saved.flow === 'desktop' && saved.desktopPort) {
+        const cb = new URL(`http://127.0.0.1:${saved.desktopPort}/callback`);
+        cb.searchParams.set('token', token);
+        cb.searchParams.set('state', saved.desktopState || '');
+        cb.searchParams.set('email', user.email);
+        cb.searchParams.set('name', user.name);
+        cb.searchParams.set('provider', user.provider);
+        cb.searchParams.set('avatar', user.avatarUrl || '');
+        return redirect(res, cb.toString());
+      }
+
+      return redirect(res, saved.nextPath || '/', {
+        'Set-Cookie': buildCookie(USER_COOKIE, token, { secure: isHttps })
+      });
+    } catch (err) {
+      return sendHtml(res, 502, messagePage('OAuth Sign-In Failed', `<p>${escHtml(err.message)}</p>`));
+    }
+  }
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const urlObj = new URL(req.url || '/', baseUrl);
+      const pathname = urlObj.pathname;
+      const method = (req.method || 'GET').toUpperCase();
+
+      // Static pages & brand logo
+      if (method === 'GET' && (pathname === '/' || pathname === '/login')) {
+        return serveStatic(res, path.join(PUBLIC_DIR, 'index.html'), 'text/html; charset=utf-8');
+      }
+      if (method === 'GET' && pathname === '/admin') {
+        return serveStatic(res, path.join(PUBLIC_DIR, 'admin.html'), 'text/html; charset=utf-8');
+      }
+      if (method === 'GET' && pathname === '/assets/talently-logo.png') {
+        return serveStatic(res, path.join(PUBLIC_DIR, 'assets', 'talently-logo.png'), 'image/png');
+      }
+
+      // Auth status & OAuth routes
+      if (method === 'GET' && pathname === '/auth/status') {
+        const user = getAuthUser(req);
+        const admin = checkIsAdmin(req, user);
+        return sendJson(res, 200, {
+          googleConfigured: Boolean(googleClientId && googleClientSecret),
+          githubConfigured: Boolean(githubClientId && githubClientSecret),
+          adminKeyConfigured: Boolean(adminAccessKey),
+          devSimulationEnabled: allowDevSimulation,
+          user: user && user.status === 'active' ? user : null,
+          isAdmin: admin.ok,
+          adminVia: admin.via,
+          installers: {
+            windowsExeAvailable: Boolean(db.getConfig().winExeUrl || findLocalBundleFile('windows-exe', bundleDir)),
+            windowsMsiAvailable: Boolean(db.getConfig().winMsiUrl || findLocalBundleFile('windows-msi', bundleDir)),
+            macDmgAvailable: Boolean(db.getConfig().macDmgUrl || findLocalBundleFile('mac-dmg', bundleDir))
+          },
+          appConfig: {
+            latestVersion: db.getConfig().latestVersion,
+            releaseNotes: db.getConfig().releaseNotes
+          }
+        });
+      }
+      if (method === 'GET' && pathname === '/auth/google') return handleOAuthStart(req, res, urlObj, 'google');
+      if (method === 'GET' && pathname === '/auth/github') return handleOAuthStart(req, res, urlObj, 'github');
+      if (method === 'GET' && pathname === '/auth/google/callback') return handleOAuthCallback(req, res, urlObj, 'google');
+      if (method === 'GET' && pathname === '/auth/github/callback') return handleOAuthCallback(req, res, urlObj, 'github');
+      if (method === 'POST' && pathname === '/auth/logout') {
+        return sendJson(res, 200, { ok: true }, {
+          'Set-Cookie': [
+            buildCookie(USER_COOKIE, '', { maxAge: 0, secure: isHttps }),
+            buildCookie(ADMIN_COOKIE, '', { maxAge: 0, secure: isHttps })
+          ]
+        });
+      }
+
+      // Customer profile
+      if (method === 'GET' && pathname === '/api/me') {
+        const user = getAuthUser(req);
+        if (!user) return sendJson(res, 401, { error: 'Not signed in' });
+        if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator' });
+        return sendJson(res, 200, { user, updateInfo: buildUpdateInfo() });
+      }
+
+      // Tracked downloads
+      const dlMatch = pathname.match(/^\/api\/download\/(windows-exe|windows-msi|mac-dmg)$/);
+      if (method === 'GET' && dlMatch) {
+        const platform = dlMatch[1];
+        const user = getAuthUser(req);
+        if (user && user.status === 'blocked') {
+          return sendJson(res, 403, { error: 'Account blocked by administrator' });
+        }
+        const cfg = db.getConfig();
+        const remoteMap = {
+          'windows-exe': cfg.winExeUrl,
+          'windows-msi': cfg.winMsiUrl,
+          'mac-dmg': cfg.macDmgUrl
+        };
+        const remoteUrl = remoteMap[platform];
+        const localFile = !remoteUrl ? findLocalBundleFile(platform, bundleDir) : null;
+        if (!remoteUrl && !localFile) {
+          return sendJson(res, 404, {
+            error: `Installer for ${platform} is not uploaded yet. Set its download URL inside /admin or build the bundle locally.`
+          });
+        }
+
+        const remoteIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+        db.recordDownload({
+          userId: user ? user.id : null,
+          platform,
+          ipHash: hashIp(remoteIp, ipSalt),
+          userAgent: String(req.headers['user-agent'] || ''),
+          referer: String(req.headers.referer || '')
+        });
+
+        if (remoteUrl) {
+          return redirect(res, remoteUrl);
+        }
+        const stat = fs.statSync(localFile.path);
+        res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${localFile.name.replace(/"/g, '')}"`,
+          'Content-Length': stat.size,
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'no-store'
+        });
+        fs.createReadStream(localFile.path).pipe(res);
+        return;
+      }
+
+      // Desktop app heartbeat & update feed
+      if (method === 'POST' && pathname === '/api/desktop/heartbeat') {
+        const user = getAuthUser(req);
+        if (!user) return sendJson(res, 401, { error: 'Invalid or expired session token' });
+        if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator' });
+        const body = await readJsonBody(req);
+        const updated = db.recordDesktopHeartbeat(user.id, body.appVersion || '', body.os || '');
+        return sendJson(res, 200, {
+          ok: true,
+          user: updated,
+          updateInfo: buildUpdateInfo(body.appVersion || '0.0.0')
+        });
+      }
+
+      if (method === 'GET' && pathname === '/api/desktop/updates') {
+        const cur = urlObj.searchParams.get('currentVersion') || '0.0.0';
+        return sendJson(res, 200, buildUpdateInfo(cur));
+      }
+
+      // Admin login (optional secret key when configured)
+      if (method === 'POST' && pathname === '/api/admin/login') {
+        if (!adminAccessKey) {
+          return sendJson(res, 400, { error: 'ADMIN_ACCESS_KEY is not configured. Sign in with an allowed Google/GitHub admin email.' });
+        }
+        const body = await readJsonBody(req);
+        if (!safeEqual(String(body.accessKey || '').trim(), adminAccessKey)) {
+          return sendJson(res, 401, { error: 'Invalid admin access key.' });
+        }
+        const adminTok = createJwt({ role: 'admin' }, sessionSecret, 60 * 60 * 24 * 7);
+        return sendJson(res, 200, { ok: true }, {
+          'Set-Cookie': buildCookie(ADMIN_COOKIE, adminTok, { maxAge: 60 * 60 * 24 * 7, secure: isHttps })
+        });
+      }
+
+      // Protected Admin API routes
+      if (pathname.startsWith('/api/admin/')) {
+        const user = getAuthUser(req);
+        const admin = checkIsAdmin(req, user);
+        if (!admin.ok) {
+          return sendJson(res, user ? 403 : 401, { error: user ? 'Admin access required' : 'Admin sign-in required' });
+        }
+
+        if (method === 'GET' && pathname === '/api/admin/overview') {
+          return sendJson(res, 200, db.getOverview());
+        }
+        if (method === 'GET' && pathname === '/api/admin/users') {
+          const users = db.listUsers({
+            search: urlObj.searchParams.get('search') || '',
+            provider: urlObj.searchParams.get('provider') || '',
+            status: urlObj.searchParams.get('status') || ''
+          });
+          return sendJson(res, 200, { users });
+        }
+        const patchMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
+        if (method === 'PATCH' && patchMatch) {
+          const body = await readJsonBody(req);
+          const updated = db.setUserStatus(decodeURIComponent(patchMatch[1]), body.status);
+          if (!updated) return sendJson(res, 404, { error: 'User not found' });
+          return sendJson(res, 200, { user: updated });
+        }
+        if (method === 'GET' && pathname === '/api/admin/downloads') {
+          const limit = urlObj.searchParams.get('limit') || 150;
+          return sendJson(res, 200, { downloads: db.listDownloads(limit) });
+        }
+        if (method === 'PUT' && pathname === '/api/admin/config') {
+          const body = await readJsonBody(req);
+          const appConfig = db.updateConfig(body);
+          return sendJson(res, 200, { appConfig });
+        }
+        if (method === 'GET' && pathname === '/api/admin/export/users.csv') {
+          const users = db.listUsers({});
+          const header = ['Name', 'Email', 'Provider', 'Status', 'Logins', 'Downloads', 'DesktopVersion', 'DesktopOS', 'FirstLogin', 'LastLogin'];
+          const lines = [header.map(csvCell).join(',')];
+          for (const u of users) {
+            lines.push([u.name, u.email, u.provider, u.status, u.loginCount, u.downloadCount, u.desktopVersion, u.desktopOs, u.firstLoginAt, u.lastLoginAt].map(csvCell).join(','));
+          }
+          res.writeHead(200, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="talently-users.csv"',
+            'X-Content-Type-Options': 'nosniff'
+          });
+          return res.end(lines.join('\n'));
+        }
+        if (method === 'GET' && pathname === '/api/admin/export/downloads.csv') {
+          const dls = db.listDownloads(1000);
+          const header = ['ID', 'Timestamp', 'Platform', 'Email', 'Provider', 'Referer', 'UserAgent'];
+          const lines = [header.map(csvCell).join(',')];
+          for (const d of dls) {
+            lines.push([d.id, d.createdAt, d.platform, d.userEmail || 'Guest', d.userProvider || '-', d.referer, d.userAgent].map(csvCell).join(','));
+          }
+          res.writeHead(200, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="talently-downloads.csv"',
+            'X-Content-Type-Options': 'nosniff'
+          });
+          return res.end(lines.join('\n'));
+        }
+      }
+
+      return sendJson(res, 404, { error: 'Not found' });
+    } catch (err) {
+      console.error('[talently-portal] Error:', err);
+      if (!res.headersSent) {
+        return sendJson(res, 500, { error: 'Internal server error' });
+      }
+      res.end();
+    }
+  });
+
+  return { server, db, baseUrl, close: () => new Promise((resolve) => { server.close(() => { db.close(); resolve(); }); }) };
+}
+
+if (require.main === module) {
+  loadDotEnv(path.join(__dirname, '.env'));
+  const port = Number(process.env.PORT || 3456);
+  const { server, baseUrl } = createPortalServer();
+  server.listen(port, '0.0.0.0', () => {
+    console.log(`\n  Talently AI Auth & Admin Portal running!`);
+    console.log(`  Customer Login & Downloads : ${baseUrl}/`);
+    console.log(`  Admin Dashboard            : ${baseUrl}/admin\n`);
+  });
+}
+
+module.exports = { createPortalServer };

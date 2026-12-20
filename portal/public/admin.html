@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Talently AI — Admin Dashboard</title>
+<style>
+  :root {
+    --bg: #070a10;
+    --bg2: #0d131f;
+    --card: #111927;
+    --border: #223047;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #10b981;
+    --blue: #38bdf8;
+    --purple: #a78bfa;
+    --danger: #ef4444;
+    --warn: #f59e0b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 24px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 16px; }
+  .brand img { width: 32px; height: 32px; border-radius: 50%; background: #000; border: 1px solid rgba(255,255,255,.2); }
+  .top-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    padding: 8px 13px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: #052e16; border-color: var(--accent); font-weight: 700; }
+  .btn.danger { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); }
+
+  .gate-wrap {
+    min-height: calc(100vh - 65px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .gate-card {
+    max-width: 420px;
+    width: 100%;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+  }
+  .container { max-width: 1240px; margin: 0 auto; padding: 22px 24px 48px; display: flex; flex-direction: column; gap: 18px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .kpi-lbl { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .kpi-val { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
+  .kpi-sub { font-size: 11.5px; color: var(--muted); }
+
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .panel-title { font-size: 15px; font-weight: 800; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input, select, textarea {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 12.5px;
+    font-family: inherit;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+
+  .chart-bars {
+    display: grid;
+    grid-template-columns: repeat(14, 1fr);
+    gap: 6px;
+    align-items: end;
+    height: 110px;
+    padding-top: 8px;
+  }
+  .bar-col { display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+  .bar-pair { display: flex; align-items: flex-end; gap: 2px; width: 100%; justify-content: center; flex: 1; }
+  .bar-dl { width: 8px; border-radius: 3px 3px 0 0; background: var(--blue); min-height: 2px; }
+  .bar-sg { width: 8px; border-radius: 3px 3px 0 0; background: var(--accent); min-height: 2px; }
+  .bar-lbl { font-size: 9.5px; color: var(--muted); }
+
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid rgba(34, 48, 71, 0.7); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 700; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; }
+  tr:hover td { background: rgba(255, 255, 255, 0.02); }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .pill.google { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+  .pill.github { background: rgba(167, 139, 250, 0.18); color: #c4b5fd; }
+  .pill.active { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+  .pill.blocked { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+  .pill.guest { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+  .user-cell { display: flex; align-items: center; gap: 8px; }
+  .mini-av { width: 24px; height: 24px; border-radius: 50%; background: #1e293b; object-fit: cover; }
+
+  .config-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+  .msg { font-size: 12.5px; color: #6ee7b7; }
+  .err { font-size: 12.5px; color: #fca5a5; }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <img src="/assets/talently-logo.png" alt="Talently AI">
+      <span>Talently AI · Admin Dashboard</span>
+    </div>
+    <div class="top-actions">
+      <a class="btn" href="/">← Customer Page</a>
+      <button class="btn" id="refreshBtn" style="display:none;" onclick="loadDashboard()">↻ Refresh</button>
+      <button class="btn danger" id="adminLogoutBtn" style="display:none;" onclick="logoutAdmin()">Sign Out</button>
+    </div>
+  </div>
+
+  <!-- Admin Auth Gate -->
+  <div id="adminGate" class="gate-wrap">
+    <div class="gate-card">
+      <h2 style="font-size:20px;">Admin Sign-In</h2>
+      <p style="font-size:13px; color:var(--muted); line-height:1.5;">Sign in with an approved Gmail or GitHub admin email (<code>ADMIN_EMAILS</code>), or enter your <code>ADMIN_ACCESS_KEY</code>.</p>
+      <a class="btn primary" style="text-align:center;" href="/auth/google?flow=web&amp;next=/admin">Sign in with Google (Gmail)</a>
+      <a class="btn" style="text-align:center;" href="/auth/github?flow=web&amp;next=/admin">Sign in with GitHub</a>
+      <div id="keyLoginWrap" style="display:none; flex-direction:column; gap:8px; border-top:1px solid var(--border); padding-top:12px;">
+        <label style="font-size:12px; color:var(--muted);">Admin Access Key</label>
+        <input type="password" id="adminKeyInput" placeholder="Enter ADMIN_ACCESS_KEY…">
+        <button class="btn primary" onclick="submitAdminKey()">Unlock Dashboard</button>
+      </div>
+      <div id="gateMsg" class="err"></div>
+    </div>
+  </div>
+
+  <!-- Dashboard Body -->
+  <div id="adminBody" class="container" style="display:none;">
+    <div class="kpi-grid">
+      <div class="kpi">
+        <span class="kpi-lbl">Total Downloads</span>
+        <span class="kpi-val" id="kpiDownloads">0</span>
+        <span class="kpi-sub" id="kpiDownloadsSub">EXE: 0 · MSI: 0 · DMG: 0</span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-lbl">Registered Customers</span>
+        <span class="kpi-val" id="kpiUsers">0</span>
+        <span class="kpi-sub" id="kpiBlockedSub">0 blocked</span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-lbl">Gmail / Google Users</span>
+        <span class="kpi-val" style="color:var(--blue);" id="kpiGoogle">0</span>
+        <span class="kpi-sub">Signed in via Google OAuth</span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-lbl">GitHub Users</span>
+        <span class="kpi-val" style="color:var(--purple);" id="kpiGithub">0</span>
+        <span class="kpi-sub">Signed in via GitHub OAuth</span>
+      </div>
+      <div class="kpi">
+        <span class="kpi-lbl">Active Desktop (24h)</span>
+        <span class="kpi-val" style="color:var(--accent);" id="kpiActive24">0</span>
+        <span class="kpi-sub">Checked in from app</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Last 14 Days — Downloads vs. Signups</span>
+        <span style="font-size:11.5px; color:var(--muted);">
+          <span style="color:var(--blue);">■</span> Downloads &nbsp;
+          <span style="color:var(--accent);">■</span> Signups
+        </span>
+      </div>
+      <div class="chart-bars" id="dailyChart"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Registered Users (Gmail &amp; GitHub)</span>
+        <div class="filters">
+          <input type="text" id="userSearch" placeholder="Search email or name…" oninput="loadUsers()">
+          <select id="providerFilter" onchange="loadUsers()">
+            <option value="">All Providers</option>
+            <option value="google">Gmail / Google</option>
+            <option value="github">GitHub</option>
+          </select>
+          <select id="statusFilter" onchange="loadUsers()">
+            <option value="">All Status</option>
+            <option value="active">Active</option>
+            <option value="blocked">Blocked</option>
+          </select>
+          <a class="btn" href="/api/admin/export/users.csv">⬇ Export CSV</a>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Email</th>
+              <th>Login Provider</th>
+              <th>Status</th>
+              <th>Logins</th>
+              <th>Downloads</th>
+              <th>Desktop App</th>
+              <th>First Login</th>
+              <th>Last Login</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="usersTbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Recent Downloads Log</span>
+        <a class="btn" href="/api/admin/export/downloads.csv">⬇ Export CSV</a>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Platform</th>
+              <th>User Email</th>
+              <th>Provider</th>
+              <th>Referrer / Client</th>
+            </tr>
+          </thead>
+          <tbody id="downloadsTbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">Auto-Update Notice &amp; Download URLs (Pushed on App Restart)</span>
+        <span class="msg" id="cfgMsg"></span>
+      </div>
+      <div class="config-grid">
+        <div class="field">
+          <label>Latest Version</label>
+          <input type="text" id="cfgLatest" placeholder="2.0.0">
+        </div>
+        <div class="field">
+          <label>Minimum Required Version (Force Update)</label>
+          <input type="text" id="cfgMin" placeholder="2.0.0">
+        </div>
+        <div class="field">
+          <label>Windows .exe Download URL (optional override)</label>
+          <input type="text" id="cfgWinExe" placeholder="https://.../Talently-AI-setup.exe">
+        </div>
+        <div class="field">
+          <label>Windows .msi Download URL (optional override)</label>
+          <input type="text" id="cfgWinMsi" placeholder="https://.../Talently-AI.msi">
+        </div>
+        <div class="field">
+          <label>macOS .dmg Download URL (optional override)</label>
+          <input type="text" id="cfgMacDmg" placeholder="https://.../Talently-AI.dmg">
+        </div>
+      </div>
+      <div class="field">
+        <label>Release Notes</label>
+        <textarea id="cfgNotes" rows="2"></textarea>
+      </div>
+      <div>
+        <button class="btn primary" onclick="saveAppConfig()">Save Release Settings</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+function esc(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function fmtDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? '—' : d.toLocaleString();
+}
+
+async function init() {
+  const res = await fetch('/auth/status');
+  const st = await res.json();
+  if (st.adminKeyConfigured) {
+    document.getElementById('keyLoginWrap').style.display = 'flex';
+  }
+  if (st.isAdmin) {
+    document.getElementById('adminGate').style.display = 'none';
+    document.getElementById('adminBody').style.display = 'flex';
+    document.getElementById('refreshBtn').style.display = 'inline-block';
+    document.getElementById('adminLogoutBtn').style.display = 'inline-block';
+    await loadDashboard();
+  } else if (st.user) {
+    document.getElementById('gateMsg').textContent = `Signed in as ${st.user.email}, which is not in ADMIN_EMAILS.`;
+  }
+}
+
+async function submitAdminKey() {
+  const key = document.getElementById('adminKeyInput').value.trim();
+  const res = await fetch('/api/admin/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ accessKey: key })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    document.getElementById('gateMsg').textContent = data.error || 'Access denied';
+    return;
+  }
+  window.location.reload();
+}
+
+async function logoutAdmin() {
+  await fetch('/auth/logout', { method: 'POST' });
+  window.location.reload();
+}
+
+async function loadDashboard() {
+  const ovRes = await fetch('/api/admin/overview');
+  if (!ovRes.ok) return;
+  const ov = await ovRes.json();
+  document.getElementById('kpiDownloads').textContent = ov.totalDownloads;
+  const p = ov.downloadsByPlatform || {};
+  document.getElementById('kpiDownloadsSub').textContent = `EXE: ${p['windows-exe'] || 0} · MSI: ${p['windows-msi'] || 0} · DMG: ${p['mac-dmg'] || 0}`;
+  document.getElementById('kpiUsers').textContent = ov.totalUsers;
+  document.getElementById('kpiBlockedSub').textContent = `${ov.blockedUsers || 0} blocked`;
+  document.getElementById('kpiGoogle').textContent = ov.googleUsers;
+  document.getElementById('kpiGithub').textContent = ov.githubUsers;
+  document.getElementById('kpiActive24').textContent = ov.activeDesktop24h;
+
+  const daily = ov.daily || [];
+  const maxV = Math.max(1, ...daily.flatMap((d) => [d.downloads, d.signups]));
+  document.getElementById('dailyChart').innerHTML = daily.map((d) => {
+    const dlH = Math.round((d.downloads / maxV) * 82);
+    const sgH = Math.round((d.signups / maxV) * 82);
+    return `<div class="bar-col" title="${d.day}: ${d.downloads} downloads, ${d.signups} signups">
+      <div class="bar-pair">
+        <div class="bar-dl" style="height:${dlH}px"></div>
+        <div class="bar-sg" style="height:${sgH}px"></div>
+      </div>
+      <span class="bar-lbl">${d.day.slice(5)}</span>
+    </div>`;
+  }).join('');
+
+  const c = ov.appConfig || {};
+  document.getElementById('cfgLatest').value = c.latestVersion || '';
+  document.getElementById('cfgMin').value = c.minRequiredVersion || '';
+  document.getElementById('cfgWinExe').value = c.winExeUrl || '';
+  document.getElementById('cfgWinMsi').value = c.winMsiUrl || '';
+  document.getElementById('cfgMacDmg').value = c.macDmgUrl || '';
+  document.getElementById('cfgNotes').value = c.releaseNotes || '';
+
+  await Promise.all([loadUsers(), loadDownloads()]);
+}
+
+async function loadUsers() {
+  const qs = new URLSearchParams({
+    search: document.getElementById('userSearch').value.trim(),
+    provider: document.getElementById('providerFilter').value,
+    status: document.getElementById('statusFilter').value
+  });
+  const res = await fetch('/api/admin/users?' + qs.toString());
+  if (!res.ok) return;
+  const { users } = await res.json();
+  const tbody = document.getElementById('usersTbody');
+  if (!users.length) {
+    tbody.innerHTML = '<tr><td colspan="10" style="color:var(--muted); text-align:center;">No users matched yet.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = users.map((u) => {
+    const av = u.avatarUrl ? `<img class="mini-av" src="${esc(u.avatarUrl)}" alt="">` : `<div class="mini-av"></div>`;
+    const provLbl = u.provider === 'google' ? 'Gmail / Google' : 'GitHub';
+    const nextStatus = u.status === 'active' ? 'blocked' : 'active';
+    const desk = u.desktopVersion ? `v${esc(u.desktopVersion)} (${esc(u.desktopOs || '?')})` : '—';
+    return `<tr>
+      <td><div class="user-cell">${av}<strong>${esc(u.name || '—')}</strong></div></td>
+      <td>${esc(u.email)}</td>
+      <td><span class="pill ${esc(u.provider)}">${provLbl}</span></td>
+      <td><span class="pill ${esc(u.status)}">${esc(u.status)}</span></td>
+      <td>${u.loginCount}</td>
+      <td>${u.downloadCount}</td>
+      <td>${desk}</td>
+      <td>${fmtDate(u.firstLoginAt)}</td>
+      <td>${fmtDate(u.lastLoginAt)}</td>
+      <td><button class="btn ${u.status === 'active' ? 'danger' : 'primary'}" onclick="toggleUser('${esc(u.id)}', '${nextStatus}')">${u.status === 'active' ? 'Block' : 'Unblock'}</button></td>
+    </tr>`;
+  }).join('');
+}
+
+async function toggleUser(id, status) {
+  const res = await fetch('/api/admin/users/' + encodeURIComponent(id), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status })
+  });
+  if (res.ok) await loadDashboard();
+}
+
+async function loadDownloads() {
+  const res = await fetch('/api/admin/downloads?limit=150');
+  if (!res.ok) return;
+  const { downloads } = await res.json();
+  const tbody = document.getElementById('downloadsTbody');
+  if (!downloads.length) {
+    tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted); text-align:center;">No downloads recorded yet.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = downloads.map((d) => {
+    const provHtml = d.userProvider
+      ? `<span class="pill ${esc(d.userProvider)}">${d.userProvider === 'google' ? 'Gmail / Google' : 'GitHub'}</span>`
+      : `<span class="pill guest">Guest</span>`;
+    return `<tr>
+      <td>${fmtDate(d.createdAt)}</td>
+      <td><strong>${esc(d.platform)}</strong></td>
+      <td>${esc(d.userEmail || 'Guest (not signed in)')}</td>
+      <td>${provHtml}</td>
+      <td style="color:var(--muted); max-width:300px; overflow:hidden; text-overflow:ellipsis;">${esc(d.referer || d.userAgent || 'Direct')}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function saveAppConfig() {
+  const res = await fetch('/api/admin/config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      latestVersion: document.getElementById('cfgLatest').value,
+      minRequiredVersion: document.getElementById('cfgMin').value,
+      winExeUrl: document.getElementById('cfgWinExe').value,
+      winMsiUrl: document.getElementById('cfgWinMsi').value,
+      macDmgUrl: document.getElementById('cfgMacDmg').value,
+      releaseNotes: document.getElementById('cfgNotes').value
+    })
+  });
+  const el = document.getElementById('cfgMsg');
+  if (res.ok) {
+    el.className = 'msg';
+    el.textContent = '✓ Saved! Desktop apps check this on restart.';
+  } else {
+    el.className = 'err';
+    el.textContent = '⚠ Failed saving config.';
+  }
+}
+
+init();
+</script>
+</body>
+</html>

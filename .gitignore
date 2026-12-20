@@ -11,7 +11,12 @@ target/
 # Secrets, runtime user data & logs (NEVER upload to GitHub)
 .env
 .env.*
+!.env.example
 *.env
+portal/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 *.key
 *.pem
 settings.json

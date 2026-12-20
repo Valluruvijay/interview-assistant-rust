@@ -41,6 +41,18 @@ pub struct AppSettings {
     pub hide_taskbar_in_setup: bool,
     #[serde(default = "default_true")]
     pub launch_to_logo: bool,
+    #[serde(default)]
+    pub auth_portal_url: String,
+    #[serde(default)]
+    pub auth_session_token: String,
+    #[serde(default)]
+    pub auth_user_email: String,
+    #[serde(default)]
+    pub auth_user_name: String,
+    #[serde(default)]
+    pub auth_user_provider: String,
+    #[serde(default)]
+    pub auth_user_avatar: String,
     #[serde(default = "default_true")]
     pub auto_send: bool,
     #[serde(default)]
@@ -126,6 +138,12 @@ impl Default for AppSettings {
             anti_tab_switch_shield: true,
             hide_taskbar_in_setup: true,
             launch_to_logo: true,
+            auth_portal_url: String::new(),
+            auth_session_token: String::new(),
+            auth_user_email: String::new(),
+            auth_user_name: String::new(),
+            auth_user_provider: String::new(),
+            auth_user_avatar: String::new(),
             auto_send: true,
             practice_mode: false,
             silence_threshold_db: default_silence_db(),

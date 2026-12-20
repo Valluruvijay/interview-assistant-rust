@@ -1,0 +1,371 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+
+function createPortalDb(dbPath, defaults = {}) {
+  if (dbPath !== ':memory:') {
+    fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
+  }
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA foreign_keys = ON;');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      provider TEXT NOT NULL,
+      provider_user_id TEXT NOT NULL,
+      email TEXT NOT NULL DEFAULT '',
+      name TEXT NOT NULL DEFAULT '',
+      avatar_url TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'active',
+      first_login_at TEXT NOT NULL,
+      last_login_at TEXT NOT NULL,
+      login_count INTEGER NOT NULL DEFAULT 1,
+      desktop_version TEXT NOT NULL DEFAULT '',
+      desktop_os TEXT NOT NULL DEFAULT '',
+      desktop_last_seen_at TEXT NOT NULL DEFAULT '',
+      UNIQUE(provider, provider_user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS downloads (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NULL,
+      platform TEXT NOT NULL,
+      ip_hash TEXT NOT NULL DEFAULT '',
+      user_agent TEXT NOT NULL DEFAULT '',
+      referer TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_downloads_created ON downloads(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_downloads_user ON downloads(user_id);
+    CREATE INDEX IF NOT EXISTS idx_users_last_login ON users(last_login_at DESC);
+
+    CREATE TABLE IF NOT EXISTS oauth_states (
+      state TEXT PRIMARY KEY,
+      provider TEXT NOT NULL,
+      flow TEXT NOT NULL DEFAULT 'web',
+      next_path TEXT NOT NULL DEFAULT '/',
+      desktop_port INTEGER NULL,
+      desktop_state TEXT NULL,
+      created_at_ms INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS app_config (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `);
+
+  const seedConfig = db.prepare('INSERT OR IGNORE INTO app_config (key, value) VALUES (?, ?)');
+  seedConfig.run('latest_version', defaults.latestVersion || '2.0.0');
+  seedConfig.run('min_required_version', defaults.minRequiredVersion || '2.0.0');
+  seedConfig.run('release_notes', defaults.releaseNotes || 'Initial Talently AI release with Practice Studio, RAG Knowledge Base, and Camera Logo mode.');
+  seedConfig.run('win_exe_url', defaults.winExeUrl || '');
+  seedConfig.run('win_msi_url', defaults.winMsiUrl || '');
+  seedConfig.run('mac_dmg_url', defaults.macDmgUrl || '');
+
+  function getConfig() {
+    const rows = db.prepare('SELECT key, value FROM app_config').all();
+    const map = {};
+    for (const r of rows) map[r.key] = r.value;
+    return {
+      latestVersion: map.latest_version || '2.0.0',
+      minRequiredVersion: map.min_required_version || '2.0.0',
+      releaseNotes: map.release_notes || '',
+      winExeUrl: map.win_exe_url || '',
+      winMsiUrl: map.win_msi_url || '',
+      macDmgUrl: map.mac_dmg_url || ''
+    };
+  }
+
+  function updateConfig(patch) {
+    const stmt = db.prepare(
+      'INSERT INTO app_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+    );
+    const allowed = {
+      latestVersion: 'latest_version',
+      minRequiredVersion: 'min_required_version',
+      releaseNotes: 'release_notes',
+      winExeUrl: 'win_exe_url',
+      winMsiUrl: 'win_msi_url',
+      macDmgUrl: 'mac_dmg_url'
+    };
+    for (const [k, dbKey] of Object.entries(allowed)) {
+      if (typeof patch[k] === 'string') {
+        stmt.run(dbKey, patch[k].trim().slice(0, 1200));
+      }
+    }
+    return getConfig();
+  }
+
+  function upsertOAuthUser({ provider, providerUserId, email, name, avatarUrl }) {
+    const now = new Date().toISOString();
+    const existing = db
+      .prepare('SELECT * FROM users WHERE provider = ? AND provider_user_id = ?')
+      .get(provider, String(providerUserId));
+
+    if (existing) {
+      db.prepare(`
+        UPDATE users
+        SET email = ?, name = ?, avatar_url = ?, last_login_at = ?, login_count = login_count + 1
+        WHERE id = ?
+      `).run(
+        String(email || existing.email || '').trim().toLowerCase(),
+        String(name || existing.name || '').trim(),
+        String(avatarUrl || existing.avatar_url || '').trim(),
+        now,
+        existing.id
+      );
+      return getUserById(existing.id);
+    }
+
+    const id = crypto.randomUUID();
+    db.prepare(`
+      INSERT INTO users (id, provider, provider_user_id, email, name, avatar_url, status, first_login_at, last_login_at, login_count)
+      VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, 1)
+    `).run(
+      id,
+      provider,
+      String(providerUserId),
+      String(email || '').trim().toLowerCase(),
+      String(name || '').trim(),
+      String(avatarUrl || '').trim(),
+      now,
+      now
+    );
+    return getUserById(id);
+  }
+
+  function getUserById(id) {
+    if (!id) return null;
+    const r = db.prepare(`
+      SELECT u.*, (SELECT COUNT(*) FROM downloads d WHERE d.user_id = u.id) AS download_count
+      FROM users u
+      WHERE u.id = ?
+    `).get(String(id));
+    return r ? mapUser(r) : null;
+  }
+
+  function mapUser(r) {
+    return {
+      id: r.id,
+      provider: r.provider,
+      providerUserId: r.provider_user_id,
+      email: r.email,
+      name: r.name,
+      avatarUrl: r.avatar_url,
+      status: r.status,
+      firstLoginAt: r.first_login_at,
+      lastLoginAt: r.last_login_at,
+      loginCount: Number(r.login_count || 0),
+      desktopVersion: r.desktop_version || '',
+      desktopOs: r.desktop_os || '',
+      desktopLastSeenAt: r.desktop_last_seen_at || '',
+      downloadCount: Number(r.download_count || 0)
+    };
+  }
+
+  function setUserStatus(id, status) {
+    if (status !== 'active' && status !== 'blocked') {
+      throw new Error('Invalid status');
+    }
+    const info = db.prepare('UPDATE users SET status = ? WHERE id = ?').run(status, String(id));
+    if (info.changes === 0) return null;
+    return getUserById(id);
+  }
+
+  function recordDesktopHeartbeat(id, version, os) {
+    const now = new Date().toISOString();
+    db.prepare(`
+      UPDATE users
+      SET desktop_version = ?, desktop_os = ?, desktop_last_seen_at = ?
+      WHERE id = ?
+    `).run(
+      String(version || '').trim().slice(0, 64),
+      String(os || '').trim().slice(0, 64),
+      now,
+      String(id)
+    );
+    return getUserById(id);
+  }
+
+  function recordDownload({ userId, platform, ipHash, userAgent, referer }) {
+    const now = new Date().toISOString();
+    const info = db.prepare(`
+      INSERT INTO downloads (user_id, platform, ip_hash, user_agent, referer, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(
+      userId || null,
+      String(platform || ''),
+      String(ipHash || '').slice(0, 32),
+      String(userAgent || '').slice(0, 260),
+      String(referer || '').slice(0, 260),
+      now
+    );
+    return { id: Number(info.lastInsertRowid), createdAt: now };
+  }
+
+  function createOAuthState({ state, provider, flow, nextPath, desktopPort, desktopState }) {
+    const cutoff = Date.now() - 15 * 60 * 1000;
+    db.prepare('DELETE FROM oauth_states WHERE created_at_ms < ?').run(cutoff);
+    db.prepare(`
+      INSERT INTO oauth_states (state, provider, flow, next_path, desktop_port, desktop_state, created_at_ms)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      state,
+      provider,
+      flow === 'desktop' ? 'desktop' : 'web',
+      typeof nextPath === 'string' && nextPath.startsWith('/') && !nextPath.startsWith('//') ? nextPath : '/',
+      Number.isInteger(desktopPort) ? desktopPort : null,
+      desktopState ? String(desktopState).slice(0, 128) : null,
+      Date.now()
+    );
+  }
+
+  function consumeOAuthState(state, expectedProvider) {
+    const row = db
+      .prepare('SELECT * FROM oauth_states WHERE state = ? AND provider = ?')
+      .get(String(state || ''), expectedProvider);
+    if (!row) return null;
+    db.prepare('DELETE FROM oauth_states WHERE state = ?').run(row.state);
+    if (Date.now() - Number(row.created_at_ms) > 10 * 60 * 1000) return null;
+    return {
+      provider: row.provider,
+      flow: row.flow,
+      nextPath: row.next_path,
+      desktopPort: row.desktop_port ? Number(row.desktop_port) : null,
+      desktopState: row.desktop_state || ''
+    };
+  }
+
+  function listUsers({ search = '', provider = '', status = '' } = {}) {
+    const clauses = [];
+    const params = [];
+    if (provider === 'google' || provider === 'github') {
+      clauses.push('u.provider = ?');
+      params.push(provider);
+    }
+    if (status === 'active' || status === 'blocked') {
+      clauses.push('u.status = ?');
+      params.push(status);
+    }
+    const q = String(search || '').trim().toLowerCase();
+    if (q) {
+      clauses.push('(LOWER(u.email) LIKE ? OR LOWER(u.name) LIKE ?)');
+      params.push(`%${q}%`, `%${q}%`);
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    const rows = db.prepare(`
+      SELECT u.*, (SELECT COUNT(*) FROM downloads d WHERE d.user_id = u.id) AS download_count
+      FROM users u
+      ${where}
+      ORDER BY u.last_login_at DESC
+      LIMIT 500
+    `).all(...params);
+    return rows.map(mapUser);
+  }
+
+  function listDownloads(limit = 150) {
+    const safeLimit = Math.max(1, Math.min(1000, Number(limit) || 150));
+    const rows = db.prepare(`
+      SELECT d.id, d.platform, d.ip_hash, d.user_agent, d.referer, d.created_at,
+             u.email AS user_email, u.name AS user_name, u.provider AS user_provider
+      FROM downloads d
+      LEFT JOIN users u ON u.id = d.user_id
+      ORDER BY d.id DESC
+      LIMIT ?
+    `).all(safeLimit);
+    return rows.map((r) => ({
+      id: Number(r.id),
+      platform: r.platform,
+      ipHash: r.ip_hash,
+      userAgent: r.user_agent,
+      referer: r.referer,
+      createdAt: r.created_at,
+      userEmail: r.user_email || '',
+      userName: r.user_name || '',
+      userProvider: r.user_provider || ''
+    }));
+  }
+
+  function getOverview() {
+    const totalDownloads = Number(db.prepare('SELECT COUNT(*) AS c FROM downloads').get().c || 0);
+    const byPlatformRows = db.prepare('SELECT platform, COUNT(*) AS c FROM downloads GROUP BY platform').all();
+    const downloadsByPlatform = { 'windows-exe': 0, 'windows-msi': 0, 'mac-dmg': 0 };
+    for (const r of byPlatformRows) {
+      downloadsByPlatform[r.platform] = Number(r.c || 0);
+    }
+
+    const totalUsers = Number(db.prepare('SELECT COUNT(*) AS c FROM users').get().c || 0);
+    const googleUsers = Number(db.prepare("SELECT COUNT(*) AS c FROM users WHERE provider = 'google'").get().c || 0);
+    const githubUsers = Number(db.prepare("SELECT COUNT(*) AS c FROM users WHERE provider = 'github'").get().c || 0);
+    const blockedUsers = Number(db.prepare("SELECT COUNT(*) AS c FROM users WHERE status = 'blocked'").get().c || 0);
+
+    const since24h = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    const activeDesktop24h = Number(
+      db.prepare('SELECT COUNT(*) AS c FROM users WHERE desktop_last_seen_at >= ?').get(since24h).c || 0
+    );
+
+    const days = [];
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 86400 * 1000);
+      days.push(d.toISOString().slice(0, 10));
+    }
+    const dlRows = db.prepare(`
+      SELECT SUBSTR(created_at, 1, 10) AS day, COUNT(*) AS c
+      FROM downloads
+      WHERE created_at >= ?
+      GROUP BY day
+    `).all(days[0] + 'T00:00:00.000Z');
+    const dlMap = Object.fromEntries(dlRows.map((r) => [r.day, Number(r.c || 0)]));
+
+    const usrRows = db.prepare(`
+      SELECT SUBSTR(first_login_at, 1, 10) AS day, COUNT(*) AS c
+      FROM users
+      WHERE first_login_at >= ?
+      GROUP BY day
+    `).all(days[0] + 'T00:00:00.000Z');
+    const usrMap = Object.fromEntries(usrRows.map((r) => [r.day, Number(r.c || 0)]));
+
+    return {
+      totalDownloads,
+      downloadsByPlatform,
+      totalUsers,
+      googleUsers,
+      githubUsers,
+      blockedUsers,
+      activeDesktop24h,
+      daily: days.map((day) => ({
+        day,
+        downloads: dlMap[day] || 0,
+        signups: usrMap[day] || 0
+      })),
+      appConfig: getConfig()
+    };
+  }
+
+  return {
+    db,
+    getConfig,
+    updateConfig,
+    upsertOAuthUser,
+    getUserById,
+    setUserStatus,
+    recordDesktopHeartbeat,
+    recordDownload,
+    createOAuthState,
+    consumeOAuthState,
+    listUsers,
+    listDownloads,
+    getOverview,
+    close: () => db.close()
+  };
+}
+
+module.exports = { createPortalDb };

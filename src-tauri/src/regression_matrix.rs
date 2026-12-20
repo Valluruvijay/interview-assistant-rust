@@ -1708,6 +1708,19 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ov_html.contains("expand_overlay_from_dot"));
     assert!(ov_html.contains("closeAppFromOverlay"));
 
+    // Verify Customer OAuth Login Gate, Heartbeat & Portal Files
+    assert!(ctrl_html.contains("id=\"authLockOverlay\""));
+    assert!(ctrl_html.contains("start_desktop_oauth_login"));
+    assert!(ctrl_html.contains("check_desktop_auth_heartbeat"));
+    assert!(ctrl_html.contains("logout_desktop_account"));
+    assert!(ctrl_html.contains("id=\"authPortalUrlInput\""));
+    assert!(lib_rs.contains("fn start_desktop_oauth_login("));
+    assert!(lib_rs.contains("fn check_desktop_auth_heartbeat("));
+    let root = project_root();
+    assert!(root.join("portal").join("server.js").exists());
+    assert!(root.join("portal").join("public").join("index.html").exists());
+    assert!(root.join("portal").join("public").join("admin.html").exists());
+
     let (dx1, dy1, dw1, dh1) = crate::compute_webcam_dot_bounds(0, 0, 1920, 1.0);
     assert_eq!(dw1, dh1);
     assert!((44..=96).contains(&dw1));

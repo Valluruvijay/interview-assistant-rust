@@ -796,6 +796,242 @@ fn get_overlay_collapsed_state(state: State<AppState>) -> bool {
     state.overlay_collapsed.load(Ordering::Relaxed)
 }
 
+fn open_url_in_system_browser(url: &str) {
+    #[cfg(test)]
+    {
+        let _ = url;
+        return;
+    }
+    #[cfg(not(test))]
+    {
+        #[cfg(windows)]
+        {
+            let mut cmd = std::process::Command::new("cmd");
+            cmd.args(["/C", "start", "", url]);
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+            let _ = cmd.spawn();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open").arg(url).spawn();
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        }
+    }
+}
+
+fn parse_query_params(query: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for pair in query.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let mut it = pair.splitn(2, '=');
+        let k = it.next().unwrap_or("");
+        let v = it.next().unwrap_or("").replace('+', " ");
+        let dk = urlencoding::decode(k).map(|s| s.into_owned()).unwrap_or_else(|_| k.to_string());
+        let dv = urlencoding::decode(&v).map(|s| s.into_owned()).unwrap_or(v);
+        map.insert(dk, dv);
+    }
+    map
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return Err("Only http/https URLs are allowed.".to_string());
+    }
+    open_url_in_system_browser(trimmed);
+    Ok(())
+}
+
+#[tauri::command]
+async fn start_desktop_oauth_login(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    provider: String,
+) -> Result<Value, String> {
+    use rand::RngCore;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let prov = provider.trim().to_lowercase();
+    if prov != "google" && prov != "github" {
+        return Err("Provider must be 'google' or 'github'.".to_string());
+    }
+    let portal = state
+        .storage
+        .get_settings()
+        .auth_portal_url
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    if !(portal.starts_with("http://") || portal.starts_with("https://")) {
+        return Err("Set your Auth Portal URL (http:// or https://) first in Look & History.".to_string());
+    }
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("Failed opening localhost callback port: {e}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| e.to_string())?
+        .port();
+
+    let mut nonce_bytes = [0u8; 18];
+    rand::thread_rng().fill_bytes(&mut nonce_bytes);
+    let nonce: String = nonce_bytes.iter().map(|b| format!("{b:02x}")).collect();
+
+    let auth_url = format!(
+        "{portal}/auth/{prov}?flow=desktop&desktop_port={port}&desktop_state={nonce}"
+    );
+    open_url_in_system_browser(&auth_url);
+
+    let accept_res = tokio::time::timeout(std::time::Duration::from_secs(180), listener.accept())
+        .await
+        .map_err(|_| "Timed out waiting for browser sign-in (3 minutes).".to_string())?
+        .map_err(|e| format!("Callback accept failed: {e}"))?;
+    let (mut sock, _) = accept_res;
+
+    let mut buf = vec![0u8; 8192];
+    let n = sock.read(&mut buf).await.map_err(|e| e.to_string())?;
+    let req_line = String::from_utf8_lossy(&buf[..n])
+        .lines()
+        .next()
+        .unwrap_or("")
+        .to_string();
+    let target = req_line.split_whitespace().nth(1).unwrap_or("/");
+    let query = target.splitn(2, '?').nth(1).unwrap_or("");
+    let params = parse_query_params(query);
+
+    let send_resp = |msg: &str, ok: bool| -> Vec<u8> {
+        let color = if ok { "#10b981" } else { "#ef4444" };
+        let html = format!(
+            "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Talently AI</title></head>\
+             <body style='background:#070a10;color:#f1f5f9;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'>\
+             <div style='background:#111927;border:1px solid {color};border-radius:14px;padding:28px;max-width:420px;text-align:center'>\
+             <h2 style='margin:0 0 10px'>Talently AI</h2><p style='color:#cbd5e1;margin:0'>{msg}</p></div></body></html>"
+        );
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
+            html.len()
+        )
+        .into_bytes()
+    };
+
+    if params.get("state").map(|s| s.as_str()) != Some(nonce.as_str()) {
+        let _ = sock.write_all(&send_resp("Sign-in verification failed (state mismatch). Please try again.", false)).await;
+        return Err("OAuth state verification failed.".to_string());
+    }
+    let token = params.get("token").cloned().unwrap_or_default();
+    if token.is_empty() {
+        let _ = sock.write_all(&send_resp("No login token received. Please try again.", false)).await;
+        return Err("OAuth callback did not include a token.".to_string());
+    }
+    let email = params.get("email").cloned().unwrap_or_default();
+    let name = params.get("name").cloned().unwrap_or_default();
+    let user_prov = params.get("provider").cloned().unwrap_or(prov);
+    let avatar = params.get("avatar").cloned().unwrap_or_default();
+
+    let updated = state.storage.update_settings_patch(json!({
+        "authSessionToken": token,
+        "authUserEmail": email,
+        "authUserName": name,
+        "authUserProvider": user_prov,
+        "authUserAvatar": avatar
+    }))?;
+    let _ = sock.write_all(&send_resp("Signed in! You may close this browser tab and return to Talently AI.", true)).await;
+    let _ = app.emit("settings-updated", &updated);
+    let _ = app.emit("auth-state-changed", json!({ "authenticated": true, "email": email, "provider": user_prov }));
+
+    Ok(json!({
+        "authenticated": true,
+        "email": email,
+        "name": name,
+        "provider": user_prov,
+        "avatar": avatar
+    }))
+}
+
+#[tauri::command]
+async fn check_desktop_auth_heartbeat(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    let s = state.storage.get_settings();
+    let portal = s.auth_portal_url.trim().trim_end_matches('/');
+    if portal.is_empty() {
+        return Ok(json!({ "required": false, "authenticated": true }));
+    }
+    if s.auth_session_token.trim().is_empty() {
+        return Ok(json!({ "required": true, "authenticated": false }));
+    }
+
+    let url = format!("{portal}/api/desktop/heartbeat");
+    let resp = state
+        .ai
+        .http
+        .post(&url)
+        .bearer_auth(s.auth_session_token.trim())
+        .json(&json!({
+            "appVersion": env!("CARGO_PKG_VERSION"),
+            "os": std::env::consts::OS
+        }))
+        .timeout(std::time::Duration::from_secs(8))
+        .send()
+        .await;
+
+    match resp {
+        Ok(r) if r.status().is_success() => {
+            let body: Value = r.json().await.unwrap_or_else(|_| json!({}));
+            Ok(json!({
+                "required": true,
+                "authenticated": true,
+                "user": body.get("user").cloned().unwrap_or(Value::Null),
+                "updateInfo": body.get("updateInfo").cloned().unwrap_or(Value::Null)
+            }))
+        }
+        Ok(r) if r.status().as_u16() == 401 || r.status().as_u16() == 403 => {
+            let err_msg = if r.status().as_u16() == 403 {
+                "Your Talently AI account is blocked by the administrator."
+            } else {
+                "Your session expired. Please sign in again."
+            };
+            let cleared = state.storage.update_settings_patch(json!({
+                "authSessionToken": "",
+                "authUserEmail": "",
+                "authUserName": "",
+                "authUserProvider": "",
+                "authUserAvatar": ""
+            }))?;
+            let _ = app.emit("settings-updated", &cleared);
+            let _ = app.emit("auth-state-changed", json!({ "authenticated": false, "error": err_msg }));
+            Ok(json!({ "required": true, "authenticated": false, "error": err_msg }))
+        }
+        _ => {
+            // Transient offline tolerance when user already holds a saved token
+            Ok(json!({ "required": true, "authenticated": true, "offline": true }))
+        }
+    }
+}
+
+#[tauri::command]
+fn logout_desktop_account(app: AppHandle, state: State<AppState>) -> Result<AppSettings, String> {
+    let cleared = state.storage.update_settings_patch(json!({
+        "authSessionToken": "",
+        "authUserEmail": "",
+        "authUserName": "",
+        "authUserProvider": "",
+        "authUserAvatar": ""
+    }))?;
+    let _ = app.emit("settings-updated", &cleared);
+    let _ = app.emit("auth-state-changed", json!({ "authenticated": false }));
+    Ok(cleared)
+}
+
 #[tauri::command]
 fn minimize_control(app: AppHandle) {
     if let Some(w) = app.get_webview_window("control") {
@@ -2668,6 +2904,10 @@ pub fn run() {
             minimize_to_logo,
             on_logo_clicked,
             get_overlay_collapsed_state,
+            open_external_url,
+            start_desktop_oauth_login,
+            check_desktop_auth_heartbeat,
+            logout_desktop_account,
             minimize_control,
             close_app,
             capture_screen,
