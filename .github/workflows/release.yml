@@ -14,22 +14,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Windows 64-bit (Windows 7 SP1, Windows 8/8.1, Windows 10, Windows 11)
+          # Windows 64-bit (Standard Intel / AMD Windows 7 SP1, 8/8.1, 10, 11)
           - platform: "windows-latest"
             target: "x86_64-pc-windows-msvc"
             args: "--target x86_64-pc-windows-msvc"
             run_tests: true
 
-          # Windows 11 ARM64 (Snapdragon / Surface Pro ARM)
+          # Windows 11 ARM64 (Snapdragon / Surface Pro ARM ONLY)
           - platform: "windows-latest"
             target: "aarch64-pc-windows-msvc"
             args: "--target aarch64-pc-windows-msvc"
             run_tests: false
 
-          # macOS Universal (Apple Silicon M1/M2/M3/M4 + Intel x86_64 · macOS 10.15 Catalina -> macOS 15+)
+          # macOS Apple Silicon (M1/M2/M3/M4 — ort-sys has no prebuilt x86_64-apple-darwin binary)
           - platform: "macos-latest"
-            target: "universal-apple-darwin"
-            args: "--target universal-apple-darwin"
+            target: "aarch64-apple-darwin"
+            args: "--target aarch64-apple-darwin"
             run_tests: true
 
     runs-on: ${{ matrix.platform }}
@@ -46,11 +46,7 @@ jobs:
       - name: Install Rust toolchain & target architectures
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: >-
-            ${{
-              matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' ||
-              matrix.target
-            }}
+          targets: ${{ matrix.target }}
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
@@ -77,11 +73,142 @@ jobs:
           tagName: "v__VERSION__"
           releaseName: "Talently AI v__VERSION__ (Windows & macOS)"
           releaseBody: |
-            ### Direct Installers (All Supported Windows & macOS Versions)
+            ### Choose the Right Installer for Your Computer
 
-            - **Windows 7 / 8 / 8.1 / 10 / 11 (64-bit x64)**: Download `*_x64-setup.exe` (works with or without Admin; includes WebView2 bootstrapper) or `*_x64_en-US.msi`
-            - **Windows 11 ARM64 (Snapdragon / Surface ARM)**: Download `*_arm64-setup.exe` or `*_arm64_en-US.msi`
-            - **macOS 10.15 Catalina -> macOS 15+ Sequoia (Apple Silicon M1-M4 & Intel Universal)**: Download `*_universal.dmg`, drag to Applications, and on first launch Right-Click -> Open if Gatekeeper prompts.
+            - **Windows 10 / 11 (Standard Intel or AMD PC — most laptops):** Download **`*_x64-setup.exe`** (or `*_x64_en-US.msi`). **Do NOT download `arm64` on an Intel/AMD PC** — Windows will show *"This app can't run on your PC"*.
+            - **Windows 11 ARM64 ONLY (Snapdragon / Surface Pro ARM):** Download `*_arm64-setup.exe` (or `*_arm64_en-US.msi`).
+            - **macOS Apple Silicon (M1/M2/M3/M4):** Download `*_aarch64.dmg`, drag to Applications, and on first launch Right-Click → Open if Gatekeeper prompts.
+
+            Existing installs with v2.0.0+ auto-download updates silently in the background and show **Restart to Update**.
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }} --config src-tauri/tauri.updater.conf.json
+
+      - name: Upload built installers & signatures for public auto-updater publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.target }}
+          if-no-files-found: warn
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+            src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe.sig
+            src-tauri/target/${{ matrix.target }}/release/bundle/msi/*.msi
+            src-tauri/target/${{ matrix.target }}/release/bundle/msi/*.msi.sig
+            src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz
+            src-tauri/target/${{ matrix.target }}/release/bundle/macos/*.app.tar.gz.sig
+
+  publish-public-updater:
+    needs: build-installers
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built installer artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish public release & update Talently AI portal auto-updater
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_REPO_TOKEN }}
+          ADMIN_ACCESS_KEY: ${{ secrets.ADMIN_ACCESS_KEY }}
+          TAG_NAME: ${{ github.ref_name }}
+          PUBLIC_REPO: "Valluruvijay/talently-ai-releases"
+          PORTAL_URL: "https://talently-ai-portal.talently-ai.workers.dev"
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "RELEASES_REPO_TOKEN secret is not set — skipping automatic public release publish."
+            exit 0
+          fi
+
+          mapfile -t FILES < <(find dist -type f \( -name '*.exe' -o -name '*.exe.sig' -o -name '*.msi' -o -name '*.msi.sig' -o -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \))
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "No built installers found in artifacts."
+            exit 0
+          fi
+
+          if ! gh release view "$TAG_NAME" --repo "$PUBLIC_REPO" >/dev/null 2>&1; then
+            gh release create "$TAG_NAME" "${FILES[@]}" \
+              --repo "$PUBLIC_REPO" \
+              --title "Talently AI $TAG_NAME (Windows & macOS)" \
+              --notes "Download *_x64-setup.exe for Intel/AMD Windows PCs (do NOT pick arm64 unless using Snapdragon/ARM). macOS Apple Silicon uses *_aarch64.dmg. Existing apps auto-download and prompt Restart to Update."
+          else
+            gh release upload "$TAG_NAME" "${FILES[@]}" --repo "$PUBLIC_REPO" --clobber
+          fi
+
+          if [ -z "$ADMIN_ACCESS_KEY" ]; then
+            echo "ADMIN_ACCESS_KEY secret is not set — skipping automatic portal /admin updater sync."
+            exit 0
+          fi
+
+          gh release view "$TAG_NAME" --repo "$PUBLIC_REPO" --json assets > assets.json
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const tag = process.env.TAG_NAME || "";
+            const version = tag.replace(/^v/i, "").trim();
+            const assets = JSON.parse(fs.readFileSync("assets.json", "utf8")).assets || [];
+            const findUrl = (re) => {
+              const a = assets.find((x) => re.test(x.name));
+              if (!a) return "";
+              if (a.url && a.url.includes("/releases/download/")) return a.url;
+              return `https://github.com/${process.env.PUBLIC_REPO}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(a.name)}`;
+            };
+            const findFile = (dir, re) => {
+              for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, ent.name);
+                if (ent.isDirectory()) {
+                  const hit = findFile(full, re);
+                  if (hit) return hit;
+                } else if (re.test(ent.name)) {
+                  return full;
+                }
+              }
+              return "";
+            };
+            const readSig = (re) => {
+              const fp = findFile("dist", re);
+              return fp ? fs.readFileSync(fp, "utf8").trim() : "";
+            };
+            const payload = {
+              latestVersion: version,
+              releaseNotes: `Talently AI ${tag} — auto-update ready.`,
+              updaterPubDate: new Date().toISOString()
+            };
+            const map = [
+              ["winExeUrl", /_x64-setup\.exe$/i],
+              ["winMsiUrl", /_x64_en-US\.msi$/i],
+              ["winArm64Url", /_arm64-setup\.exe$/i],
+              ["macDmgUrl", /\.dmg$/i],
+              ["macUpdaterUrl", /\.app\.tar\.gz$/i]
+            ];
+            for (const [k, re] of map) {
+              const u = findUrl(re);
+              if (u) payload[k] = u;
+            }
+            const sigMap = [
+              ["winX64Sig", /_x64-setup\.exe\.sig$/i],
+              ["winArm64Sig", /_arm64-setup\.exe\.sig$/i],
+              ["macArm64Sig", /\.app\.tar\.gz\.sig$/i]
+            ];
+            for (const [k, re] of sigMap) {
+              const s = readSig(re);
+              if (s) payload[k] = s;
+            }
+            (async () => {
+              const res = await fetch(`${process.env.PORTAL_URL}/api/admin/config`, {
+                method: "PUT",
+                headers: {
+                  "Content-Type": "application/json",
+                  "X-Admin-Key": process.env.ADMIN_ACCESS_KEY
+                },
+                body: JSON.stringify(payload)
+              });
+              if (!res.ok) {
+                console.error("Portal update failed HTTP", res.status);
+                process.exit(1);
+              }
+              console.log("Portal auto-updater synced for version", version, "keys:", Object.keys(payload).join(","));
+            })();
+          '

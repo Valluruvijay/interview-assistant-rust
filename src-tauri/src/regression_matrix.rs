@@ -1372,8 +1372,9 @@ fn contract_cross_platform_installers_and_stealth_ready() {
     for needle in [
         "x86_64-pc-windows-msvc",
         "aarch64-pc-windows-msvc",
-        "universal-apple-darwin",
+        "aarch64-apple-darwin",
         "tauri-apps/tauri-action",
+        "publish-public-updater",
     ] {
         assert!(workflow.contains(needle), "release.yml missing {needle}");
     }
