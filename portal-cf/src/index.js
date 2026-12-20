@@ -1,0 +1,720 @@
+// Talently AI — Cloudflare Workers + D1 SQLite Auth, Tracked Downloads & Admin Portal
+// Reuses ../portal/public/ (index.html, admin.html, assets/talently-logo.png) via Wrangler [assets].
+
+const USER_COOKIE = 'talently_session';
+const ADMIN_COOKIE = 'talently_admin';
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+function b64uFromBytes(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function bytesFromB64u(str) {
+  const norm = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+  const padded = norm + '='.repeat((4 - (norm.length % 4)) % 4);
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function constantTimeEqual(a, b) {
+  const ba = encoder.encode(String(a || ''));
+  const bb = encoder.encode(String(b || ''));
+  if (ba.length !== bb.length || ba.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < ba.length; i++) diff |= ba[i] ^ bb[i];
+  return diff === 0;
+}
+
+function randomToken(numBytes = 24) {
+  const arr = new Uint8Array(numBytes);
+  crypto.getRandomValues(arr);
+  return b64uFromBytes(arr);
+}
+
+async function importHmacKey(secret) {
+  return crypto.subtle.importKey(
+    'raw',
+    encoder.encode(String(secret)),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign', 'verify']
+  );
+}
+
+export async function createJwt(payload, secret, ttlSeconds = 60 * 60 * 24 * 30) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const header = b64uFromBytes(encoder.encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
+  const body = b64uFromBytes(encoder.encode(JSON.stringify({ ...payload, iat: nowSec, exp: nowSec + ttlSeconds })));
+  const unsigned = `${header}.${body}`;
+  const key = await importHmacKey(secret);
+  const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(unsigned));
+  return `${unsigned}.${b64uFromBytes(new Uint8Array(sig))}`;
+}
+
+export async function verifyJwt(token, secret) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [h, p, s] = parts;
+  try {
+    const key = await importHmacKey(secret);
+    const sigBytes = bytesFromB64u(s);
+    const ok = await crypto.subtle.verify('HMAC', key, sigBytes, encoder.encode(`${h}.${p}`));
+    if (!ok) return null;
+    const payload = JSON.parse(decoder.decode(bytesFromB64u(p)));
+    if (payload.exp && Math.floor(Date.now() / 1000) > Number(payload.exp)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+async function hashIp(ip, salt) {
+  if (!ip) return '';
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(`${salt}:${ip}`));
+  return Array.from(new Uint8Array(digest)).slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function parseCookies(cookieHeader) {
+  const out = {};
+  if (!cookieHeader) return out;
+  for (const part of String(cookieHeader).split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    try { out[k] = decodeURIComponent(v); } catch { out[k] = v; }
+  }
+  return out;
+}
+
+function buildCookie(name, value, { maxAge = 60 * 60 * 24 * 30, secure = true } = {}) {
+  const parts = [`${name}=${encodeURIComponent(value)}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
+  if (secure) parts.push('Secure');
+  return parts.join('; ');
+}
+
+function compareSemver(a, b) {
+  const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
+}
+
+function csvCell(val) {
+  const raw = String(val ?? '');
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
+function escHtml(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function jsonResp(data, status = 200, extraHeaders = {}) {
+  const headers = new Headers({
+    'Content-Type': 'application/json; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store'
+  });
+  for (const [k, v] of Object.entries(extraHeaders)) {
+    if (Array.isArray(v)) v.forEach((x) => headers.append(k, x));
+    else headers.set(k, v);
+  }
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+function htmlResp(html, status = 200) {
+  return new Response(html, {
+    status,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'strict-origin-when-cross-origin'
+    }
+  });
+}
+
+function redirectResp(location, setCookies = []) {
+  const headers = new Headers({ Location: location, 'Cache-Control': 'no-store' });
+  for (const c of setCookies) headers.append('Set-Cookie', c);
+  return new Response(null, { status: 302, headers });
+}
+
+function messagePage(title, bodyHtml, linkHref = '/', linkText = '← Back to Talently AI') {
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escHtml(title)} — Talently AI</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#070a10;color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:24px;}
+.card{max-width:480px;width:100%;background:#0f1623;border:1px solid #243045;border-radius:16px;padding:28px;box-shadow:0 20px 60px rgba(0,0,0,.5);}
+h1{font-size:20px;margin:0 0 10px;}p{color:#94a3b8;font-size:14px;line-height:1.6;margin:0 0 18px;}
+code{background:#1e293b;color:#67e8f9;padding:2px 6px;border-radius:5px;font-size:12.5px;}
+a.btn{display:inline-block;background:#10b981;color:#042f2e;font-weight:700;text-decoration:none;padding:10px 16px;border-radius:10px;font-size:13.5px;}</style>
+</head><body><div class="card"><h1>${escHtml(title)}</h1>${bodyHtml}<a class="btn" href="${escHtml(linkHref)}">${escHtml(linkText)}</a></div></body></html>`;
+}
+
+function mapUser(r) {
+  return {
+    id: r.id,
+    provider: r.provider,
+    providerUserId: r.provider_user_id,
+    email: r.email,
+    name: r.name,
+    avatarUrl: r.avatar_url,
+    status: r.status,
+    firstLoginAt: r.first_login_at,
+    lastLoginAt: r.last_login_at,
+    loginCount: Number(r.login_count || 0),
+    desktopVersion: r.desktop_version || '',
+    desktopOs: r.desktop_os || '',
+    desktopLastSeenAt: r.desktop_last_seen_at || '',
+    downloadCount: Number(r.download_count || 0)
+  };
+}
+
+async function getConfig(db, env) {
+  const { results } = await db.prepare('SELECT key, value FROM app_config').all();
+  const map = {};
+  for (const r of results || []) map[r.key] = r.value;
+  return {
+    latestVersion: map.latest_version || env.LATEST_VERSION || '2.0.0',
+    minRequiredVersion: map.min_required_version || env.MIN_REQUIRED_VERSION || '2.0.0',
+    releaseNotes: map.release_notes || '',
+    winExeUrl: map.win_exe_url || env.WIN_EXE_URL || '',
+    winMsiUrl: map.win_msi_url || env.WIN_MSI_URL || '',
+    macDmgUrl: map.mac_dmg_url || env.MAC_DMG_URL || ''
+  };
+}
+
+async function getUserById(db, id) {
+  if (!id) return null;
+  const row = await db.prepare(`
+    SELECT u.*, (SELECT COUNT(*) FROM downloads d WHERE d.user_id = u.id) AS download_count
+    FROM users u WHERE u.id = ?
+  `).bind(String(id)).first();
+  return row ? mapUser(row) : null;
+}
+
+async function upsertOAuthUser(db, { provider, providerUserId, email, name, avatarUrl }) {
+  const now = new Date().toISOString();
+  const existing = await db.prepare('SELECT id, email, name, avatar_url FROM users WHERE provider = ? AND provider_user_id = ?')
+    .bind(provider, String(providerUserId)).first();
+  if (existing) {
+    await db.prepare(`
+      UPDATE users SET email = ?, name = ?, avatar_url = ?, last_login_at = ?, login_count = login_count + 1 WHERE id = ?
+    `).bind(
+      String(email || existing.email || '').trim().toLowerCase(),
+      String(name || existing.name || '').trim(),
+      String(avatarUrl || existing.avatar_url || '').trim(),
+      now,
+      existing.id
+    ).run();
+    return getUserById(db, existing.id);
+  }
+  const id = crypto.randomUUID();
+  await db.prepare(`
+    INSERT INTO users (id, provider, provider_user_id, email, name, avatar_url, status, first_login_at, last_login_at, login_count)
+    VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, 1)
+  `).bind(
+    id,
+    provider,
+    String(providerUserId),
+    String(email || '').trim().toLowerCase(),
+    String(name || '').trim(),
+    String(avatarUrl || '').trim(),
+    now,
+    now
+  ).run();
+  return getUserById(db, id);
+}
+
+async function exchangeGoogleCode(fetchImpl, { code, clientId, clientSecret, redirectUri }) {
+  const tokenRes = await fetchImpl('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ code, client_id: clientId, client_secret: clientSecret, redirect_uri: redirectUri, grant_type: 'authorization_code' })
+  });
+  if (!tokenRes.ok) throw new Error(`Google token exchange failed (HTTP ${tokenRes.status})`);
+  const tok = await tokenRes.json();
+  const profileRes = await fetchImpl('https://openidconnect.googleapis.com/v1/userinfo', {
+    headers: { Authorization: `Bearer ${tok.access_token}` }
+  });
+  if (!profileRes.ok) throw new Error(`Google profile lookup failed (HTTP ${profileRes.status})`);
+  const profile = await profileRes.json();
+  if (!profile.sub || !profile.email) throw new Error('Google account did not return an email address.');
+  return {
+    provider: 'google',
+    providerUserId: String(profile.sub),
+    email: String(profile.email).toLowerCase(),
+    name: String(profile.name || profile.email.split('@')[0]),
+    avatarUrl: String(profile.picture || '')
+  };
+}
+
+async function exchangeGitHubCode(fetchImpl, { code, clientId, clientSecret, redirectUri }) {
+  const tokenRes = await fetchImpl('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': 'Talently-AI-Portal' },
+    body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirectUri })
+  });
+  if (!tokenRes.ok) throw new Error(`GitHub token exchange failed (HTTP ${tokenRes.status})`);
+  const tok = await tokenRes.json();
+  if (!tok.access_token) throw new Error(`GitHub OAuth error: ${tok.error_description || tok.error || 'missing token'}`);
+  const headers = { Authorization: `Bearer ${tok.access_token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'Talently-AI-Portal' };
+  const userRes = await fetchImpl('https://api.github.com/user', { headers });
+  if (!userRes.ok) throw new Error(`GitHub user lookup failed (HTTP ${userRes.status})`);
+  const user = await userRes.json();
+  let email = String(user.email || '').trim().toLowerCase();
+  if (!email) {
+    const emailsRes = await fetchImpl('https://api.github.com/user/emails', { headers });
+    if (emailsRes.ok) {
+      const emails = await emailsRes.json();
+      if (Array.isArray(emails)) {
+        const chosen = emails.find((e) => e.primary && e.verified) || emails.find((e) => e.verified) || emails[0];
+        email = String(chosen?.email || '').trim().toLowerCase();
+      }
+    }
+  }
+  return {
+    provider: 'github',
+    providerUserId: String(user.id),
+    email: email || `${user.login}@users.noreply.github.com`,
+    name: String(user.name || user.login || 'GitHub User'),
+    avatarUrl: String(user.avatar_url || '')
+  };
+}
+
+export function createWorkerHandler(deps = {}) {
+  const fetchImpl = deps.fetch || fetch;
+  const exchangeGoogle = deps.exchangeGoogle || ((args) => exchangeGoogleCode(fetchImpl, args));
+  const exchangeGitHub = deps.exchangeGitHub || ((args) => exchangeGitHubCode(fetchImpl, args));
+
+  return {
+    async fetch(request, env) {
+      const url = new URL(request.url);
+      const pathname = url.pathname;
+      const method = request.method.toUpperCase();
+      const baseUrl = String(env.BASE_URL || url.origin).replace(/\/+$/, '');
+      const isHttps = baseUrl.startsWith('https://');
+      const secret = String(env.SESSION_SECRET || '').trim();
+      const db = env.DB;
+
+      // Static frontend pages & round circular logo via Workers Assets binding
+      if (method === 'GET' && (pathname === '/' || pathname === '/login')) {
+        return env.ASSETS.fetch(new Request(new URL('/index.html', url.origin), request));
+      }
+      if (method === 'GET' && pathname === '/admin') {
+        return env.ASSETS.fetch(new Request(new URL('/admin.html', url.origin), request));
+      }
+      if (method === 'GET' && pathname.startsWith('/assets/')) {
+        return env.ASSETS.fetch(request);
+      }
+
+      if (!secret) {
+        return jsonResp({ error: 'SESSION_SECRET Worker secret is not configured yet. Run: wrangler secret put SESSION_SECRET' }, 500);
+      }
+      if (!db) {
+        return jsonResp({ error: 'D1 database binding DB is missing in wrangler.toml.' }, 500);
+      }
+
+      const adminEmails = new Set(
+        String(env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
+      );
+      const adminAccessKey = String(env.ADMIN_ACCESS_KEY || '').trim();
+      const googleConfigured = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+      const githubConfigured = Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET);
+
+      async function getAuthUser() {
+        const cookies = parseCookies(request.headers.get('cookie'));
+        const authHdr = String(request.headers.get('authorization') || '');
+        const token = authHdr.toLowerCase().startsWith('bearer ')
+          ? authHdr.slice(7).trim()
+          : (cookies[USER_COOKIE] || '');
+        if (!token) return null;
+        const payload = await verifyJwt(token, secret);
+        if (!payload || !payload.sub) return null;
+        return getUserById(db, payload.sub);
+      }
+
+      async function checkIsAdmin(user) {
+        if (user && user.status === 'active' && adminEmails.has(String(user.email || '').toLowerCase())) {
+          return { ok: true, via: 'oauth' };
+        }
+        const hdrKey = String(request.headers.get('x-admin-key') || '').trim();
+        if (adminAccessKey && hdrKey && constantTimeEqual(hdrKey, adminAccessKey)) {
+          return { ok: true, via: 'key' };
+        }
+        const cookies = parseCookies(request.headers.get('cookie'));
+        if (adminAccessKey && cookies[ADMIN_COOKIE]) {
+          const p = await verifyJwt(cookies[ADMIN_COOKIE], secret);
+          if (p && p.role === 'admin') return { ok: true, via: 'key-cookie' };
+        }
+        return { ok: false, via: '' };
+      }
+
+      async function buildUpdateInfo(currentVersion = '0.0.0') {
+        const cfg = await getConfig(db, env);
+        return {
+          latestVersion: cfg.latestVersion,
+          minRequiredVersion: cfg.minRequiredVersion,
+          updateAvailable: compareSemver(cfg.latestVersion, currentVersion) > 0,
+          forceUpdate: compareSemver(cfg.minRequiredVersion, currentVersion) > 0,
+          releaseNotes: cfg.releaseNotes,
+          downloadUrls: {
+            windowsExe: `${baseUrl}/api/download/windows-exe`,
+            windowsMsi: `${baseUrl}/api/download/windows-msi`,
+            macDmg: `${baseUrl}/api/download/mac-dmg`
+          }
+        };
+      }
+
+      // Auth status
+      if (method === 'GET' && pathname === '/auth/status') {
+        const user = await getAuthUser();
+        const admin = await checkIsAdmin(user);
+        const cfg = await getConfig(db, env);
+        return jsonResp({
+          googleConfigured,
+          githubConfigured,
+          adminKeyConfigured: Boolean(adminAccessKey),
+          user: user && user.status === 'active' ? user : null,
+          isAdmin: admin.ok,
+          adminVia: admin.via,
+          installers: {
+            windowsExeAvailable: Boolean(cfg.winExeUrl),
+            windowsMsiAvailable: Boolean(cfg.winMsiUrl),
+            macDmgAvailable: Boolean(cfg.macDmgUrl)
+          },
+          appConfig: { latestVersion: cfg.latestVersion, releaseNotes: cfg.releaseNotes }
+        });
+      }
+
+      // OAuth Start
+      const startMatch = method === 'GET' && pathname.match(/^\/auth\/(google|github)$/);
+      if (startMatch) {
+        const provider = startMatch[1];
+        const isGoogle = provider === 'google';
+        const configured = isGoogle ? googleConfigured : githubConfigured;
+        const flow = url.searchParams.get('flow') === 'desktop' ? 'desktop' : 'web';
+        const rawNext = url.searchParams.get('next') || '/';
+        const nextPath = rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/';
+        const portRaw = parseInt(url.searchParams.get('desktop_port') || '', 10);
+        const desktopPort = flow === 'desktop' && Number.isInteger(portRaw) && portRaw >= 1024 && portRaw <= 65535 ? portRaw : null;
+        const desktopState = flow === 'desktop' ? String(url.searchParams.get('desktop_state') || '').slice(0, 128) : '';
+
+        if (flow === 'desktop' && !desktopPort) {
+          return htmlResp(messagePage('Invalid Desktop Callback', '<p>Missing valid localhost port from Talently AI.</p>'), 400);
+        }
+        if (!configured) {
+          const cbUri = `${baseUrl}/auth/${provider}/callback`;
+          return htmlResp(messagePage(
+            `${isGoogle ? 'Google (Gmail)' : 'GitHub'} OAuth Not Configured`,
+            `<p>Add Worker secrets for <code>${isGoogle ? 'GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET' : 'GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET'}</code>.</p><p>Callback URL:<br><code>${escHtml(cbUri)}</code></p>`
+          ), 503);
+        }
+
+        const state = randomToken(24);
+        const cutoff = Date.now() - 15 * 60 * 1000;
+        await db.prepare('DELETE FROM oauth_states WHERE created_at_ms < ?').bind(cutoff).run();
+        await db.prepare(`
+          INSERT INTO oauth_states (state, provider, flow, next_path, desktop_port, desktop_state, created_at_ms)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `).bind(state, provider, flow, nextPath, desktopPort, desktopState, Date.now()).run();
+
+        const redirectUri = `${baseUrl}/auth/${provider}/callback`;
+        if (isGoogle) {
+          const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+          u.searchParams.set('client_id', env.GOOGLE_CLIENT_ID);
+          u.searchParams.set('redirect_uri', redirectUri);
+          u.searchParams.set('response_type', 'code');
+          u.searchParams.set('scope', 'openid email profile');
+          u.searchParams.set('state', state);
+          u.searchParams.set('prompt', 'select_account');
+          return redirectResp(u.toString());
+        }
+        const u = new URL('https://github.com/login/oauth/authorize');
+        u.searchParams.set('client_id', env.GITHUB_CLIENT_ID);
+        u.searchParams.set('redirect_uri', redirectUri);
+        u.searchParams.set('scope', 'read:user user:email');
+        u.searchParams.set('state', state);
+        return redirectResp(u.toString());
+      }
+
+      // OAuth Callback
+      const cbMatch = method === 'GET' && pathname.match(/^\/auth\/(google|github)\/callback$/);
+      if (cbMatch) {
+        const provider = cbMatch[1];
+        const errParam = url.searchParams.get('error');
+        if (errParam) {
+          return htmlResp(messagePage('Sign-In Cancelled', `<p>Provider returned: <code>${escHtml(errParam)}</code></p>`), 400);
+        }
+        const code = url.searchParams.get('code') || '';
+        const state = url.searchParams.get('state') || '';
+        const saved = await db.prepare('SELECT * FROM oauth_states WHERE state = ? AND provider = ?')
+          .bind(state, provider).first();
+        if (!code || !saved) {
+          return htmlResp(messagePage('Invalid or Expired Sign-In', '<p>Please return and try signing in again.</p>'), 400);
+        }
+        await db.prepare('DELETE FROM oauth_states WHERE state = ?').bind(state).run();
+        if (Date.now() - Number(saved.created_at_ms) > 10 * 60 * 1000) {
+          return htmlResp(messagePage('Sign-In Session Expired', '<p>Please try signing in again.</p>'), 400);
+        }
+
+        try {
+          const redirectUri = `${baseUrl}/auth/${provider}/callback`;
+          const profile = provider === 'google'
+            ? await exchangeGoogle({ code, clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, redirectUri })
+            : await exchangeGitHub({ code, clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET, redirectUri });
+          const user = await upsertOAuthUser(db, profile);
+          if (user.status === 'blocked') {
+            return htmlResp(messagePage('Account Blocked', '<p>Your Talently AI account has been paused by the administrator.</p>'), 403);
+          }
+          const token = await createJwt({ sub: user.id, email: user.email, provider: user.provider }, secret);
+          if (saved.flow === 'desktop' && saved.desktop_port) {
+            const cb = new URL(`http://127.0.0.1:${saved.desktop_port}/callback`);
+            cb.searchParams.set('token', token);
+            cb.searchParams.set('state', saved.desktop_state || '');
+            cb.searchParams.set('email', user.email);
+            cb.searchParams.set('name', user.name);
+            cb.searchParams.set('provider', user.provider);
+            cb.searchParams.set('avatar', user.avatarUrl || '');
+            return redirectResp(cb.toString());
+          }
+          return redirectResp(saved.next_path || '/', [buildCookie(USER_COOKIE, token, { secure: isHttps })]);
+        } catch (err) {
+          return htmlResp(messagePage('OAuth Sign-In Failed', `<p>${escHtml(err.message)}</p>`), 502);
+        }
+      }
+
+      if (method === 'POST' && pathname === '/auth/logout') {
+        return jsonResp({ ok: true }, 200, {
+          'Set-Cookie': [
+            buildCookie(USER_COOKIE, '', { maxAge: 0, secure: isHttps }),
+            buildCookie(ADMIN_COOKIE, '', { maxAge: 0, secure: isHttps })
+          ]
+        });
+      }
+
+      if (method === 'GET' && pathname === '/api/me') {
+        const user = await getAuthUser();
+        if (!user) return jsonResp({ error: 'Not signed in' }, 401);
+        if (user.status === 'blocked') return jsonResp({ error: 'Account blocked by administrator' }, 403);
+        return jsonResp({ user, updateInfo: await buildUpdateInfo() });
+      }
+
+      // Tracked Downloads
+      const dlMatch = method === 'GET' && pathname.match(/^\/api\/download\/(windows-exe|windows-msi|mac-dmg)$/);
+      if (dlMatch) {
+        const platform = dlMatch[1];
+        const user = await getAuthUser();
+        if (user && user.status === 'blocked') return jsonResp({ error: 'Account blocked by administrator' }, 403);
+        const cfg = await getConfig(db, env);
+        const remoteMap = { 'windows-exe': cfg.winExeUrl, 'windows-msi': cfg.winMsiUrl, 'mac-dmg': cfg.macDmgUrl };
+        const targetUrl = remoteMap[platform];
+        if (!targetUrl || !(targetUrl.startsWith('https://') || targetUrl.startsWith('http://'))) {
+          return jsonResp({ error: `Download URL for ${platform} is not set yet. Set it inside /admin -> Auto-Update Notice & Download URLs.` }, 404);
+        }
+        const ip = String(request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || '').split(',')[0].trim();
+        await db.prepare(`
+          INSERT INTO downloads (user_id, platform, ip_hash, user_agent, referer, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).bind(
+          user ? user.id : null,
+          platform,
+          await hashIp(ip, secret),
+          String(request.headers.get('user-agent') || '').slice(0, 260),
+          String(request.headers.get('referer') || '').slice(0, 260),
+          new Date().toISOString()
+        ).run();
+        return redirectResp(targetUrl);
+      }
+
+      // Desktop Heartbeat & Update Feed
+      if (method === 'POST' && pathname === '/api/desktop/heartbeat') {
+        const user = await getAuthUser();
+        if (!user) return jsonResp({ error: 'Invalid or expired session token' }, 401);
+        if (user.status === 'blocked') return jsonResp({ error: 'Account blocked by administrator' }, 403);
+        const body = await request.json().catch(() => ({}));
+        const now = new Date().toISOString();
+        await db.prepare('UPDATE users SET desktop_version = ?, desktop_os = ?, desktop_last_seen_at = ? WHERE id = ?')
+          .bind(String(body.appVersion || '').slice(0, 64), String(body.os || '').slice(0, 64), now, user.id).run();
+        return jsonResp({
+          ok: true,
+          user: await getUserById(db, user.id),
+          updateInfo: await buildUpdateInfo(body.appVersion || '0.0.0')
+        });
+      }
+
+      if (method === 'GET' && pathname === '/api/desktop/updates') {
+        return jsonResp(await buildUpdateInfo(url.searchParams.get('currentVersion') || '0.0.0'));
+      }
+
+      // Admin Key Login
+      if (method === 'POST' && pathname === '/api/admin/login') {
+        if (!adminAccessKey) {
+          return jsonResp({ error: 'ADMIN_ACCESS_KEY is not configured. Sign in with an allowed Google/GitHub admin email.' }, 400);
+        }
+        const body = await request.json().catch(() => ({}));
+        if (!constantTimeEqual(String(body.accessKey || '').trim(), adminAccessKey)) {
+          return jsonResp({ error: 'Invalid admin access key.' }, 401);
+        }
+        const tok = await createJwt({ role: 'admin' }, secret, 60 * 60 * 24 * 7);
+        return jsonResp({ ok: true }, 200, {
+          'Set-Cookie': buildCookie(ADMIN_COOKIE, tok, { maxAge: 60 * 60 * 24 * 7, secure: isHttps })
+        });
+      }
+
+      // Protected Admin APIs
+      if (pathname.startsWith('/api/admin/')) {
+        const user = await getAuthUser();
+        const admin = await checkIsAdmin(user);
+        if (!admin.ok) return jsonResp({ error: user ? 'Admin access required' : 'Admin sign-in required' }, user ? 403 : 401);
+
+        if (method === 'GET' && pathname === '/api/admin/overview') {
+          const totalDownloads = Number((await db.prepare('SELECT COUNT(*) AS c FROM downloads').first())?.c || 0);
+          const bpRows = (await db.prepare('SELECT platform, COUNT(*) AS c FROM downloads GROUP BY platform').all()).results || [];
+          const downloadsByPlatform = { 'windows-exe': 0, 'windows-msi': 0, 'mac-dmg': 0 };
+          for (const r of bpRows) downloadsByPlatform[r.platform] = Number(r.c || 0);
+          const totalUsers = Number((await db.prepare('SELECT COUNT(*) AS c FROM users').first())?.c || 0);
+          const googleUsers = Number((await db.prepare("SELECT COUNT(*) AS c FROM users WHERE provider = 'google'").first())?.c || 0);
+          const githubUsers = Number((await db.prepare("SELECT COUNT(*) AS c FROM users WHERE provider = 'github'").first())?.c || 0);
+          const blockedUsers = Number((await db.prepare("SELECT COUNT(*) AS c FROM users WHERE status = 'blocked'").first())?.c || 0);
+          const since24h = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+          const activeDesktop24h = Number((await db.prepare('SELECT COUNT(*) AS c FROM users WHERE desktop_last_seen_at >= ?').bind(since24h).first())?.c || 0);
+
+          const days = [];
+          for (let i = 13; i >= 0; i--) days.push(new Date(Date.now() - i * 86400 * 1000).toISOString().slice(0, 10));
+          const dlRows = (await db.prepare('SELECT SUBSTR(created_at, 1, 10) AS day, COUNT(*) AS c FROM downloads WHERE created_at >= ? GROUP BY day').bind(days[0] + 'T00:00:00.000Z').all()).results || [];
+          const usrRows = (await db.prepare('SELECT SUBSTR(first_login_at, 1, 10) AS day, COUNT(*) AS c FROM users WHERE first_login_at >= ? GROUP BY day').bind(days[0] + 'T00:00:00.000Z').all()).results || [];
+          const dlMap = Object.fromEntries(dlRows.map((r) => [r.day, Number(r.c || 0)]));
+          const usrMap = Object.fromEntries(usrRows.map((r) => [r.day, Number(r.c || 0)]));
+
+          return jsonResp({
+            totalDownloads,
+            downloadsByPlatform,
+            totalUsers,
+            googleUsers,
+            githubUsers,
+            blockedUsers,
+            activeDesktop24h,
+            daily: days.map((day) => ({ day, downloads: dlMap[day] || 0, signups: usrMap[day] || 0 })),
+            appConfig: await getConfig(db, env)
+          });
+        }
+
+        if (method === 'GET' && pathname === '/api/admin/users') {
+          const clauses = [];
+          const binds = [];
+          const prov = url.searchParams.get('provider') || '';
+          const status = url.searchParams.get('status') || '';
+          const q = (url.searchParams.get('search') || '').trim().toLowerCase();
+          if (prov === 'google' || prov === 'github') { clauses.push('u.provider = ?'); binds.push(prov); }
+          if (status === 'active' || status === 'blocked') { clauses.push('u.status = ?'); binds.push(status); }
+          if (q) { clauses.push('(LOWER(u.email) LIKE ? OR LOWER(u.name) LIKE ?)'); binds.push(`%${q}%`, `%${q}%`); }
+          const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+          const stmt = db.prepare(`
+            SELECT u.*, (SELECT COUNT(*) FROM downloads d WHERE d.user_id = u.id) AS download_count
+            FROM users u ${where} ORDER BY u.last_login_at DESC LIMIT 500
+          `);
+          const res = binds.length ? await stmt.bind(...binds).all() : await stmt.all();
+          return jsonResp({ users: (res.results || []).map(mapUser) });
+        }
+
+        const patchMatch = method === 'PATCH' && pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
+        if (patchMatch) {
+          const body = await request.json().catch(() => ({}));
+          if (body.status !== 'active' && body.status !== 'blocked') return jsonResp({ error: 'Invalid status' }, 400);
+          const id = decodeURIComponent(patchMatch[1]);
+          const upd = await db.prepare('UPDATE users SET status = ? WHERE id = ?').bind(body.status, id).run();
+          if (!upd.meta || upd.meta.changes === 0) return jsonResp({ error: 'User not found' }, 404);
+          return jsonResp({ user: await getUserById(db, id) });
+        }
+
+        if (method === 'GET' && pathname === '/api/admin/downloads') {
+          const lim = Math.max(1, Math.min(1000, Number(url.searchParams.get('limit')) || 150));
+          const rows = (await db.prepare(`
+            SELECT d.id, d.platform, d.ip_hash, d.user_agent, d.referer, d.created_at,
+                   u.email AS user_email, u.name AS user_name, u.provider AS user_provider
+            FROM downloads d LEFT JOIN users u ON u.id = d.user_id ORDER BY d.id DESC LIMIT ?
+          `).bind(lim).all()).results || [];
+          return jsonResp({
+            downloads: rows.map((r) => ({
+              id: Number(r.id), platform: r.platform, ipHash: r.ip_hash, userAgent: r.user_agent,
+              referer: r.referer, createdAt: r.created_at, userEmail: r.user_email || '',
+              userName: r.user_name || '', userProvider: r.user_provider || ''
+            }))
+          });
+        }
+
+        if (method === 'PUT' && pathname === '/api/admin/config') {
+          const body = await request.json().catch(() => ({}));
+          const allowed = {
+            latestVersion: 'latest_version',
+            minRequiredVersion: 'min_required_version',
+            releaseNotes: 'release_notes',
+            winExeUrl: 'win_exe_url',
+            winMsiUrl: 'win_msi_url',
+            macDmgUrl: 'mac_dmg_url'
+          };
+          for (const [k, dbKey] of Object.entries(allowed)) {
+            if (typeof body[k] === 'string') {
+              await db.prepare('INSERT INTO app_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+                .bind(dbKey, body[k].trim().slice(0, 1200)).run();
+            }
+          }
+          return jsonResp({ appConfig: await getConfig(db, env) });
+        }
+
+        if (method === 'GET' && pathname === '/api/admin/export/users.csv') {
+          const rows = (await db.prepare(`
+            SELECT u.*, (SELECT COUNT(*) FROM downloads d WHERE d.user_id = u.id) AS download_count
+            FROM users u ORDER BY u.last_login_at DESC LIMIT 1000
+          `).all()).results || [];
+          const header = ['Name', 'Email', 'Provider', 'Status', 'Logins', 'Downloads', 'DesktopVersion', 'DesktopOS', 'FirstLogin', 'LastLogin'];
+          const lines = [header.map(csvCell).join(',')];
+          for (const r of rows) {
+            const u = mapUser(r);
+            lines.push([u.name, u.email, u.provider, u.status, u.loginCount, u.downloadCount, u.desktopVersion, u.desktopOs, u.firstLoginAt, u.lastLoginAt].map(csvCell).join(','));
+          }
+          return new Response(lines.join('\n'), {
+            headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="talently-users.csv"', 'X-Content-Type-Options': 'nosniff' }
+          });
+        }
+
+        if (method === 'GET' && pathname === '/api/admin/export/downloads.csv') {
+          const rows = (await db.prepare(`
+            SELECT d.id, d.platform, d.referer, d.user_agent, d.created_at, u.email AS user_email, u.provider AS user_provider
+            FROM downloads d LEFT JOIN users u ON u.id = d.user_id ORDER BY d.id DESC LIMIT 1000
+          `).all()).results || [];
+          const header = ['ID', 'Timestamp', 'Platform', 'Email', 'Provider', 'Referer', 'UserAgent'];
+          const lines = [header.map(csvCell).join(',')];
+          for (const r of rows) {
+            lines.push([r.id, r.created_at, r.platform, r.user_email || 'Guest', r.user_provider || '-', r.referer, r.user_agent].map(csvCell).join(','));
+          }
+          return new Response(lines.join('\n'), {
+            headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="talently-downloads.csv"', 'X-Content-Type-Options': 'nosniff' }
+          });
+        }
+      }
+
+      return jsonResp({ error: 'Not found' }, 404);
+    }
+  };
+}
+
+export default createWorkerHandler();

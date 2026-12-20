@@ -1,0 +1,176 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createWorkerHandler, createJwt, verifyJwt } from '../src/index.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const schemaSql = fs.readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8');
+
+function createMockD1() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(schemaSql);
+  return {
+    prepare(sql) {
+      let args = [];
+      const api = {
+        bind(...params) { args = params; return api; },
+        async first() { return db.prepare(sql).get(...args) || null; },
+        async all() { return { results: db.prepare(sql).all(...args) }; },
+        async run() {
+          const info = db.prepare(sql).run(...args);
+          return { meta: { changes: Number(info.changes || 0), last_row_id: Number(info.lastInsertRowid || 0) } };
+        }
+      };
+      return api;
+    }
+  };
+}
+
+function createMockAssets() {
+  const pubDir = path.resolve(__dirname, '..', '..', 'portal', 'public');
+  return {
+    async fetch(req) {
+      const u = new URL(req.url);
+      const fp = path.join(pubDir, u.pathname.replace(/^\/+/, ''));
+      if (!fs.existsSync(fp)) return new Response('Not found', { status: 404 });
+      const ct = fp.endsWith('.html') ? 'text/html; charset=utf-8' : 'image/png';
+      return new Response(fs.readFileSync(fp), { status: 200, headers: { 'Content-Type': ct } });
+    }
+  };
+}
+
+test('Worker WebCrypto JWT roundtrip and tampering rejection', async () => {
+  const tok = await createJwt({ sub: 'u1', email: 'a@gmail.com' }, 'cf-secret-123', 60);
+  const ok = await verifyJwt(tok, 'cf-secret-123');
+  assert.equal(ok.sub, 'u1');
+  assert.equal(await verifyJwt(tok + 'z', 'cf-secret-123'), null);
+  assert.equal(await verifyJwt(tok, 'bad-secret'), null);
+});
+
+test('Cloudflare Worker + D1 full OAuth, downloads, heartbeat, blocking & admin CSV flow', async () => {
+  const worker = createWorkerHandler({
+    exchangeGoogle: async ({ code }) => ({
+      provider: 'google',
+      providerUserId: `g-${code}`,
+      email: code === 'admin' ? 'boss@gmail.com' : 'cust@gmail.com',
+      name: code === 'admin' ? 'Boss' : 'Customer',
+      avatarUrl: ''
+    }),
+    exchangeGitHub: async ({ code }) => ({
+      provider: 'github',
+      providerUserId: `gh-${code}`,
+      email: 'dev@users.noreply.github.com',
+      name: 'Dev User',
+      avatarUrl: ''
+    })
+  });
+
+  const env = {
+    DB: createMockD1(),
+    ASSETS: createMockAssets(),
+    BASE_URL: 'https://talently.example.workers.dev',
+    SESSION_SECRET: 'cf-unit-test-secret-abc',
+    ADMIN_EMAILS: 'boss@gmail.com',
+    ADMIN_ACCESS_KEY: 'cf-admin-key',
+    GOOGLE_CLIENT_ID: 'gid',
+    GOOGLE_CLIENT_SECRET: 'gsec',
+    GITHUB_CLIENT_ID: 'ghid',
+    GITHUB_CLIENT_SECRET: 'ghsec',
+    WIN_EXE_URL: 'https://releases.example.com/Talently-AI-setup.exe',
+    MAC_DMG_URL: 'https://releases.example.com/Talently-AI.dmg'
+  };
+
+  // Static pages served via ASSETS binding
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/'), env)).status, 200);
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/admin'), env)).status, 200);
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/assets/talently-logo.png'), env)).status, 200);
+
+  // Admin API blocked when logged out
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/overview'), env)).status, 401);
+
+  // Google desktop OAuth loopback flow
+  const gStart = await worker.fetch(new Request('https://talently.example.workers.dev/auth/google?flow=desktop&desktop_port=51234&desktop_state=st1'), env);
+  assert.equal(gStart.status, 302);
+  const gState = new URL(gStart.headers.get('location')).searchParams.get('state');
+  const gCb = await worker.fetch(new Request(`https://talently.example.workers.dev/auth/google/callback?code=cust&state=${encodeURIComponent(gState)}`), env);
+  assert.equal(gCb.status, 302);
+  const deskCb = new URL(gCb.headers.get('location'));
+  assert.equal(deskCb.searchParams.get('email'), 'cust@gmail.com');
+  const custToken = deskCb.searchParams.get('token');
+  assert.ok(custToken);
+
+  // CSRF replay blocked
+  assert.equal((await worker.fetch(new Request(`https://talently.example.workers.dev/auth/google/callback?code=cust&state=${encodeURIComponent(gState)}`), env)).status, 400);
+
+  // GitHub web login
+  const ghStart = await worker.fetch(new Request('https://talently.example.workers.dev/auth/github?flow=web&next=/'), env);
+  const ghState = new URL(ghStart.headers.get('location')).searchParams.get('state');
+  const ghCb = await worker.fetch(new Request(`https://talently.example.workers.dev/auth/github/callback?code=dev&state=${encodeURIComponent(ghState)}`), env);
+  assert.equal(ghCb.status, 302);
+  const devCookie = ghCb.headers.get('set-cookie').split(';')[0];
+
+  // Tracked downloads
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/download/windows-exe'), env)).status, 302);
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/download/windows-exe', {
+    headers: { Authorization: `Bearer ${custToken}` }
+  }), env)).status, 302);
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/download/mac-dmg', {
+    headers: { Cookie: devCookie }
+  }), env)).status, 302);
+
+  // Admin key login + overview
+  const admLogin = await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ accessKey: 'cf-admin-key' })
+  }), env);
+  assert.equal(admLogin.status, 200);
+  const admCookie = admLogin.headers.get('set-cookie').split(';')[0];
+
+  const ov = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/overview', {
+    headers: { Cookie: admCookie }
+  }), env)).json();
+  assert.equal(ov.totalDownloads, 3);
+  assert.equal(ov.googleUsers, 1);
+  assert.equal(ov.githubUsers, 1);
+
+  // Release config update triggers forceUpdate on desktop heartbeat
+  await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/config', {
+    method: 'PUT',
+    headers: { Cookie: admCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ latestVersion: '2.2.0', minRequiredVersion: '2.1.0' })
+  }), env);
+
+  const hb = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/heartbeat', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${custToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ appVersion: '2.0.0', os: 'windows' })
+  }), env)).json();
+  assert.equal(hb.updateInfo.updateAvailable, true);
+  assert.equal(hb.updateInfo.forceUpdate, true);
+
+  // Block user -> 403 heartbeat
+  const { users } = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/users?provider=google', {
+    headers: { Cookie: admCookie }
+  }), env)).json();
+  await worker.fetch(new Request(`https://talently.example.workers.dev/api/admin/users/${users[0].id}`, {
+    method: 'PATCH',
+    headers: { Cookie: admCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'blocked' })
+  }), env);
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/heartbeat', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${custToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ appVersion: '2.0.0', os: 'windows' })
+  }), env)).status, 403);
+
+  // CSV export works
+  const csv = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/export/users.csv', {
+    headers: { Cookie: admCookie }
+  }), env)).text();
+  assert.ok(csv.includes('cust@gmail.com'));
+  assert.ok(csv.includes('dev@users.noreply.github.com'));
+});

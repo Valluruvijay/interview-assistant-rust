@@ -1,0 +1,34 @@
+name = "talently-ai-portal"
+main = "src/index.js"
+compatibility_date = "2026-06-01"
+
+[assets]
+directory = "../portal/public"
+binding = "ASSETS"
+html_handling = "none"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "talently-ai-db"
+# Run `npx wrangler d1 create talently-ai-db` and paste the returned UUID below
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[vars]
+# Optional: set after first deploy if different from request origin
+BASE_URL = ""
+# Comma-separated Gmail / GitHub admin emails allowed into /admin
+ADMIN_EMAILS = ""
+LATEST_VERSION = "2.0.0"
+MIN_REQUIRED_VERSION = "2.0.0"
+# Direct download URLs (GitHub Release / Cloudflare R2 / S3)
+WIN_EXE_URL = ""
+WIN_MSI_URL = ""
+MAC_DMG_URL = ""
+
+# Set secrets via CLI (NEVER put secrets in this file):
+#   npx wrangler secret put SESSION_SECRET
+#   npx wrangler secret put ADMIN_ACCESS_KEY
+#   npx wrangler secret put GOOGLE_CLIENT_ID
+#   npx wrangler secret put GOOGLE_CLIENT_SECRET
+#   npx wrangler secret put GITHUB_CLIENT_ID
+#   npx wrangler secret put GITHUB_CLIENT_SECRET

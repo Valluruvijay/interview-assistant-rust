@@ -1,0 +1,14 @@
+{
+  "name": "talently-ai-portal-cf",
+  "version": "1.0.0",
+  "description": "Talently AI Cloudflare Workers + D1 SQLite Auth, Downloads, Updates & Admin Portal",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/worker.test.js",
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy",
+    "d1:init:remote": "npx wrangler d1 execute talently-ai-db --remote --file=./schema.sql",
+    "d1:init:local": "npx wrangler d1 execute talently-ai-db --local --file=./schema.sql"
+  }
+}
