@@ -382,21 +382,29 @@ pub async fn export_session_to_path(session: InterviewSession, dest_path: &Path)
 }
 
 pub fn open_file_in_os(path: &Path) {
-    #[cfg(windows)]
+    #[cfg(test)]
     {
-        let mut cmd = std::process::Command::new("cmd");
-        cmd.args(["/C", "start", "", &path.to_string_lossy()]);
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000);
-        let _ = cmd.spawn();
+        let _ = path;
+        return;
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(not(test))]
     {
-        let _ = std::process::Command::new("open").arg(path).spawn();
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+        #[cfg(windows)]
+        {
+            let mut cmd = std::process::Command::new("cmd");
+            cmd.args(["/C", "start", "", &path.to_string_lossy()]);
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+            let _ = cmd.spawn();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open").arg(path).spawn();
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+        }
     }
 }
 
