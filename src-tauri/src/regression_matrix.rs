@@ -1731,6 +1731,8 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(admin_html.contains("id=\"kpiActiveNow\""));
     assert!(admin_html.contains("id=\"showAdminsToggle\""));
     assert!(ctrl_html.contains("desktopHeartbeatTimer"));
+    let tauri_conf = std::fs::read_to_string(root.join("src-tauri").join("tauri.conf.json")).unwrap();
+    assert!(tauri_conf.contains("\"publisher\": \"AI Evaluations\""));
 
     let (dx1, dy1, dw1, dh1) = crate::compute_webcam_dot_bounds(0, 0, 1920, 1.0);
     assert_eq!(dw1, dh1);
