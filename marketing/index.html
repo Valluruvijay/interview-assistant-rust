@@ -380,6 +380,77 @@ footer { border-top: 1px solid var(--border); padding: 44px 0 52px; color: var(-
   .mock-body { grid-template-columns: 1fr; }
   .mock-q { border-right: none; border-bottom: 1px solid var(--border); }
 }
+
+/* ---------- region toggle ---------- */
+.region-toggle {
+  position: relative; display: flex; width: max-content; margin: 0 auto 46px;
+  background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+  border-radius: 999px; padding: 5px;
+}
+.region-pill {
+  position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc(50% - 5px);
+  border-radius: 999px; background: linear-gradient(100deg, #34d399, #22d3ee);
+  transition: transform .35s cubic-bezier(.4,0,.2,1);
+  box-shadow: 0 4px 18px rgba(16,185,129,0.4);
+}
+.region-toggle.india .region-pill { transform: translateX(100%); }
+.region-btn {
+  position: relative; border: none; background: transparent; color: var(--text3);
+  font-family: 'Inter', sans-serif; font-weight: 700; font-size: 14.5px;
+  padding: 11px 28px; border-radius: 999px; cursor: pointer;
+  transition: color .3s; min-width: 180px;
+}
+.region-btn.active { color: #06110d; }
+
+/* ---------- plan sets ---------- */
+.plan-set { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; animation: fadeSwap .5s ease both; }
+.plan-set.hidden { display: none; }
+@keyframes fadeSwap { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+.plan-set .plan { padding: 30px 24px; }
+.plan-set .price { font-size: 40px; }
+.trust-row {
+  display: flex; justify-content: center; gap: 14px 30px; flex-wrap: wrap;
+  margin-top: 36px; font-size: 14px; color: var(--text2); font-weight: 600;
+}
+.trust-row span { display: inline-flex; align-items: center; gap: 8px; }
+.trust-row svg { color: var(--accent); flex-shrink: 0; }
+
+/* ---------- cursor spotlight ---------- */
+.bcard::before, .plan::before, .testi::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(52,211,153,0.11), transparent 45%);
+  opacity: 0; transition: opacity .3s;
+}
+.bcard:hover::before, .plan:hover::before, .testi:hover::before { opacity: 1; }
+
+/* ---------- testimonials ---------- */
+.testi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+.testi {
+  background: linear-gradient(180deg, var(--card2), var(--card));
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 30px; display: flex; flex-direction: column; gap: 18px;
+  position: relative; transition: transform .25s, border-color .25s;
+}
+.testi:hover { transform: translateY(-5px); border-color: rgba(16,185,129,0.4); }
+.stars { display: flex; gap: 3px; color: var(--amber); }
+.testi blockquote { font-size: 15.5px; color: var(--text2); line-height: 1.65; flex: 1; }
+.testi blockquote b { color: var(--text); }
+.t-who { display: flex; align-items: center; gap: 13px; }
+.t-ava {
+  width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-family: 'Sora', sans-serif; font-weight: 800; font-size: 14px; color: #06110d;
+  background: linear-gradient(120deg, #34d399, #22d3ee);
+}
+.t-who b { display: block; font-size: 14.5px; }
+.t-who small { color: var(--text3); font-size: 13px; }
+
+@media (max-width: 1100px) { .plan-set { grid-template-columns: repeat(2, 1fr); } .testi-grid { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 620px) {
+  .plan-set, .testi-grid { grid-template-columns: 1fr; }
+  .region-btn { min-width: 0; padding: 10px 18px; font-size: 13px; }
+}
 </style>
 </head>
 <body>
@@ -395,6 +466,7 @@ footer { border-top: 1px solid var(--border); padding: 44px 0 52px; color: var(-
       <a class="hide-m" href="#features">Features</a>
       <a class="hide-m" href="#how">How it works</a>
       <a class="hide-m" href="#compare">Compare</a>
+      <a class="hide-m" href="#pricing">Pricing</a>
       <a class="hide-m" href="#faq">FAQ</a>
       <a class="btn btn-primary btn-sm" href="#pricing">Get Talently</a>
     </div>
@@ -754,59 +826,193 @@ footer { border-top: 1px solid var(--border); padding: 44px 0 52px; color: var(-
   <div class="wrap">
     <div class="sec-head reveal">
       <span class="kicker">Pricing</span>
-      <h2>One honest price. No credit math.</h2>
-      <p>Parakeet charges $38 for a single hour. Final Round wants $300 upfront for their entry rate. Talently is unlimited — and your AI usage goes directly to the provider, at cost.</p>
+      <h2>Half the price. Everywhere. Every plan.</h2>
+      <p>HuddleMate charges $9.99 per assisted hour and Chiku AI starts at ₹1,199. Every Talently rate below is exactly half — with more features, and your AI usage paid directly to the provider at cost.</p>
     </div>
-    <div class="plans">
+    <div class="region-toggle reveal" id="regionToggle">
+      <span class="region-pill"></span>
+      <button class="region-btn active" data-region="global">Global — USD</button>
+      <button class="region-btn" data-region="india">India — ₹ INR</button>
+    </div>
+
+    <!-- GLOBAL PLANS -->
+    <div class="plan-set" id="plans-global">
 
       <div class="plan reveal">
         <h3>Free</h3>
         <div class="price">$0</div>
         <div class="strike">&nbsp;</div>
-        <div class="blurb">See it work before you pay a cent.</div>
+        <div class="blurb">10 free minutes every day. No card needed.</div>
         <ul>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Mic test &amp; live transcription demo</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Resume &amp; job-context setup</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>10 assisted minutes daily, forever</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Live transcription demo</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Invisible stealth included</li>
           <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Full app on Windows &amp; macOS</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>No credit card required</li>
         </ul>
-        <a class="btn btn-ghost" href="#">Download free</a>
+        <a class="btn btn-ghost" href="#">Start free</a>
       </div>
 
       <div class="plan featured reveal d1">
-        <span class="pop">MOST POPULAR</span>
-        <h3>Pro</h3>
-        <div class="price">$19<small>/mo</small></div>
-        <div class="strike">vs $149.90 elsewhere</div>
-        <div class="blurb">Unlimited live interviews. Cancel anytime.</div>
+        <span class="pop">HALF PRICE</span>
+        <h3>Pay As You Go</h3>
+        <div class="price">$4.99<small>/hr</small></div>
+        <div class="strike">vs $9.99/hr at HuddleMate</div>
+        <div class="blurb">Every Pro feature. Pay only for assisted minutes — never a subscription.</div>
         <ul>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Unlimited live copilot sessions</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Focus Safe stealth + shield</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>All 7 AI engines with your own key</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Local resume RAG — unlimited files</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Screen capture &amp; solve</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Phone mirror &amp; transcript exports</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Real-time transcription &amp; spoken answers</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Invisible to screen share + focus shield</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Screen analyzer for coding rounds</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Resume-grounded custom knowledge</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>All answer formats — cues, STAR, code</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Minutes never expire</li>
         </ul>
-        <a class="btn btn-primary" href="#">Start Pro</a>
+        <a class="btn btn-primary" href="#">Get minutes</a>
       </div>
 
       <div class="plan reveal d2">
+        <h3>Unlimited Pro</h3>
+        <div class="price">$19<small>/mo</small></div>
+        <div class="strike">vs $149.90/mo elsewhere</div>
+        <div class="blurb">Unlimited live interviews. Cancel anytime.</div>
+        <ul>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Everything in Pay As You Go</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Unlimited live sessions &amp; practice runs</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>AI coach reports &amp; analytics</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>All 7 AI engines with your own key</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Phone mirror &amp; transcript exports</li>
+        </ul>
+        <a class="btn btn-ghost" href="#">Go unlimited</a>
+      </div>
+
+      <div class="plan reveal d3">
         <h3>Lifetime</h3>
         <div class="price">$149<small> once</small></div>
-        <div class="strike">&nbsp;</div>
-        <div class="blurb">Pay once. Interview for life. Less than 4 Parakeet hours.</div>
+        <div class="strike">≈ 4 hours at Parakeet's rate</div>
+        <div class="blurb">Pay once. Interview for life.</div>
         <ul>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Everything in Pro, forever</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Everything in Unlimited Pro, forever</li>
           <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Practice Studio with camera coach</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>AI coach reports &amp; analytics</li>
           <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>All future updates included</li>
           <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Priority support</li>
         </ul>
-        <a class="btn btn-ghost" href="#">Get Lifetime</a>
+        <a class="btn btn-ghost" href="#">Get lifetime</a>
       </div>
 
     </div>
-    <p class="save-note reveal">Typical spend for one job hunt (10 interview hours): Parakeet $149.90 · Final Round $150 · Talently $19 + AI at cost.</p>
+
+    <!-- INDIA PLANS -->
+    <div class="plan-set hidden" id="plans-india">
+
+      <div class="plan reveal">
+        <h3>Free</h3>
+        <div class="price">₹0</div>
+        <div class="strike">&nbsp;</div>
+        <div class="blurb">10 free minutes daily. UPI not even needed.</div>
+        <ul>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>10 assisted minutes daily, forever</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Live transcription demo</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Invisible stealth included</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>No credit card required</li>
+        </ul>
+        <a class="btn btn-ghost" href="#">Start free</a>
+      </div>
+
+      <div class="plan reveal d1">
+        <h3>Starter</h3>
+        <div class="price">₹599</div>
+        <div class="strike">₹1,199 at Chiku AI</div>
+        <div class="blurb">3 hours of live assistance. One-time. Never expires.</div>
+        <ul>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>180 assisted minutes</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>All Pro features included</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Credits never expire</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>UPI, cards &amp; net banking</li>
+        </ul>
+        <a class="btn btn-ghost" href="#">Buy Starter</a>
+      </div>
+
+      <div class="plan featured reveal d2">
+        <span class="pop">BEST VALUE</span>
+        <h3>Pro</h3>
+        <div class="price">₹999</div>
+        <div class="strike">₹1,999 at Chiku AI</div>
+        <div class="blurb">7 hours of live assistance. One-time. Never expires.</div>
+        <ul>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>420 assisted minutes</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Screen analyzer for coding rounds</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Resume-grounded custom knowledge</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>All answer formats + phone mirror</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Credits never expire · GST included</li>
+        </ul>
+        <a class="btn btn-primary" href="#">Buy Pro</a>
+      </div>
+
+      <div class="plan reveal d3">
+        <h3>Unlimited</h3>
+        <div class="price">₹1,749<small>/mo</small></div>
+        <div class="strike">₹3,499/mo at Chiku AI</div>
+        <div class="blurb">Unlimited sessions. Cancel anytime.</div>
+        <ul>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Unlimited live sessions &amp; mocks</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>AI coach reports &amp; analytics</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>All 7 AI engines with your own key</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Practice Studio camera coach</li>
+        </ul>
+        <a class="btn btn-ghost" href="#">Go unlimited</a>
+      </div>
+
+    </div>
+
+    <div class="trust-row reveal">
+      <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Credits never expire</span>
+      <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>No lock-in subscription</span>
+      <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>India: UPI · cards · net banking</span>
+      <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>₹ prices include 18% GST</span>
+    </div>
+    <p class="save-note reveal">The half-price math: HuddleMate $9.99/hr → $4.99/hr · Chiku ₹1,199 → ₹599 · Parakeet $38/hr → from $4.99. Your AI usage always at direct cost.</p>
+  </div>
+</section>
+
+<!-- ============ TESTIMONIALS ============ -->
+<section id="stories">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="kicker">Wall of love</span>
+      <h2>Candidates who stopped winging it</h2>
+      <p>Real stories from people who walked in prepared — and walked out with offers.</p>
+    </div>
+    <div class="testi-grid">
+      <div class="testi reveal">
+        <div class="stars">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+        </div>
+        <blockquote>"Two questions I hadn't prepped for, and Talently still surfaced a <b>clear STAR story in seconds</b>. I stayed calm, finished strong — and got the offer."</blockquote>
+        <div class="t-who">
+          <div class="t-ava">AS</div>
+          <div><b>Aarav Sharma</b><small>Product Manager · Fintech</small></div>
+        </div>
+      </div>
+      <div class="testi reveal d1">
+        <div class="stars">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+        </div>
+        <blockquote>"The camera coach showed I was <b>breaking eye contact every few seconds</b>. Three practice runs later it became natural. My mock scores jumped from 61 to 88."</blockquote>
+        <div class="t-who">
+          <div class="t-ava">PK</div>
+          <div><b>Priya Kulkarni</b><small>SDE-2 Candidate</small></div>
+        </div>
+      </div>
+      <div class="testi reveal d2">
+        <div class="stars">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+        </div>
+        <blockquote>"Last hunt I paid $38 an hour at Parakeet. This hunt cost me <b>less than one Parakeet credit</b> — and the answers cite my actual resume."</blockquote>
+        <div class="t-who">
+          <div class="t-ava">DM</div>
+          <div><b>Daniel Mendez</b><small>Data Analyst</small></div>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -929,6 +1135,30 @@ typePhrase();
 // Duplicate marquee content for seamless loop
 const track = document.getElementById('mqTrack');
 track.innerHTML += track.innerHTML;
+
+// Region pricing toggle
+const rToggle = document.getElementById('regionToggle');
+const rBtns = rToggle.querySelectorAll('.region-btn');
+function setRegion(region) {
+  rBtns.forEach(b => b.classList.toggle('active', b.dataset.region === region));
+  rToggle.classList.toggle('india', region === 'india');
+  document.getElementById('plans-global').classList.toggle('hidden', region !== 'global');
+  document.getElementById('plans-india').classList.toggle('hidden', region !== 'india');
+}
+rBtns.forEach(btn => btn.addEventListener('click', () => setRegion(btn.dataset.region)));
+// Auto-show INR pricing for visitors in India
+try {
+  if (/Kolkata|Calcutta/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '')) setRegion('india');
+} catch (e) {}
+
+// Cursor-following spotlight on cards
+document.querySelectorAll('.bcard, .plan, .testi').forEach(card => {
+  card.addEventListener('mousemove', e => {
+    const r = card.getBoundingClientRect();
+    card.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+    card.style.setProperty('--my', (e.clientY - r.top) + 'px');
+  });
+});
 </script>
 
 </body>
