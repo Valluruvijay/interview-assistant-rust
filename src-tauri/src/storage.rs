@@ -45,6 +45,7 @@ impl StorageManager {
             .ok()
             .and_then(|s| serde_json::from_str::<AppSettings>(&s).ok())
             .unwrap_or_default();
+        enforce_fixed_stealth_defaults(&mut settings);
 
         // Automatically import missing API keys from existing Electron config (`%APPDATA%\interviewai-pro\settings.json`)
         if let Some(legacy_path) = find_electron_settings_path(app_data_root) {
@@ -135,7 +136,8 @@ impl StorageManager {
         if let (Some(base_obj), Some(patch_obj)) = (merged.as_object_mut(), patch.as_object()) {
             merge_json_objects(base_obj, patch_obj);
         }
-        let next: AppSettings = serde_json::from_value(merged).map_err(|e| e.to_string())?;
+        let mut next: AppSettings = serde_json::from_value(merged).map_err(|e| e.to_string())?;
+        enforce_fixed_stealth_defaults(&mut next);
         *guard = next.clone();
         drop(guard);
 
@@ -144,7 +146,8 @@ impl StorageManager {
         Ok(next)
     }
 
-    pub fn save_full_settings(&self, next: AppSettings) -> Result<(), String> {
+    pub fn save_full_settings(&self, mut next: AppSettings) -> Result<(), String> {
+        enforce_fixed_stealth_defaults(&mut next);
         {
             let mut guard = self.settings.lock().map_err(|e| e.to_string())?;
             *guard = next.clone();
@@ -462,6 +465,12 @@ fn merge_json_objects(base: &mut Map<String, Value>, patch: &Map<String, Value>)
             }
         }
     }
+}
+
+pub fn enforce_fixed_stealth_defaults(settings: &mut AppSettings) {
+    settings.anti_tab_switch_shield = true;
+    settings.hide_taskbar_in_setup = true;
+    settings.launch_to_logo = true;
 }
 
 pub fn build_session_name(company: &str, iso_date: &str) -> String {

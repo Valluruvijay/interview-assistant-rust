@@ -66,7 +66,6 @@ pub struct AppState {
     pub overlay_collapsed: AtomicBool,
     pub overlay_pre_collapse_bounds: Mutex<(i32, i32, u32, u32)>,
     pub overlay_ghost_hidden: AtomicBool,
-    pub overlay_click_through: AtomicBool,
     pub overlay_follow_up: AtomicBool,
     pub preferred_ip: Mutex<Option<String>>,
     pub active_practice_question: Mutex<(String, Vec<String>)>,
@@ -145,12 +144,11 @@ fn sync_mobile_settings(state: &AppState, s: &AppSettings) {
 fn apply_overlay_win32_state(app: &AppHandle, state: &AppState, s: &AppSettings) {
     if let Some(overlay) = app.get_webview_window("overlay") {
         apply_content_protection(&overlay);
-        set_overlay_no_activate(&overlay, s.anti_tab_switch_shield);
+        // Fixed backend stealth defaults: never steal focus; click-through disabled (ghost hide still uses Ctrl+Shift+H).
+        set_overlay_no_activate(&overlay, true);
         let ghost = state.overlay_ghost_hidden.load(Ordering::Relaxed);
-        let ct = state.overlay_click_through.load(Ordering::Relaxed);
         let effective_opacity = if ghost { 0.0 } else { s.opacity };
-        let effective_ct = ghost || ct;
-        set_overlay_opacity_and_clickthrough(&overlay, effective_opacity, effective_ct);
+        set_overlay_opacity_and_clickthrough(&overlay, effective_opacity, ghost);
     }
     if let Some(control) = app.get_webview_window("control") {
         apply_content_protection(&control);
@@ -352,7 +350,6 @@ fn anchor_control_top_center(win: &tauri::WebviewWindow) {
 fn show_control_window(app: &AppHandle) {
     if let Some(ctrl) = app.get_webview_window("control") {
         let st = app.state::<AppState>();
-        let hide_tb = st.storage.get_settings().hide_taskbar_in_setup;
         if st.overlay_collapsed.load(Ordering::Relaxed) {
             if let Some(ov) = app.get_webview_window("overlay") {
                 let _ = ov.hide();
@@ -361,8 +358,8 @@ fn show_control_window(app: &AppHandle) {
             let _ = app.emit("overlay-visibility-changed", json!({ "visible": false }));
         }
         let _ = ctrl.hide();
-        set_window_taskbar_hidden(&ctrl, hide_tb);
-        let _ = ctrl.set_skip_taskbar(hide_tb);
+        set_window_taskbar_hidden(&ctrl, true);
+        let _ = ctrl.set_skip_taskbar(true);
         let _ = ctrl.unminimize();
         fit_window_to_work_area(&ctrl, 510.0, 760.0);
         anchor_control_top_center(&ctrl);
@@ -434,12 +431,6 @@ fn update_settings(
         state.ai.warm_provider(&updated.provider);
     }
     apply_overlay_win32_state(&app, &state, &updated);
-    if prev.hide_taskbar_in_setup != updated.hide_taskbar_in_setup {
-        if let Some(ctrl) = app.get_webview_window("control") {
-            set_window_taskbar_hidden(&ctrl, updated.hide_taskbar_in_setup);
-            let _ = ctrl.set_skip_taskbar(updated.hide_taskbar_in_setup);
-        }
-    }
     sync_mobile_settings(&state, &updated);
     let _ = app.emit("settings-updated", &updated);
 
@@ -650,28 +641,16 @@ fn toggle_overlay(app: AppHandle, state: State<AppState>) -> bool {
 }
 
 #[tauri::command]
-fn set_overlay_interactive(app: AppHandle, state: State<AppState>, interactive: bool) {
+fn set_overlay_interactive(app: AppHandle, _state: State<AppState>, interactive: bool) {
     let Some(overlay) = app.get_webview_window("overlay") else {
         return;
     };
-    let s = state.storage.get_settings();
     if interactive {
         set_overlay_no_activate(&overlay, false);
         let _ = overlay.set_focus();
     } else {
-        set_overlay_no_activate(&overlay, s.anti_tab_switch_shield);
+        set_overlay_no_activate(&overlay, true);
     }
-}
-
-#[tauri::command]
-fn set_overlay_click_through(app: AppHandle, state: State<AppState>, enabled: bool) -> bool {
-    state
-        .overlay_click_through
-        .store(enabled, Ordering::Relaxed);
-    let s = state.storage.get_settings();
-    apply_overlay_win32_state(&app, &state, &s);
-    let _ = app.emit("click-through-changed", json!({ "enabled": enabled }));
-    enabled
 }
 
 fn set_overlay_dot_mode(
@@ -2503,7 +2482,6 @@ fn register_global_shortcuts(app: &AppHandle) {
     let specs: &[(&str, &str)] = &[
         ("Ctrl+Shift+H", "toggle-hide"),
         ("Ctrl+Shift+C", "capture-stage"),
-        ("Alt+T", "click-through"),
         ("Alt+A", "answer-pending"),
         ("Alt+X", "reject-or-abort"),
         ("Alt+P", "mic-pause"),
@@ -2561,13 +2539,6 @@ fn register_global_shortcuts(app: &AppHandle) {
                             seq,
                             true,
                         );
-                    }
-                    "click-through" => {
-                        let next = !state.overlay_click_through.load(Ordering::Relaxed);
-                        state.overlay_click_through.store(next, Ordering::Relaxed);
-                        let s = state.storage.get_settings();
-                        apply_overlay_win32_state(app_handle, &state, &s);
-                        let _ = app_handle.emit("click-through-changed", json!({ "enabled": next }));
                     }
                     "answer-pending" => {
                         let picked = state.audio.consume_pending_or_turn(app_handle, &state.mobile);
@@ -2945,7 +2916,6 @@ pub fn run() {
                     settings.overlay_height.unwrap_or(580),
                 )),
                 overlay_ghost_hidden: AtomicBool::new(false),
-                overlay_click_through: AtomicBool::new(false),
                 overlay_follow_up: AtomicBool::new(false),
                 preferred_ip: Mutex::new(None),
                 active_practice_question: Mutex::new((String::new(), Vec::new())),
@@ -2956,10 +2926,8 @@ pub fn run() {
             if let Some(ctrl) = app.get_webview_window("control") {
                 fit_window_to_work_area(&ctrl, 510.0, 760.0);
                 apply_content_protection(&ctrl);
-                if settings.hide_taskbar_in_setup {
-                    set_window_taskbar_hidden(&ctrl, true);
-                    let _ = ctrl.set_skip_taskbar(true);
-                }
+                set_window_taskbar_hidden(&ctrl, true);
+                let _ = ctrl.set_skip_taskbar(true);
                 #[cfg(windows)]
                 {
                     let _ = ctrl.with_webview(|wv| {
@@ -2990,12 +2958,7 @@ pub fn run() {
                         }
                     });
                 }
-                let launch_to_logo = settings.launch_to_logo;
                 anchor_control_top_center(&ctrl);
-                if !launch_to_logo {
-                    let _ = ctrl.show();
-                    let _ = ctrl.set_focus();
-                }
                 let app_ctrl = app.handle().clone();
                 ctrl.on_window_event(move |ev| {
                     if let WindowEvent::CloseRequested { api, .. } = ev {
@@ -3045,7 +3008,7 @@ pub fn run() {
                 }
                 apply_content_protection(&overlay);
                 ensure_window_inside_work_area(&overlay);
-                set_overlay_no_activate(&overlay, settings.anti_tab_switch_shield);
+                set_overlay_no_activate(&overlay, true);
                 set_overlay_opacity_and_clickthrough(&overlay, settings.opacity, false);
 
                 let app_ov = app.handle().clone();
@@ -3059,10 +3022,9 @@ pub fn run() {
             }
 
             set_keep_awake(true);
-            let launch_as_logo = settings.launch_to_logo;
             app.manage(state);
 
-            if launch_as_logo {
+            {
                 let st = app.state::<AppState>();
                 let _ = set_overlay_dot_mode(app.handle(), &st, true);
             }
@@ -3086,7 +3048,6 @@ pub fn run() {
             hide_overlay,
             toggle_overlay,
             set_overlay_interactive,
-            set_overlay_click_through,
             toggle_overlay_collapse,
             expand_overlay_from_dot,
             minimize_to_logo,

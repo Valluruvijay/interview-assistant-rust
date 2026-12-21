@@ -519,7 +519,24 @@ fn contract_ui_commands_args_events_and_mobile_actions_match_rust() {
         !control_html.contains("singleCardToggleApp") && !control_html.contains("Webcam Snap"),
         "control.html must not keep removed singleCardToggleApp or confusing Webcam label"
     );
-    assert!(control_html.contains("snapWebcamPreset"));
+    for removed_look_ctrl in [
+        "shieldToggleApp",
+        "clickThroughToggleApp",
+        "hideTaskbarToggleApp",
+        "launchToLogoToggleApp",
+        "displaySelect",
+        "snapWebcamPreset",
+        "toggleWebcamDotMode",
+        "Alt+T",
+        "Screen Monitor",
+    ] {
+        assert!(
+            !control_html.contains(removed_look_ctrl),
+            "control.html must not expose fixed/removed stealth or monitor control `{removed_look_ctrl}`"
+        );
+    }
+    assert!(!overlay_html.contains("shieldToggleBtn"));
+    assert!(!overlay_html.contains("click-through-changed"));
 
     // Clicking Finish or End Interview must rotate session_id, clear live buffers, and notify Control Console
     assert!(lib_rs.contains("fn finish_interview_session("));
@@ -1667,7 +1684,7 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("stopPracticeOnTabLeave"));
     assert!(ctrl_html.contains("practiceMicVuBar"));
     assert!(ctrl_html.contains("mockStabilityBadge"));
-    assert!(ctrl_html.contains("fit_control_to_screen"));
+    assert!(!ctrl_html.contains("fit_control_to_screen"));
     assert!(!ctrl_html.contains("interviewCameraTrackToggle"));
     assert!(!ctrl_html.contains("liveCamStatusPill"));
     assert!(!ctrl_html.contains("toggleInterviewCameraTracking"));
@@ -1698,10 +1715,12 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(lib_rs.contains("\"Alt+D\""));
     assert!(lib_rs.contains("set_resizable(false)"));
     assert!(lib_rs.contains("set_resizable(true)"));
-    assert!(ctrl_html.contains("id=\"hideTaskbarToggleApp\""));
-    assert!(ctrl_html.contains("id=\"launchToLogoToggleApp\""));
+    assert!(!lib_rs.contains("Alt+T"));
+    assert!(!lib_rs.contains("set_overlay_click_through"));
+    assert!(lib_rs.contains("set_overlay_opacity_and_clickthrough(&overlay, effective_opacity, ghost)"));
+    let defaults = crate::models::AppSettings::default();
+    assert!(defaults.anti_tab_switch_shield && defaults.hide_taskbar_in_setup && defaults.launch_to_logo);
     assert!(ctrl_html.contains("minimize_to_logo"));
-    assert!(ctrl_html.contains("toggleWebcamDotMode"));
     assert!(ctrl_html.contains("close-red"));
     assert!(ov_html.contains("id=\"webcamDotBtn\""));
     assert!(ov_html.contains("on_logo_clicked"));

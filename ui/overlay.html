@@ -677,7 +677,6 @@
       <button class="capture-btn" onclick="captureScreen()" title="Capture screen & hold popup">📸 Screen</button>
       <button class="capture-btn" onclick="captureAndSolveNow()" title="Capture screen & answer right away (Alt+S)">⚡ Solve Now</button>
       <button class="capture-btn active" id="overlayAutoSendBtn" onclick="toggleAutoSendOverlay()">Auto: ON</button>
-      <button class="capture-btn active" id="shieldToggleBtn" onclick="toggleShieldOverlay()">🛡️ Focus Safe: ON</button>
       <button class="capture-btn" onclick="clearChatOverlay()">🧹 Clear</button>
       <button class="end-btn" onclick="endInterview()">⏹ Finish</button>
     </div>
@@ -709,7 +708,6 @@ const OVERLAY_MODELS = [
 
 let settings = {};
 let qaCount = 0;
-let clickThroughOn = false;
 let shieldOn = true;
 let activePairEl = null;
 let focusedPairEl = null;
@@ -826,9 +824,7 @@ function applySettingsToUi(s) {
   $('overlayOpacitySlider').value = pct;
   $('overlayOpacityVal').textContent = pct + '%';
 
-  shieldOn = s.antiTabSwitchShield !== false;
-  $('shieldToggleBtn').textContent = shieldOn ? '🛡️ Focus Safe: ON' : '🛡️ Focus Safe: OFF';
-  $('shieldToggleBtn').classList.toggle('active', shieldOn);
+  shieldOn = true;
 
   const auto = s.autoSend !== false;
   $('overlayAutoSendBtn').textContent = auto ? 'Auto: ON' : 'Auto: OFF';
@@ -974,11 +970,6 @@ function clearStagedShots() {
 function toggleAutoSendOverlay() {
   const next = !(settings.autoSend !== false);
   invoke('update_settings', { patch: { autoSend: next } }).catch(() => {});
-}
-
-function toggleShieldOverlay() {
-  const next = !shieldOn;
-  invoke('update_settings', { patch: { antiTabSwitchShield: next } }).catch(() => {});
 }
 
 function setAnswerDepth(depth) {
@@ -1498,11 +1489,6 @@ async function initOverlay() {
       focusPair(pairs[idx], false);
       suppressCardNotify = false;
     }
-  });
-
-  await listen('click-through-changed', (e) => {
-    clickThroughOn = !!e.payload?.enabled;
-    showToast(clickThroughOn ? '👻 Click-Through ON' : '👆 Click-Through OFF');
   });
 
   await listen('ghost-mode-changed', (e) => {

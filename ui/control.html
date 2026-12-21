@@ -1202,33 +1202,6 @@
             <input type="range" id="appFontSlider" min="11" max="20" value="13" oninput="changeAppFontSize(this.value)">
           </div>
         </div>
-        <label class="toggle-row">
-          <span>Don't Steal Focus When Clicking Overlay</span>
-          <label class="switch"><input type="checkbox" id="shieldToggleApp" onchange="savePatch({ antiTabSwitchShield: this.checked })"><span class="slider"></span></label>
-        </label>
-        <label class="toggle-row">
-          <span>Click Through Window Behind (Alt+T)</span>
-          <label class="switch"><input type="checkbox" id="clickThroughToggleApp" onchange="invoke('set_overlay_click_through', { enabled: this.checked })"><span class="slider"></span></label>
-        </label>
-        <label class="toggle-row">
-          <span>Hide App from Taskbar &amp; Alt+Tab <span style="color:var(--text3); font-size:10.5px;">(Logo mode · Ctrl+Shift+M)</span></span>
-          <label class="switch"><input type="checkbox" id="hideTaskbarToggleApp" onchange="savePatch({ hideTaskbarInSetup: this.checked })"><span class="slider"></span></label>
-        </label>
-        <label class="toggle-row">
-          <span>Launch Directly as Floating Camera Logo <span style="color:var(--text3); font-size:10.5px;">(Click logo to open card)</span></span>
-          <label class="switch"><input type="checkbox" id="launchToLogoToggleApp" onchange="savePatch({ launchToLogo: this.checked })"><span class="slider"></span></label>
-        </label>
-        <div class="col">
-          <label class="lbl">Screen Monitor</label>
-          <div class="row">
-            <select id="displaySelect"></select>
-            <button class="btn btn-sm" onclick="refreshDisplays()">↻</button>
-            <button class="btn btn-primary btn-sm" onclick="moveOverlayDisplay()">Move Here</button>
-            <button class="btn btn-sm" onclick="snapWebcamPreset()" title="Align Answer Window top-center under camera">📌 Top-Center</button>
-            <button class="btn btn-sm" onclick="invoke('fit_control_to_screen')" title="Auto-fit window inside screen above taskbar">⛶ Fit</button>
-            <button class="btn btn-sm" onclick="toggleWebcamDotMode()" title="Minimize to floating camera logo (Alt+D)">↑ Logo Mode</button>
-          </div>
-        </div>
       </div>
 
       <div class="card">
@@ -1288,7 +1261,6 @@
             <kbd>Alt+A</kbd><span>Answer Waiting Question Now</span>
             <kbd>Alt+X</kbd><span>Skip Waiting Question or Stop Answer</span>
             <kbd>Alt+P</kbd><span>Mute / Resume Microphone</span>
-            <kbd>Alt+T</kbd><span>Toggle Click-Through Window</span>
             <kbd>Ctrl+Shift+M</kbd><span>Show / Hide Control Console</span>
             <kbd>Alt+Up / Alt+Down</kbd><span>Scroll Answer Without Moving Mouse</span>
             <kbd>Ctrl+Alt+Left / Right</kbd><span>Switch Previous / Next Q&amp;A Card</span>
@@ -1577,7 +1549,6 @@ function switchTab(name, btn) {
   if (name === 'practice') {
     updatePracticeStudioVisibility(settings);
   } else if (name === 'look') {
-    refreshDisplays();
     loadSessions();
   } else if (name === 'analytics') {
     refreshAnalyticsView();
@@ -1777,9 +1748,6 @@ function syncUiFromSettings(s) {
   const fs = s.fontSize ?? 13;
   $('appFontSlider').value = fs;
   $('appFontLbl').textContent = fs + ' px';
-  $('shieldToggleApp').checked = s.antiTabSwitchShield !== false;
-  if ($('hideTaskbarToggleApp')) $('hideTaskbarToggleApp').checked = s.hideTaskbarInSetup !== false;
-  if ($('launchToLogoToggleApp')) $('launchToLogoToggleApp').checked = s.launchToLogo !== false;
   syncAuthGateUi(s);
 
   updateReadinessPills(s);
@@ -2415,33 +2383,6 @@ function changeAppFontSize(val) {
   clearTimeout(appFsTimer);
   appFsTimer = setTimeout(() => savePatch({ fontSize: Number(val) }), 80);
 }
-async function refreshDisplays() {
-  const list = await invoke('list_displays');
-  const sel = $('displaySelect');
-  sel.innerHTML = '';
-  (list || []).forEach(d => {
-    const o = document.createElement('option');
-    o.value = d.index;
-    o.textContent = `${d.label} (${d.width}x${d.height})`;
-    sel.appendChild(o);
-  });
-}
-function moveOverlayDisplay() {
-  const idx = Number($('displaySelect').value || 0);
-  invoke('move_overlay_to_display', { displayIndex: idx }).then(() => {
-    setStatus('Moved Answer Window to Display ' + (idx + 1));
-  }).catch(e => setStatus('Move error: ' + e));
-}
-function snapWebcamPreset() {
-  invoke('snap_overlay_webcam').then(() => {
-    setStatus('Aligned Answer Window top-center');
-  }).catch(e => setStatus('Top-center align error: ' + e));
-}
-function toggleWebcamDotMode() {
-  invoke('minimize_to_logo').then(() => {
-    setStatus('Minimized to floating Camera Logo (Click logo or Alt+D to open)');
-  }).catch(e => setStatus('Logo mode error: ' + e));
-}
 
 let pendingPortalUpdateUrl = '';
 let updaterPhase = ''; // '', 'downloading', 'ready', 'installing', 'error'
@@ -2774,7 +2715,6 @@ async function initControl() {
   }
   refreshAudioDevices();
   await refreshDocSummaries();
-  refreshDisplays();
   refreshVisionModelsStatus();
 
   await listen('updater-status', (e) => applyUpdaterBanner(e.payload));
@@ -2849,9 +2789,6 @@ async function initControl() {
   await listen('pending-cleared', () => { $('livePendingBox').style.display = 'none'; });
   await listen('pending-rejected', () => { $('livePendingBox').style.display = 'none'; });
   await listen('ai-status', (e) => setStatus(String(e.payload || '')));
-  await listen('click-through-changed', (e) => {
-    $('clickThroughToggleApp').checked = !!e.payload?.enabled;
-  });
   await listen('overlay-visibility-changed', (e) => {
     const vis = !!e.payload?.visible;
     $('overlayToggleTopBtn').textContent = vis ? '👁️ Visible' : '👁️ Hidden';
