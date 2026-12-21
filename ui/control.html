@@ -1206,13 +1206,8 @@
 
       <div class="card">
         <div class="card-title">
-          <span>🔐 Account &amp; Auth Portal</span>
-          <span class="badge" id="accountStatusBadge">Unlocked (Local)</span>
-        </div>
-        <div class="card-sub">Leave Portal URL blank for local mode. Set your hosted Talently AI Portal URL to require Gmail / GitHub sign-in &amp; track active users.</div>
-        <div class="row">
-          <input type="text" id="authPortalUrlInput" placeholder="https://talently-ai-portal.talently-ai.workers.dev" style="flex:1;">
-          <button type="button" class="btn btn-sm btn-primary" onclick="saveAuthPortalUrl()">Save</button>
+          <span>👤 Account</span>
+          <span class="badge" id="accountStatusBadge">Sign-In Required</span>
         </div>
         <div class="row" id="accountSignedInRow" style="display:none; justify-content:space-between; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:7px 10px;">
           <span id="accountUserLbl" style="font-size:11.5px; color:#6ee7b7;">Signed in</span>
@@ -2394,15 +2389,12 @@ function syncAuthGateUi(s) {
   const portalUrl = (s.authPortalUrl || '').trim();
   const hasTok = !!(s.authSessionToken && s.authSessionToken.trim());
   lastAuthSignedIn = Boolean(portalUrl && hasTok);
-  if ($('authPortalUrlInput') && document.activeElement !== $('authPortalUrlInput')) {
-    $('authPortalUrlInput').value = portalUrl;
-  }
   const lockEl = $('authLockOverlay');
   if (lockEl) lockEl.style.display = (portalUrl && !hasTok) ? 'flex' : 'none';
   if ($('accountStatusBadge')) {
-    $('accountStatusBadge').textContent = !portalUrl
-      ? 'Unlocked (Local)'
-      : (hasTok ? `Signed in (${s.authUserProvider === 'github' ? 'GitHub' : 'Gmail'})` : 'Sign-In Required');
+    $('accountStatusBadge').textContent = hasTok
+      ? `Signed in (${s.authUserProvider === 'github' ? 'GitHub' : 'Gmail'})`
+      : 'Sign-In Required';
   }
   if ($('accountSignedInRow')) {
     $('accountSignedInRow').style.display = hasTok ? 'flex' : 'none';
@@ -2410,13 +2402,6 @@ function syncAuthGateUi(s) {
       $('accountUserLbl').textContent = `${s.authUserEmail || s.authUserName || 'Account'} (${s.authUserProvider || 'oauth'})`;
     }
   }
-}
-
-async function saveAuthPortalUrl() {
-  const val = ($('authPortalUrlInput')?.value || '').trim().replace(/\/+$/, '');
-  await savePatch({ authPortalUrl: val });
-  setStatus(val ? `Auth Portal saved (${val})` : 'Auth Portal cleared — Local Unlocked mode');
-  checkDesktopHeartbeat();
 }
 
 async function startDesktopOAuth(provider) {

@@ -101,7 +101,7 @@ pub struct AppSettings {
     pub extra: HashMap<String, Value>,
 }
 
-fn default_auth_portal_url() -> String { "https://talently-ai-portal.talently-ai.workers.dev".to_string() }
+pub(crate) fn default_auth_portal_url() -> String { "https://talently-ai-portal.talently-ai.workers.dev".to_string() }
 fn default_provider() -> String { "chatgpt".to_string() }
 fn default_stt_engine() -> String { "gemini-transcribe-live-1".to_string() }
 fn default_sys_device() -> String { "desktop".to_string() }

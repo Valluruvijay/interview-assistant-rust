@@ -1733,11 +1733,20 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("start_desktop_oauth_login"));
     assert!(ctrl_html.contains("check_desktop_auth_heartbeat"));
     assert!(ctrl_html.contains("logout_desktop_account"));
-    assert!(ctrl_html.contains("id=\"authPortalUrlInput\""));
+    assert!(!ctrl_html.contains("authPortalUrlInput"));
+    assert!(!ctrl_html.contains("saveAuthPortalUrl"));
+    assert!(!ctrl_html.contains("Unlocked (Local)"));
     assert!(lib_rs.contains("fn start_desktop_oauth_login("));
     assert!(lib_rs.contains("fn check_desktop_auth_heartbeat("));
     assert_eq!(
         crate::models::AppSettings::default().auth_portal_url,
+        "https://talently-ai-portal.talently-ai.workers.dev"
+    );
+    let mut spoofed = crate::models::AppSettings::default();
+    spoofed.auth_portal_url = String::new();
+    crate::storage::enforce_fixed_stealth_defaults(&mut spoofed);
+    assert_eq!(
+        spoofed.auth_portal_url,
         "https://talently-ai-portal.talently-ai.workers.dev"
     );
     // Ensure Windows browser launch uses ShellExecuteW (cmd /C start truncates OAuth URLs at '&')

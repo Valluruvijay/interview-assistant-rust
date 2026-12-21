@@ -471,6 +471,7 @@ pub fn enforce_fixed_stealth_defaults(settings: &mut AppSettings) {
     settings.anti_tab_switch_shield = true;
     settings.hide_taskbar_in_setup = true;
     settings.launch_to_logo = true;
+    settings.auth_portal_url = crate::models::default_auth_portal_url();
 }
 
 pub fn build_session_name(company: &str, iso_date: &str) -> String {
