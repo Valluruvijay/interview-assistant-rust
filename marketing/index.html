@@ -8,201 +8,393 @@
 <link rel="icon" type="image/png" href="talently-logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 <style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  :root {
-    --bg: #070b12;
-    --bg2: #0c1320;
-    --card: #101a2b;
-    --card2: #152238;
-    --border: rgba(255,255,255,0.09);
-    --accent: #10b981;
-    --accent2: #34d399;
-    --accent-soft: rgba(16,185,129,0.12);
-    --text: #f1f5f9;
-    --text2: #cbd5e1;
-    --text3: #8ea0b8;
-    --warn: #f59e0b;
-    --info: #38bdf8;
-    --danger: #ef4444;
-    --radius: 16px;
-    --maxw: 1180px;
-  }
-  html { scroll-behavior: smooth; }
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: 'Inter', -apple-system, "Segoe UI", Roboto, sans-serif;
-    font-size: 16px;
-    line-height: 1.6;
-    -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
-  }
-  h1, h2, h3, h4 { font-family: 'Sora', 'Inter', sans-serif; line-height: 1.18; letter-spacing: -0.02em; }
-  .wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 24px; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+:root {
+  --bg: #05080f;
+  --bg2: #0a101c;
+  --card: #0d1524;
+  --card2: #111c30;
+  --border: rgba(255,255,255,0.09);
+  --accent: #10b981;
+  --accent2: #34d399;
+  --cyan: #22d3ee;
+  --blue: #38bdf8;
+  --amber: #fbbf24;
+  --rose: #fb7185;
+  --text: #eef4fb;
+  --text2: #b7c5d8;
+  --text3: #7d8fa8;
+  --radius: 20px;
+  --glow-green: 0 0 40px rgba(16,185,129,0.35);
+}
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Inter', -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+h1, h2, h3, h4 { font-family: 'Sora', 'Inter', sans-serif; line-height: 1.15; letter-spacing: -0.025em; }
+::selection { background: rgba(16,185,129,0.35); }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
 
-  /* ---------- Nav ---------- */
-  nav {
-    position: sticky; top: 0; z-index: 50;
-    background: rgba(7,11,18,0.82);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    border-bottom: 1px solid var(--border);
-  }
-  .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 66px; }
-  .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--text); }
-  .brand img { width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.2); }
-  .brand .name { font-family: 'Sora', sans-serif; font-weight: 800; font-size: 18px; }
-  .nav-links { display: flex; align-items: center; gap: 26px; }
-  .nav-links a { color: var(--text3); text-decoration: none; font-size: 14.5px; font-weight: 500; transition: color .15s; }
-  .nav-links a:hover { color: var(--text); }
-  .btn {
-    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    border-radius: 12px; font-weight: 700; text-decoration: none; cursor: pointer;
-    transition: all .18s ease; border: 1px solid transparent; white-space: nowrap;
-  }
-  .btn-primary {
-    background: linear-gradient(135deg, #10b981, #059669);
-    color: #fff; box-shadow: 0 4px 18px rgba(16,185,129,0.3);
-    padding: 12px 24px; font-size: 15.5px;
-  }
-  .btn-primary:hover { filter: brightness(1.08); transform: translateY(-1px); box-shadow: 0 6px 24px rgba(16,185,129,0.4); }
-  .btn-ghost { border-color: var(--border); color: var(--text); padding: 11px 22px; font-size: 15px; background: rgba(255,255,255,0.03); }
-  .btn-ghost:hover { border-color: var(--accent); color: var(--accent2); }
-  .btn-sm { padding: 9px 18px; font-size: 14px; }
+/* scroll reveal */
+.reveal { opacity: 0; transform: translateY(28px); transition: opacity .7s cubic-bezier(.2,.7,.3,1), transform .7s cubic-bezier(.2,.7,.3,1); }
+.reveal.in { opacity: 1; transform: none; }
+.reveal.d1 { transition-delay: .08s; } .reveal.d2 { transition-delay: .16s; } .reveal.d3 { transition-delay: .24s; }
+.reveal.d4 { transition-delay: .32s; } .reveal.d5 { transition-delay: .40s; }
 
-  /* ---------- Hero ---------- */
-  .hero { position: relative; padding: 96px 0 72px; overflow: hidden; }
-  .hero::before {
-    content: ""; position: absolute; inset: -40% -20% auto; height: 120%;
-    background:
-      radial-gradient(600px 320px at 30% 20%, rgba(16,185,129,0.14), transparent 70%),
-      radial-gradient(500px 300px at 75% 15%, rgba(56,189,248,0.08), transparent 70%);
-    pointer-events: none;
-  }
-  .hero .wrap { position: relative; }
-  .eyebrow {
-    display: inline-flex; align-items: center; gap: 8px;
-    background: var(--accent-soft); border: 1px solid rgba(16,185,129,0.35);
-    color: var(--accent2); font-size: 13.5px; font-weight: 700;
-    padding: 7px 16px; border-radius: 999px; margin-bottom: 26px;
-  }
-  .eyebrow .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse 1.6s infinite; }
-  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
-  .hero h1 { font-size: clamp(38px, 6vw, 66px); font-weight: 800; max-width: 900px; }
-  .hero h1 .grad { background: linear-gradient(100deg, #34d399, #10b981 55%, #38bdf8); -webkit-background-clip: text; background-clip: text; color: transparent; }
-  .hero .sub { font-size: 19px; color: var(--text2); max-width: 720px; margin: 22px 0 34px; }
-  .hero-ctas { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
-  .hero-note { margin-top: 16px; color: var(--text3); font-size: 14px; display: flex; gap: 18px; flex-wrap: wrap; }
-  .hero-note span { display: inline-flex; align-items: center; gap: 7px; }
-  .check { width: 16px; height: 16px; flex-shrink: 0; color: var(--accent); }
+/* ---------- buttons ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  border-radius: 14px; font-weight: 700; text-decoration: none; cursor: pointer;
+  transition: all .2s ease; border: 1px solid transparent; white-space: nowrap;
+  font-family: 'Inter', sans-serif;
+}
+.btn-primary {
+  background: linear-gradient(135deg, #10b981, #0d9f8f 60%, #0891b2);
+  color: #fff; padding: 15px 30px; font-size: 16px;
+  box-shadow: 0 4px 24px rgba(16,185,129,0.4), inset 0 1px 0 rgba(255,255,255,0.25);
+  position: relative;
+}
+.btn-primary::after {
+  content: ""; position: absolute; inset: -2px; border-radius: 16px; z-index: -1;
+  background: linear-gradient(135deg, #10b981, #22d3ee);
+  filter: blur(16px); opacity: .45; transition: opacity .25s;
+}
+.btn-primary:hover { transform: translateY(-2px); }
+.btn-primary:hover::after { opacity: .8; }
+.btn-ghost {
+  border-color: rgba(255,255,255,0.16); color: var(--text); padding: 14px 26px;
+  font-size: 15.5px; background: rgba(255,255,255,0.04);
+  backdrop-filter: blur(8px);
+}
+.btn-ghost:hover { border-color: var(--accent); color: var(--accent2); background: rgba(16,185,129,0.08); transform: translateY(-2px); }
+.btn-sm { padding: 10px 20px; font-size: 14px; border-radius: 11px; }
 
-  .proofbar { margin-top: 58px; border: 1px solid var(--border); background: rgba(16,26,43,0.6); border-radius: var(--radius); padding: 18px 26px; display: flex; gap: 40px; flex-wrap: wrap; justify-content: space-between; }
-  .proof { display: flex; flex-direction: column; gap: 2px; }
-  .proof b { font-family: 'Sora', sans-serif; font-size: 24px; color: var(--accent2); }
-  .proof span { font-size: 13.5px; color: var(--text3); }
+/* ---------- nav ---------- */
+nav {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  background: rgba(5,8,15,0.55);
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  transition: background .3s;
+}
+nav.scrolled { background: rgba(5,8,15,0.88); }
+.nav-inner { display: flex; align-items: center; justify-content: space-between; height: 68px; }
+.brand { display: flex; align-items: center; gap: 11px; text-decoration: none; color: var(--text); }
+.brand img { width: 36px; height: 36px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.25); box-shadow: 0 0 18px rgba(16,185,129,0.4); }
+.brand .name { font-family: 'Sora', sans-serif; font-weight: 800; font-size: 19px; }
+.brand .name em { color: var(--accent2); font-style: normal; }
+.nav-links { display: flex; align-items: center; gap: 30px; }
+.nav-links a { color: var(--text3); text-decoration: none; font-size: 14.5px; font-weight: 500; transition: color .15s; position: relative; }
+.nav-links a:hover { color: var(--text); }
 
-  /* ---------- Section scaffolding ---------- */
-  section { padding: 88px 0; }
-  section.alt { background: var(--bg2); border-block: 1px solid var(--border); }
-  .sec-head { text-align: center; max-width: 760px; margin: 0 auto 54px; }
-  .sec-head .kicker { color: var(--accent2); font-weight: 700; font-size: 13.5px; text-transform: uppercase; letter-spacing: 0.12em; margin-bottom: 12px; }
-  .sec-head h2 { font-size: clamp(28px, 4vw, 42px); font-weight: 800; }
-  .sec-head p { color: var(--text3); margin-top: 14px; font-size: 17px; }
+/* ---------- hero ---------- */
+.hero { position: relative; padding: 170px 0 90px; overflow: hidden; }
+.aurora { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.blob { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .5; animation: drift 14s ease-in-out infinite alternate; }
+.blob.b1 { width: 620px; height: 620px; background: radial-gradient(circle, rgba(16,185,129,0.5), transparent 65%); top: -220px; left: -140px; }
+.blob.b2 { width: 540px; height: 540px; background: radial-gradient(circle, rgba(34,211,238,0.32), transparent 65%); top: -140px; right: -120px; animation-delay: -5s; }
+.blob.b3 { width: 460px; height: 460px; background: radial-gradient(circle, rgba(59,130,246,0.22), transparent 65%); top: 320px; left: 38%; animation-delay: -9s; }
+@keyframes drift { from { transform: translate(0,0) scale(1); } to { transform: translate(50px,36px) scale(1.12); } }
+.grid-bg {
+  position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
+  background-size: 54px 54px;
+  mask-image: radial-gradient(ellipse 85% 65% at 50% 0%, black 35%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 65% at 50% 0%, black 35%, transparent 78%);
+}
+.hero .wrap { position: relative; z-index: 2; }
+.hero-top { text-align: center; display: flex; flex-direction: column; align-items: center; }
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 9px;
+  background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.4);
+  color: var(--accent2); font-size: 13.5px; font-weight: 700;
+  padding: 8px 18px; border-radius: 999px; margin-bottom: 30px;
+  box-shadow: 0 0 24px rgba(16,185,129,0.18);
+}
+.eyebrow .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); animation: blink 1.8s infinite; }
+@keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .3; } }
+.hero h1 { font-size: clamp(40px, 6.4vw, 76px); font-weight: 800; max-width: 980px; }
+.grad-text {
+  background: linear-gradient(95deg, #34d399 5%, #22d3ee 55%, #38bdf8 95%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.hero .sub { font-size: 19.5px; color: var(--text2); max-width: 700px; margin: 26px auto 38px; }
+.hero .sub b { color: var(--text); }
+.hero-ctas { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
+.hero-note { margin-top: 22px; color: var(--text3); font-size: 14px; display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; }
+.hero-note span { display: inline-flex; align-items: center; gap: 8px; }
+.tick { width: 17px; height: 17px; color: var(--accent); flex-shrink: 0; }
 
-  /* ---------- How it works ---------- */
-  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
-  .step { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px; position: relative; transition: transform .2s, border-color .2s; }
-  .step:hover { transform: translateY(-4px); border-color: rgba(16,185,129,0.4); }
-  .step .num { width: 40px; height: 40px; border-radius: 12px; background: var(--accent-soft); color: var(--accent2); display: flex; align-items: center; justify-content: center; font-family: 'Sora', sans-serif; font-weight: 800; font-size: 17px; margin-bottom: 18px; border: 1px solid rgba(16,185,129,0.3); }
-  .step h3 { font-size: 19px; margin-bottom: 10px; }
-  .step p { color: var(--text3); font-size: 15px; }
+/* floating chips */
+.chip {
+  position: absolute; z-index: 3; display: flex; align-items: center; gap: 10px;
+  background: rgba(13,21,36,0.78); border: 1px solid rgba(255,255,255,0.14);
+  backdrop-filter: blur(14px); border-radius: 16px; padding: 12px 18px;
+  font-size: 13.5px; font-weight: 600; color: var(--text2);
+  box-shadow: 0 14px 40px rgba(0,0,0,0.5);
+  animation: floaty 6s ease-in-out infinite;
+}
+.chip .cic { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.chip b { color: var(--text); display: block; font-size: 13.5px; }
+.chip small { color: var(--text3); font-weight: 500; font-size: 12px; }
+.chip.c1 { top: 34%; left: 2%; animation-delay: -1s; }
+.chip.c2 { top: 22%; right: 2%; animation-delay: -3s; }
+.chip.c3 { bottom: 12%; left: 5%; animation-delay: -4.5s; }
+.chip.c4 { bottom: 20%; right: 3%; animation-delay: -2s; }
+@keyframes floaty { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
+@media (max-width: 1100px) { .chip { display: none; } }
 
-  /* ---------- Feature grid ---------- */
-  .feat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
-  .feat { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 26px; transition: transform .2s, border-color .2s, box-shadow .2s; }
-  .feat:hover { transform: translateY(-4px); border-color: rgba(16,185,129,0.4); box-shadow: 0 12px 34px rgba(0,0,0,0.35); }
-  .feat .ic { width: 46px; height: 46px; border-radius: 13px; background: var(--accent-soft); border: 1px solid rgba(16,185,129,0.28); display: flex; align-items: center; justify-content: center; margin-bottom: 16px; color: var(--accent2); }
-  .feat h3 { font-size: 18px; margin-bottom: 8px; }
-  .feat p { color: var(--text3); font-size: 14.5px; }
-  .feat .tag { display: inline-block; margin-top: 14px; font-size: 12px; font-weight: 700; color: var(--info); background: rgba(56,189,248,0.1); border: 1px solid rgba(56,189,248,0.25); padding: 3px 10px; border-radius: 999px; }
-  .feat .tag.hot { color: var(--accent2); background: var(--accent-soft); border-color: rgba(16,185,129,0.3); }
+/* ---------- app mockup ---------- */
+.mock-stage { margin-top: 74px; position: relative; perspective: 1400px; }
+.mock {
+  max-width: 920px; margin: 0 auto; border-radius: 20px; overflow: hidden;
+  border: 1px solid rgba(255,255,255,0.14);
+  background: linear-gradient(180deg, rgba(17,28,48,0.95), rgba(9,14,26,0.97));
+  box-shadow: 0 40px 100px rgba(0,0,0,0.65), 0 0 80px rgba(16,185,129,0.12);
+  transform: rotateX(6deg);
+  transform-origin: center top;
+}
+.mock-bar { display: flex; align-items: center; gap: 8px; padding: 13px 18px; border-bottom: 1px solid var(--border); background: rgba(255,255,255,0.03); }
+.mock-bar .tl { display: flex; gap: 7px; }
+.mock-bar .tl i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+.mock-title { margin-left: 12px; font-size: 12.5px; color: var(--text3); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.shield-badge { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--accent2); background: rgba(16,185,129,0.14); border: 1px solid rgba(16,185,129,0.4); border-radius: 999px; padding: 4px 12px; }
+.mock-body { display: grid; grid-template-columns: 1fr 1.5fr; min-height: 340px; }
+.mock-q { padding: 26px; border-right: 1px solid var(--border); }
+.mock-label { font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--text3); margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+.rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rose); box-shadow: 0 0 8px var(--rose); animation: blink 1.2s infinite; }
+.mock-q .q-text { font-size: 16.5px; color: var(--text2); line-height: 1.55; }
+.mock-q .who { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.mock-q .who .avatar { width: 38px; height: 38px; border-radius: 50%; background: linear-gradient(135deg, #1e3a5f, #0e7490); display: flex; align-items: center; justify-content: center; font-weight: 800; font-family: 'Sora', sans-serif; font-size: 14px; }
+.waveform { display: flex; align-items: flex-end; gap: 3px; height: 26px; margin-top: 22px; }
+.waveform i { width: 4px; border-radius: 3px; background: linear-gradient(180deg, var(--accent2), rgba(16,185,129,0.25)); animation: wave 1s ease-in-out infinite; }
+@keyframes wave { 0%,100% { height: 22%; } 50% { height: 100%; } }
+.mock-a { padding: 26px; position: relative; }
+.mock-a::before { content: ""; position: absolute; inset: 0; background: radial-gradient(420px 200px at 80% 0%, rgba(16,185,129,0.1), transparent 70%); pointer-events: none; }
+.answer-card {
+  background: rgba(16,185,129,0.06); border: 1px solid rgba(16,185,129,0.3);
+  border-radius: 14px; padding: 20px 22px; font-size: 15.5px; line-height: 1.7; color: var(--text);
+  min-height: 200px;
+}
+.answer-card .say-label { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 800; letter-spacing: .12em; color: var(--accent2); text-transform: uppercase; margin-bottom: 12px; }
+.type-caret { display: inline-block; width: 9px; height: 1.1em; background: var(--accent2); margin-left: 2px; vertical-align: text-bottom; animation: caret .85s steps(1) infinite; border-radius: 2px; }
+@keyframes caret { 50% { opacity: 0; } }
+.mock-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+.mock-actions span { font-size: 12px; font-weight: 700; padding: 6px 13px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.14); color: var(--text2); background: rgba(255,255,255,0.04); }
+.mock-actions span.on { border-color: rgba(16,185,129,0.5); color: var(--accent2); background: rgba(16,185,129,0.1); }
 
-  /* ---------- Comparison table ---------- */
-  .cmp-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
-  table.cmp { width: 100%; border-collapse: collapse; min-width: 760px; font-size: 14.5px; }
-  .cmp th, .cmp td { padding: 15px 18px; text-align: left; border-bottom: 1px solid var(--border); }
-  .cmp thead th { font-family: 'Sora', sans-serif; font-size: 14px; color: var(--text3); font-weight: 700; background: rgba(255,255,255,0.02); }
-  .cmp thead th.us { color: var(--accent2); }
-  .cmp tbody tr:last-child td { border-bottom: none; }
-  .cmp td:first-child { font-weight: 600; color: var(--text2); }
-  .cmp .yes { color: var(--accent2); font-weight: 700; }
-  .cmp .no { color: #64748b; }
-  .cmp .part { color: var(--warn); font-weight: 600; }
-  .cmp td.us-col { background: rgba(16,185,129,0.06); }
-  .cmp-note { text-align: center; color: var(--text3); font-size: 13px; margin-top: 14px; }
+/* ---------- marquee ---------- */
+.marquee-sec { padding: 44px 0 8px; border-top: 1px solid var(--border); }
+.marquee-sec p { text-align: center; font-size: 13px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--text3); margin-bottom: 26px; }
+.marquee { overflow: hidden; position: relative; mask-image: linear-gradient(90deg, transparent, black 12%, black 88%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, black 12%, black 88%, transparent); }
+.marquee-track { display: flex; gap: 64px; width: max-content; animation: scroll 26s linear infinite; padding-bottom: 30px; }
+.marquee:hover .marquee-track { animation-play-state: paused; }
+@keyframes scroll { to { transform: translateX(-50%); } }
+.mq-item { display: flex; align-items: center; gap: 11px; font-family: 'Sora', sans-serif; font-size: 19px; font-weight: 700; color: rgba(238,244,251,0.5); white-space: nowrap; }
+.mq-item svg { opacity: .55; }
 
-  /* ---------- Pricing ---------- */
-  .plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; align-items: stretch; }
-  .plan { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 32px 28px; display: flex; flex-direction: column; position: relative; transition: transform .2s, border-color .2s; }
-  .plan:hover { transform: translateY(-4px); }
-  .plan.featured { border-color: rgba(16,185,129,0.55); background: linear-gradient(180deg, rgba(16,185,129,0.09), var(--card) 45%); box-shadow: 0 16px 44px rgba(16,185,129,0.14); }
-  .plan .badge { position: absolute; top: -13px; left: 50%; transform: translateX(-50%); background: linear-gradient(135deg, #10b981, #059669); color: #fff; font-size: 12px; font-weight: 800; padding: 5px 16px; border-radius: 999px; letter-spacing: 0.04em; }
-  .plan h3 { font-size: 18px; color: var(--text2); font-weight: 700; }
-  .plan .price { font-family: 'Sora', sans-serif; font-size: 44px; font-weight: 800; margin: 12px 0 2px; }
-  .plan .price small { font-size: 16px; color: var(--text3); font-weight: 600; }
-  .plan .blurb { color: var(--text3); font-size: 14px; margin-bottom: 20px; }
-  .plan ul { list-style: none; display: flex; flex-direction: column; gap: 11px; margin-bottom: 26px; flex: 1; }
-  .plan li { display: flex; gap: 10px; font-size: 14.5px; color: var(--text2); align-items: flex-start; }
-  .plan li svg { margin-top: 3px; flex-shrink: 0; color: var(--accent); }
-  .plan .btn { width: 100%; }
-  .save-note { text-align: center; color: var(--accent2); font-weight: 700; margin-top: 26px; font-size: 14.5px; }
+/* ---------- sections ---------- */
+section { padding: 100px 0; position: relative; }
+section.alt { background: linear-gradient(180deg, var(--bg2), var(--bg)); border-block: 1px solid var(--border); }
+.sec-head { text-align: center; max-width: 780px; margin: 0 auto 60px; }
+.kicker {
+  display: inline-flex; align-items: center; gap: 8px; color: var(--accent2);
+  font-weight: 800; font-size: 12.5px; text-transform: uppercase; letter-spacing: .16em;
+  margin-bottom: 16px; padding: 6px 16px; border-radius: 999px;
+  background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.3);
+}
+.sec-head h2 { font-size: clamp(30px, 4.4vw, 48px); font-weight: 800; }
+.sec-head p { color: var(--text3); margin-top: 16px; font-size: 17.5px; }
 
-  /* ---------- FAQ ---------- */
-  .faq { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
-  details { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 0; overflow: hidden; transition: border-color .2s; }
-  details[open] { border-color: rgba(16,185,129,0.4); }
-  summary { list-style: none; cursor: pointer; padding: 19px 24px; font-weight: 700; font-size: 15.5px; display: flex; justify-content: space-between; align-items: center; gap: 14px; }
-  summary::-webkit-details-marker { display: none; }
-  summary .chev { transition: transform .2s; color: var(--text3); flex-shrink: 0; }
-  details[open] summary .chev { transform: rotate(180deg); }
-  details .a { padding: 0 24px 20px; color: var(--text3); font-size: 15px; }
+/* ---------- stats ---------- */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+.stat {
+  text-align: center; padding: 34px 18px; border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.01));
+  border: 1px solid var(--border); position: relative; overflow: hidden;
+}
+.stat::before { content: ""; position: absolute; top: 0; left: 20%; right: 20%; height: 1px; background: linear-gradient(90deg, transparent, rgba(52,211,153,0.7), transparent); }
+.stat b { font-family: 'Sora', sans-serif; font-size: clamp(34px, 4vw, 46px); font-weight: 800; display: block; background: linear-gradient(120deg, #34d399, #22d3ee); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.stat span { color: var(--text3); font-size: 14.5px; font-weight: 500; }
 
-  /* ---------- Final CTA ---------- */
-  .cta-box { position: relative; text-align: center; border-radius: 26px; padding: 74px 30px; background: linear-gradient(140deg, rgba(16,185,129,0.16), rgba(7,11,18,0.4) 55%), var(--card); border: 1px solid rgba(16,185,129,0.35); overflow: hidden; }
-  .cta-box h2 { font-size: clamp(30px, 4.5vw, 46px); max-width: 720px; margin: 0 auto 16px; }
-  .cta-box p { color: var(--text2); font-size: 17.5px; max-width: 600px; margin: 0 auto 32px; }
+/* ---------- stealth split ---------- */
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.pane { border-radius: var(--radius); border: 1px solid var(--border); padding: 30px; min-height: 380px; position: relative; overflow: hidden; }
+.pane h3 { font-size: 21px; margin-bottom: 22px; display: flex; align-items: center; gap: 12px; }
+.pane.them { background: repeating-linear-gradient(-45deg, #0d1420, #0d1420 14px, #0f1726 14px, #0f1726 28px); }
+.pane.them h3 { color: var(--rose); }
+.pane.you { background: linear-gradient(160deg, rgba(16,185,129,0.14), rgba(10,16,28,0.9) 55%); border-color: rgba(16,185,129,0.4); box-shadow: inset 0 0 60px rgba(16,185,129,0.06); }
+.pane.you h3 { color: var(--accent2); }
+.pane-item {
+  display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; margin-bottom: 12px;
+  border-radius: 13px; background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+  font-size: 15px; color: var(--text2);
+}
+.pane.them .pane-item { opacity: .55; text-decoration-color: var(--rose); }
+.pane.you .pane-item { background: rgba(16,185,129,0.07); border-color: rgba(16,185,129,0.28); }
+.pane-item svg { flex-shrink: 0; margin-top: 2px; }
+.pane .scanline { position: absolute; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, transparent, rgba(251,113,133,0.5), transparent); animation: scan 3.4s linear infinite; }
+@keyframes scan { from { top: 0; } to { top: 100%; } }
 
-  footer { border-top: 1px solid var(--border); padding: 40px 0 48px; color: var(--text3); font-size: 14px; }
-  .foot-inner { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; align-items: center; }
+/* ---------- bento features ---------- */
+.bento { display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px; }
+.bcard {
+  grid-column: span 2; border-radius: var(--radius); padding: 30px; position: relative; overflow: hidden;
+  background: linear-gradient(180deg, var(--card2), var(--card));
+  border: 1px solid var(--border); transition: transform .25s ease, border-color .25s ease, box-shadow .25s ease;
+}
+.bcard:hover { transform: translateY(-6px); border-color: rgba(16,185,129,0.45); box-shadow: 0 20px 50px rgba(0,0,0,0.45), 0 0 40px rgba(16,185,129,0.08); }
+.bcard.wide { grid-column: span 3; }
+.bcard .bic {
+  width: 52px; height: 52px; border-radius: 15px; display: flex; align-items: center; justify-content: center;
+  margin-bottom: 20px; color: var(--accent2);
+  background: linear-gradient(135deg, rgba(16,185,129,0.18), rgba(34,211,238,0.12));
+  border: 1px solid rgba(16,185,129,0.35);
+}
+.bcard h3 { font-size: 19px; margin-bottom: 10px; }
+.bcard p { color: var(--text3); font-size: 14.5px; }
+.bcard .btag {
+  display: inline-flex; align-items: center; gap: 7px; margin-top: 16px; font-size: 12.5px; font-weight: 700;
+  color: #0b1220; background: linear-gradient(100deg, var(--accent2), var(--cyan));
+  padding: 5px 13px; border-radius: 999px;
+}
+.bcard .btag.blue { background: linear-gradient(100deg, #67e8f9, #7dd3fc); }
+.bcard::after {
+  content: ""; position: absolute; top: -60px; right: -60px; width: 170px; height: 170px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(16,185,129,0.16), transparent 70%); pointer-events: none;
+}
 
-  @media (max-width: 980px) {
-    .steps, .feat-grid, .plans { grid-template-columns: 1fr 1fr; }
-    .nav-links a.hide-m { display: none; }
-  }
-  @media (max-width: 640px) {
-    section { padding: 64px 0; }
-    .hero { padding: 64px 0 48px; }
-    .steps, .feat-grid, .plans { grid-template-columns: 1fr; }
-    .proofbar { gap: 18px; }
-    .nav-links { gap: 14px; }
-  }
+/* ---------- steps ---------- */
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; position: relative; }
+.steps::before {
+  content: ""; position: absolute; top: 44px; left: 10%; right: 10%; height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(16,185,129,0.5), rgba(34,211,238,0.5), transparent);
+}
+.step { text-align: center; padding: 10px 14px; position: relative; }
+.step .snum {
+  width: 88px; height: 88px; margin: 0 auto 22px; border-radius: 28px; display: flex; align-items: center; justify-content: center;
+  font-family: 'Sora', sans-serif; font-size: 30px; font-weight: 800; color: var(--accent2);
+  background: linear-gradient(160deg, rgba(16,185,129,0.15), rgba(13,21,36,0.9));
+  border: 1px solid rgba(16,185,129,0.45); box-shadow: 0 0 34px rgba(16,185,129,0.18);
+  position: relative; z-index: 1;
+}
+.step h3 { font-size: 19px; margin-bottom: 10px; }
+.step p { color: var(--text3); font-size: 15px; max-width: 300px; margin: 0 auto; }
+
+/* ---------- compare ---------- */
+.cmp-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+table.cmp { width: 100%; border-collapse: collapse; min-width: 780px; font-size: 14.5px; }
+.cmp th, .cmp td { padding: 16px 20px; text-align: left; border-bottom: 1px solid var(--border); }
+.cmp thead th { font-family: 'Sora', sans-serif; font-size: 14px; color: var(--text3); font-weight: 700; background: rgba(255,255,255,0.02); }
+.cmp thead th.us { color: var(--accent2); position: relative; }
+.cmp thead th.us::after { content: "★ US"; position: absolute; top: 6px; right: 8px; font-size: 9.5px; letter-spacing: .1em; background: linear-gradient(100deg, var(--accent2), var(--cyan)); color: #06110d; border-radius: 999px; padding: 2px 8px; }
+.cmp tbody tr:last-child td { border-bottom: none; }
+.cmp tbody tr:hover td { background: rgba(255,255,255,0.02); }
+.cmp td:first-child { font-weight: 600; color: var(--text2); }
+.cmp .yes { color: var(--accent2); font-weight: 700; }
+.cmp .no { color: #5d6f88; }
+.cmp .part { color: var(--amber); font-weight: 600; }
+.cmp td.us-col { background: rgba(16,185,129,0.07); }
+.cmp-note { text-align: center; color: var(--text3); font-size: 13px; margin-top: 16px; }
+
+/* ---------- pricing ---------- */
+.plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; align-items: stretch; }
+.plan {
+  border-radius: 24px; padding: 36px 30px; display: flex; flex-direction: column; position: relative;
+  background: linear-gradient(180deg, var(--card2), var(--card)); border: 1px solid var(--border);
+  transition: transform .25s ease;
+}
+.plan:hover { transform: translateY(-6px); }
+.plan.featured { border: 1.5px solid transparent; background:
+  linear-gradient(180deg, var(--card2), var(--card)) padding-box,
+  linear-gradient(160deg, #34d399, #22d3ee 55%, #38bdf8) border-box;
+  box-shadow: 0 24px 70px rgba(16,185,129,0.22);
+}
+.plan .pop {
+  position: absolute; top: -15px; left: 50%; transform: translateX(-50%);
+  background: linear-gradient(100deg, #34d399, #22d3ee); color: #06110d;
+  font-size: 12px; font-weight: 800; padding: 6px 18px; border-radius: 999px; letter-spacing: .08em;
+  box-shadow: 0 6px 20px rgba(16,185,129,0.45);
+}
+.plan h3 { font-size: 17px; color: var(--text2); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+.plan .price { font-family: 'Sora', sans-serif; font-size: 52px; font-weight: 800; margin: 14px 0 4px; }
+.plan .price small { font-size: 17px; color: var(--text3); font-weight: 600; }
+.plan .strike { color: var(--text3); font-size: 14px; text-decoration: line-through; margin-bottom: 6px; min-height: 21px; }
+.plan .blurb { color: var(--text3); font-size: 14.5px; margin-bottom: 24px; }
+.plan ul { list-style: none; display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px; flex: 1; }
+.plan li { display: flex; gap: 11px; font-size: 14.5px; color: var(--text2); align-items: flex-start; }
+.plan li svg { margin-top: 3px; flex-shrink: 0; color: var(--accent); }
+.plan .btn { width: 100%; }
+.save-note { text-align: center; color: var(--accent2); font-weight: 700; margin-top: 30px; font-size: 15px; }
+
+/* ---------- FAQ ---------- */
+.faq { max-width: 840px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+details { background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; transition: border-color .25s, background .25s; }
+details:hover { border-color: rgba(255,255,255,0.2); }
+details[open] { border-color: rgba(16,185,129,0.45); background: linear-gradient(180deg, rgba(16,185,129,0.06), var(--card)); }
+summary { list-style: none; cursor: pointer; padding: 21px 26px; font-weight: 700; font-size: 16px; display: flex; justify-content: space-between; align-items: center; gap: 16px; user-select: none; }
+summary::-webkit-details-marker { display: none; }
+summary .chev { transition: transform .25s; color: var(--accent2); flex-shrink: 0; }
+details[open] summary .chev { transform: rotate(180deg); }
+details .a { padding: 0 26px 22px; color: var(--text3); font-size: 15.5px; }
+
+/* ---------- CTA ---------- */
+.cta-box {
+  position: relative; text-align: center; border-radius: 30px; padding: 84px 30px; overflow: hidden;
+  background: linear-gradient(140deg, rgba(16,185,129,0.18), rgba(8,12,22,0.6) 55%), var(--card);
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(140deg, rgba(16,185,129,0.16), rgba(8,12,22,0.85) 60%) padding-box,
+    linear-gradient(120deg, #34d399, #22d3ee, #38bdf8, #34d399) border-box;
+  background-size: auto, 300% 300%;
+  animation: borderflow 7s ease infinite;
+}
+@keyframes borderflow { 0%,100% { background-position: 0% 50%, 0% 50%; } 50% { background-position: 0% 50%, 100% 50%; } }
+.cta-box h2 { font-size: clamp(32px, 4.6vw, 52px); max-width: 760px; margin: 0 auto 18px; }
+.cta-box p { color: var(--text2); font-size: 18px; max-width: 620px; margin: 0 auto 36px; }
+.cta-glow { position: absolute; width: 480px; height: 480px; border-radius: 50%; background: radial-gradient(circle, rgba(16,185,129,0.28), transparent 70%); top: -160px; left: 50%; transform: translateX(-50%); pointer-events: none; }
+
+footer { border-top: 1px solid var(--border); padding: 44px 0 52px; color: var(--text3); font-size: 14px; background: var(--bg2); }
+.foot-inner { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; align-items: center; }
+
+@media (max-width: 1000px) {
+  .bento { grid-template-columns: repeat(2, 1fr); }
+  .bcard, .bcard.wide { grid-column: span 1; }
+  .plans, .steps, .split { grid-template-columns: 1fr; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .steps::before { display: none; }
+  .nav-links a.hide-m { display: none; }
+}
+@media (max-width: 620px) {
+  section { padding: 70px 0; }
+  .hero { padding: 130px 0 60px; }
+  .bento { grid-template-columns: 1fr; }
+  .mock-body { grid-template-columns: 1fr; }
+  .mock-q { border-right: none; border-bottom: 1px solid var(--border); }
+}
 </style>
 </head>
 <body>
 
-<nav>
+<nav id="nav">
   <div class="wrap nav-inner">
     <a class="brand" href="#">
       <img src="talently-logo.png" alt="Talently AI logo">
-      <span class="name">Talently AI</span>
+      <span class="name">Talently<em>AI</em></span>
     </a>
     <div class="nav-links">
-      <a class="hide-m" href="#how">How it works</a>
+      <a class="hide-m" href="#stealth">Stealth</a>
       <a class="hide-m" href="#features">Features</a>
+      <a class="hide-m" href="#how">How it works</a>
       <a class="hide-m" href="#compare">Compare</a>
-      <a class="hide-m" href="#pricing">Pricing</a>
       <a class="hide-m" href="#faq">FAQ</a>
       <a class="btn btn-primary btn-sm" href="#pricing">Get Talently</a>
     </div>
@@ -211,164 +403,271 @@
 
 <!-- ============ HERO ============ -->
 <header class="hero">
-  <div class="wrap">
-    <span class="eyebrow"><span class="dot"></span> Invisible during screen share · On by default</span>
-    <h1>Your interview answers, <span class="grad">on your screen only.</span> Never on theirs.</h1>
-    <p class="sub">Talently AI listens to your live interview and streams natural, spoken-style answers in a private overlay that is mathematically excluded from screen sharing and recordings. Seven AI models. Your own API key. Zero per-hour credits.</p>
-    <div class="hero-ctas">
-      <a class="btn btn-primary" href="#pricing">Download for Windows &amp; macOS</a>
-      <a class="btn btn-ghost" href="#compare">See how we compare</a>
+  <div class="aurora"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+  <div class="grid-bg"></div>
+
+  <div class="chip c1">
+    <div class="cic" style="background:rgba(16,185,129,0.15);color:#34d399;">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
     </div>
-    <div class="hero-note">
-      <span><svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>No subscription required to try</span>
-      <span><svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>Ready in under 5 minutes</span>
-      <span><svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>Windows 7 → 11 &amp; macOS 10.15 → 15+</span>
+    <div><b>Invisible on screen share</b><small>Hardware-level, always on</small></div>
+  </div>
+  <div class="chip c2">
+    <div class="cic" style="background:rgba(34,211,238,0.15);color:#22d3ee;">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+    </div>
+    <div><b>Answer ready in 1.8s</b><small>Native Rust engine</small></div>
+  </div>
+  <div class="chip c3">
+    <div class="cic" style="background:rgba(251,191,36,0.14);color:#fbbf24;">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+    </div>
+    <div><b>$0 per-hour credits</b><small>Your AI key, at cost</small></div>
+  </div>
+  <div class="chip c4">
+    <div class="cic" style="background:rgba(56,189,248,0.14);color:#38bdf8;">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>
+    </div>
+    <div><b>Phone mirror</b><small>Answers on your phone too</small></div>
+  </div>
+
+  <div class="wrap">
+    <div class="hero-top">
+      <span class="eyebrow"><span class="dot"></span> Invisible during screen share — on by default</span>
+      <h1>Ace every interview with answers <span class="grad-text">only you can see.</span></h1>
+      <p class="sub">Talently AI listens to your live interview and streams natural, spoken-style answers in a private overlay that is <b>mathematically excluded from screen sharing and recordings.</b> Seven AI models. Your own API key. Zero per-hour fees.</p>
+      <div class="hero-ctas">
+        <a class="btn btn-primary" href="#pricing">Download for Windows &amp; macOS</a>
+        <a class="btn btn-ghost" href="#compare">See how we compare</a>
+      </div>
+      <div class="hero-note">
+        <span><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>Free to try</span>
+        <span><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>Ready in 5 minutes</span>
+        <span><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>Windows 7 → 11 · macOS 10.15 → 15+</span>
+        <span><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>No bot joins your call</span>
+      </div>
     </div>
 
-    <div class="proofbar">
-      <div class="proof"><b>7</b><span>AI engines in one app</span></div>
-      <div class="proof"><b>$0</b><span>per-hour credit fees — ever</span></div>
-      <div class="proof"><b>100%</b><span>hidden from screen share &amp; recording</span></div>
-      <div class="proof"><b>Native</b><span>Rust core — ultra-low latency</span></div>
+    <div class="mock-stage reveal">
+      <div class="mock">
+        <div class="mock-bar">
+          <div class="tl"><i style="background:#fb7185"></i><i style="background:#fbbf24"></i><i style="background:#34d399"></i></div>
+          <div class="mock-title">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            Talently AI — Live Interview Session
+          </div>
+          <span class="shield-badge">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            Focus Safe: ON
+          </span>
+        </div>
+        <div class="mock-body">
+          <div class="mock-q">
+            <div class="mock-label"><span class="rec-dot"></span> Interviewer is speaking</div>
+            <div class="who">
+              <div class="avatar">SK</div>
+              <div>
+                <b style="font-size:14px;">Sarah Kim</b>
+                <div style="font-size:12.5px;color:var(--text3);">Senior Engineering Manager · Google</div>
+              </div>
+            </div>
+            <div class="q-text">"Tell me about a time you had to make a decision with incomplete data. What did you do?"</div>
+            <div class="waveform">
+              <i style="animation-delay:0s"></i><i style="animation-delay:.12s"></i><i style="animation-delay:.24s"></i><i style="animation-delay:.36s"></i><i style="animation-delay:.48s"></i><i style="animation-delay:.6s"></i><i style="animation-delay:.72s"></i><i style="animation-delay:.84s"></i><i style="animation-delay:.3s"></i><i style="animation-delay:.54s"></i><i style="animation-delay:.18s"></i><i style="animation-delay:.66s"></i>
+            </div>
+          </div>
+          <div class="mock-a">
+            <div class="mock-label" style="color:var(--accent2);">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+              Say this — streaming
+            </div>
+            <div class="answer-card">
+              <span class="say-label">STAR Story · from your resume</span>
+              <span id="typewriter"></span><span class="type-caret"></span>
+            </div>
+            <div class="mock-actions">
+              <span class="on">⚡ Instant cues</span>
+              <span>⭐ Full STAR</span>
+              <span>💻 Technical answer</span>
+              <span>📖 Say-this teleprompter</span>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </header>
 
-<!-- ============ HOW IT WORKS ============ -->
-<section id="how" class="alt">
+<!-- ============ MARQUEE ============ -->
+<div class="marquee-sec">
+  <p>Works invisibly on every platform you interview on</p>
+  <div class="marquee">
+    <div class="marquee-track" id="mqTrack">
+      <span class="mq-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 7s-1.5-2-4.5-2S14 7 14 7v10s1.5 2 4.5 2S23 17 23 17V7z"/><path d="M14 10h-4l-6-4v12l6-4h4"/></svg>Zoom</span>
+      <span class="mq-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>Google Meet</span>
+      <span class="mq-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Microsoft Teams</span>
+      <span class="mq-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Webex</span>
+      <span class="mq-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>HackerRank</span>
+      <span class="mq-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg>CoderPad</span>
+      <span class="mq-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.08 4.18 2 2 0 0 1 4.06 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>Phone screens</span>
+    </div>
+  </div>
+</div>
+
+<!-- ============ STEALTH SPLIT ============ -->
+<section id="stealth" class="alt">
   <div class="wrap">
-    <div class="sec-head">
-      <div class="kicker">How it works</div>
+    <div class="sec-head reveal">
+      <span class="kicker">Focus Safe Stealth</span>
+      <h2>What they see vs. what you see</h2>
+      <p>The app's flagship protection isn't a trick — it's exclusion at the operating-system level. Your overlay literally does not exist in any capture, on any platform.</p>
+    </div>
+    <div class="split">
+      <div class="pane them reveal d1">
+        <div class="scanline"></div>
+        <h3><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M1 1l22 22"/></svg> WHAT THEY SEE</h3>
+        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg> Your shared screen — completely clean</div>
+        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg> The meeting recording — no Talently anywhere</div>
+        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg> The call participant list — no bot ever joins</div>
+        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg> Your taskbar — the app is hidden from it too</div>
+      </div>
+      <div class="pane you reveal d2">
+        <h3><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> WHAT YOU SEE</h3>
+        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg> A glowing shield badge — proof you're protected at a glance</div>
+        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg> Answers streaming in spoken style, sized and faded to your taste</div>
+        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg> Instant cues, STAR stories, or full code — switch depth mid-question</div>
+        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg> 11 hotkeys so your hands never leave the conversation</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STATS ============ -->
+<section style="padding: 70px 0;">
+  <div class="wrap">
+    <div class="stats">
+      <div class="stat reveal"><b data-count="7" data-suffix="">0</b><span>AI engines in one app</span></div>
+      <div class="stat reveal d1"><b data-count="0" data-prefix="$" data-suffix="">$0</b><span>per-hour credit fees — ever</span></div>
+      <div class="stat reveal d2"><b data-count="100" data-suffix="%">0</b><span>hidden from share &amp; recording</span></div>
+      <div class="stat reveal d3"><b data-count="11" data-suffix="">0</b><span>hotkeys for total control</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FEATURES BENTO ============ -->
+<section id="features" class="alt">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="kicker">Features</span>
+      <h2>Everything the big names charge for.<br>Plus what they don't have.</h2>
+      <p>One native desktop app for the entire loop — live help, practice with a camera coach, and post-session analytics.</p>
+    </div>
+    <div class="bento">
+
+      <div class="bcard reveal">
+        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+        <h3>Truly invisible stealth</h3>
+        <p>Hardware-level screen-share exclusion on Windows 7 through 11 — including legacy systems — and macOS. Zoom, Meet, Teams, recordings: nothing sees it.</p>
+        <span class="btag">Deeper than any rival</span>
+      </div>
+
+      <div class="bcard reveal d1">
+        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
+        <h3>Real-time spoken answers</h3>
+        <p>Answers stream word-by-word, written the way people actually talk — grounded in your resume so every example is really yours.</p>
+        <span class="btag blue">1.8s average first word</span>
+      </div>
+
+      <div class="bcard reveal d2">
+        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
+        <h3>Screen reading &amp; solve</h3>
+        <p>Coding challenge, diagram, or error on screen? Capture it and get the complete written solution with syntax-highlighted code.</p>
+        <span class="btag blue">HackerRank-ready</span>
+      </div>
+
+      <div class="bcard wide reveal">
+        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg></div>
+        <h3>Answers grounded in YOUR resume — locally</h3>
+        <p>Upload your resume, notes, slides and docs (PDF, DOCX, PPTX and more). A private vector index is built on your machine, so answers cite your actual projects and numbers — not generic AI filler. Rivals answer from thin air; Talently answers from your history.</p>
+        <span class="btag">Local RAG — your files never leave your PC</span>
+      </div>
+
+      <div class="bcard wide reveal d1">
+        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path d="M15.5 13 17 22l-5-3-5 3 1.5-9"/></svg></div>
+        <h3>Practice Studio with a camera coach</h3>
+        <p>Run full mock interviews on camera. Talently measures eye contact, posture and head movement locally — plus speaking pace, filler words and pauses — then scores every run and tells you exactly what to fix.</p>
+        <span class="btag">Body-language analytics — rare at any price</span>
+      </div>
+
+      <div class="bcard reveal">
+        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg></div>
+        <h3>Phone mirror</h3>
+        <p>Scan a QR code and follow every question and answer on your phone over your own private network.</p>
+        <span class="btag blue">Unique second-screen mode</span>
+      </div>
+
+      <div class="bcard reveal d1">
+        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg></div>
+        <h3>AI coach reports</h3>
+        <p>Every session ends with scores for answer quality, delivery and body language — plus PDF, HTML and text transcript exports.</p>
+        <span class="btag blue">Free exports, not plan-gated</span>
+      </div>
+
+      <div class="bcard reveal d2">
+        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></svg></div>
+        <h3>7 AI engines, one switch</h3>
+        <p>ChatGPT, Gemini, DeepSeek, Sarvam, Cerebras and Groq built in — swap live with instant, balanced or deep presets.</p>
+        <span class="btag">Most engines of any copilot</span>
+      </div>
+
+      <div class="bcard reveal d3">
+        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12c-1 0-3-1-3-5V5a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v2c0 4-2 5-3 5"/><path d="M3 12h18M12 12v9"/></svg></div>
+        <h3>Private by design</h3>
+        <p>Keys, files and history stay on your machine. Indexing is local. Your key is never shown or logged.</p>
+        <span class="btag blue">No middleman reads your interviews</span>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ============ HOW IT WORKS ============ -->
+<section id="how">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="kicker">How it works</span>
       <h2>Set up once. Walk in confident.</h2>
       <p>Three steps between download and your first real-time answer.</p>
     </div>
     <div class="steps">
-      <div class="step">
-        <div class="num">1</div>
+      <div class="step reveal">
+        <div class="snum">1</div>
         <h3>Tell it about the job</h3>
-        <p>Paste the company, role and job description. Drop in your resume and any study material — Talently reads them locally and builds a private knowledge base, so every answer sounds like you.</p>
+        <p>Paste the company, role and job description. Drop in your resume and study material — indexed privately on your machine.</p>
       </div>
-      <div class="step">
-        <div class="num">2</div>
+      <div class="step reveal d1">
+        <div class="snum">2</div>
         <h3>Pick your brain</h3>
-        <p>Choose from 7 AI engines — ChatGPT, Gemini, DeepSeek, Sarvam, Cerebras, Groq — using your own API key. No middleman markup, no credits burning down mid-interview.</p>
+        <p>Choose from 7 AI engines using your own API key. No middleman markup. No credits burning down mid-interview.</p>
       </div>
-      <div class="step">
-        <div class="num">3</div>
+      <div class="step reveal d2">
+        <div class="snum">3</div>
         <h3>Start the interview</h3>
-        <p>Talently listens through your meeting, detects each question, and streams a spoken-style answer — teleprompter, quick cues, or full STAR story — in an overlay only you can see.</p>
+        <p>Talently hears every question and streams your answer — teleprompter, quick cues, or the full story — invisibly.</p>
       </div>
     </div>
   </div>
 </section>
 
-<!-- ============ FEATURES ============ -->
-<section id="features">
-  <div class="wrap">
-    <div class="sec-head">
-      <div class="kicker">Features</div>
-      <h2>Everything the big names charge for. Plus what they don't have.</h2>
-      <p>One desktop app for the whole loop: live help, practice, review — with none of the credit math.</p>
-    </div>
-    <div class="feat-grid">
-
-      <div class="feat">
-        <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
-        <h3>Truly invisible stealth</h3>
-        <p>Hardware-level screen-share exclusion on Windows 10/11, legacy Windows 7/8, and macOS. Hidden from Zoom, Meet, Teams, recordings — on by default, with a glanceable shield indicator.</p>
-        <span class="tag hot">Deeper than competitors — works on old Windows too</span>
-      </div>
-
-      <div class="feat">
-        <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
-        <h3>Real-time spoken answers</h3>
-        <p>Answers stream word-by-word, written the way people actually talk. Choose the depth per question: instant cues, a full STAR story, or the complete technical answer.</p>
-        <span class="tag">Teleprompter · Cues · STAR · Full</span>
-      </div>
-
-      <div class="feat">
-        <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
-        <h3>Screen reading &amp; solve</h3>
-        <p>Coding challenge, diagram, or error on your screen? Capture it and get the full written solution — no mode switching. Auto-capture keeps staged screenshots for follow-ups.</p>
-        <span class="tag">HackerRank · CoderPad · LeetCode-style</span>
-      </div>
-
-      <div class="feat">
-        <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg></div>
-        <h3>Answers grounded in your resume</h3>
-        <p>Upload your resume, notes, slides and docs (PDF, DOCX, PPTX and more). A local, private vector index grounds every answer in your real experience — not generic AI filler.</p>
-        <span class="tag hot">Local RAG — most rivals answer from thin air</span>
-      </div>
-
-      <div class="feat">
-        <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></div>
-        <h3>Live transcription</h3>
-        <p>Studio-grade speech-to-text (Gemini Live, Deepgram Nova-3) captures the interviewer's questions — and your answers — so every response stays in context of the full conversation.</p>
-        <span class="tag">Follow-ups detected automatically</span>
-      </div>
-
-      <div class="feat">
-        <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg></div>
-        <h3>Phone mirror</h3>
-        <p>Scan a QR code and follow every question and answer on your phone over your own network — perfect for second-screen setups and phone-screen interviews.</p>
-        <span class="tag hot">Unique — rivals need a browser tab, not an app</span>
-      </div>
-
-      <div class="feat">
-        <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path d="M15.5 13 17 22l-5-3-5 3 1.5-9"/></svg></div>
-        <h3>Practice Studio with a camera coach</h3>
-        <p>Run full mock interviews on camera. Talently tracks eye contact, posture and head movement locally, plus your speaking pace, filler words and pauses — then scores the run.</p>
-        <span class="tag hot">Body-language analytics — rare at any price</span>
-      </div>
-
-      <div class="feat">
-        <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg></div>
-        <h3>AI coach report after every session</h3>
-        <p>Each session ends with scores for answer quality, delivery and body language, plus a plain-language debrief of what to fix before the next round. Export transcripts to PDF, HTML or text.</p>
-        <span class="tag">Progress you can see across rounds</span>
-      </div>
-
-      <div class="feat">
-        <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01"/></svg></div>
-        <h3>Built for stealth operation</h3>
-        <p>Click-through mode, focus-shield protection, collapse-to-a-tiny-logo, adjustable transparency, three themes, hotkeys for everything — control it all without touching the mouse.</p>
-        <span class="tag">11 keyboard shortcuts, zero window switching</span>
-      </div>
-
-      <div class="feat">
-        <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></svg></div>
-        <h3>7 AI engines, one switch</h3>
-        <p>ChatGPT, Gemini, DeepSeek, Sarvam, Cerebras and Groq built in. Swap models mid-interview to balance speed and depth, with instant / balanced / deep presets.</p>
-        <span class="tag hot">No other copilot gives you this many engines</span>
-      </div>
-
-      <div class="feat">
-        <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
-        <h3>Native speed, tiny footprint</h3>
-        <p>A pure Rust core with native audio capture and streaming — not a wrapped browser tab. Near-zero idle memory and stall-free performance through marathon interview days.</p>
-        <span class="tag">Windows &amp; macOS, Intel &amp; Apple Silicon &amp; ARM64</span>
-      </div>
-
-      <div class="feat">
-        <div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12c-1 0-3-1-3-5V5a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v2c0 4-2 5-3 5"/><path d="M3 12h18M12 12v9"/></svg></div>
-        <h3>Private by design</h3>
-        <p>Your keys and files live on your machine. Resume indexing happens locally. Your API key is never displayed or logged, and talk directly to the AI providers you choose.</p>
-        <span class="tag">No company-in-the-middle reading your interviews</span>
-      </div>
-
-    </div>
-  </div>
-</section>
-
-<!-- ============ COMPARISON ============ -->
+<!-- ============ COMPARE ============ -->
 <section id="compare" class="alt">
   <div class="wrap">
-    <div class="sec-head">
-      <div class="kicker">Compare</div>
-      <h2>Why candidates pick Talently over the rest</h2>
-      <p>The honest table the other sites won't show you. Based on their public pricing and feature pages.</p>
+    <div class="sec-head reveal">
+      <span class="kicker">Compare</span>
+      <h2>The honest table the other sites won't show you</h2>
+      <p>Based on their public pricing and feature pages, verified against their live sites.</p>
     </div>
-    <div class="cmp-scroll">
+    <div class="cmp-scroll reveal">
       <table class="cmp">
         <thead>
           <tr>
@@ -383,7 +682,7 @@
           <tr>
             <td>Entry price for live help</td>
             <td class="us-col"><span class="yes">From $19/mo — unlimited</span></td>
-            <td><span class="part">$25/mo billed $300/yr upfront</span></td>
+            <td><span class="part">$25/mo, billed $300/yr upfront</span></td>
             <td><span class="part">$38 per hour credit</span></td>
             <td><span class="part">Pay-per-use credits</span></td>
           </tr>
@@ -392,7 +691,7 @@
             <td class="us-col"><span class="yes">$19/mo, cancel anytime</span></td>
             <td><span class="no">~$150/mo monthly</span></td>
             <td><span class="no">$149.90/mo</span></td>
-            <td><span class="part">Credit bundles</span></td>
+            <td><span class="no">Credit bundles</span></td>
           </tr>
           <tr>
             <td>Bring your own AI key</td>
@@ -411,16 +710,9 @@
           <tr>
             <td>Legacy OS support</td>
             <td class="us-col"><span class="yes">Windows 7 → 11, macOS 10.15 → 15</span></td>
-            <td><span class="no">macOS 14.4+ &amp; recent Windows only</span></td>
+            <td><span class="no">macOS 14.4+ only</span></td>
             <td><span class="no">Browser-based</span></td>
             <td><span class="no">Not stated</span></td>
-          </tr>
-          <tr>
-            <td>Answers grounded in your resume</td>
-            <td class="us-col"><span class="yes">Yes — local private index</span></td>
-            <td><span class="yes">Yes, via Goals</span></td>
-            <td><span class="part">Resume upload</span></td>
-            <td><span class="yes">Yes</span></td>
           </tr>
           <tr>
             <td>Camera body-language coaching</td>
@@ -450,33 +742,27 @@
             <td><span class="part">Plan-gated</span></td>
             <td><span class="part">Plan-gated</span></td>
           </tr>
-          <tr>
-            <td>No bot joins your call</td>
-            <td class="us-col"><span class="yes">Correct — pure desktop app</span></td>
-            <td><span class="yes">Correct</span></td>
-            <td><span class="yes">Correct</span></td>
-            <td><span class="yes">Correct</span></td>
-          </tr>
         </tbody>
       </table>
     </div>
-    <p class="cmp-note">Competitor figures from their public pricing pages; verify before purchase. Talently pricing shown for comparison of published plans.</p>
+    <p class="cmp-note">Competitor figures from their public pricing pages; verify before purchase.</p>
   </div>
 </section>
 
 <!-- ============ PRICING ============ -->
 <section id="pricing">
   <div class="wrap">
-    <div class="sec-head">
-      <div class="kicker">Pricing</div>
+    <div class="sec-head reveal">
+      <span class="kicker">Pricing</span>
       <h2>One honest price. No credit math.</h2>
-      <p>Parakeet charges $38 for a single hour. Final Round wants $300 up front for their entry rate. Talently is unlimited — bring your own AI key and pay the model providers directly, at cost.</p>
+      <p>Parakeet charges $38 for a single hour. Final Round wants $300 upfront for their entry rate. Talently is unlimited — and your AI usage goes directly to the provider, at cost.</p>
     </div>
     <div class="plans">
 
-      <div class="plan">
+      <div class="plan reveal">
         <h3>Free</h3>
         <div class="price">$0</div>
+        <div class="strike">&nbsp;</div>
         <div class="blurb">See it work before you pay a cent.</div>
         <ul>
           <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Mic test &amp; live transcription demo</li>
@@ -487,14 +773,15 @@
         <a class="btn btn-ghost" href="#">Download free</a>
       </div>
 
-      <div class="plan featured">
-        <span class="badge">MOST POPULAR</span>
+      <div class="plan featured reveal d1">
+        <span class="pop">MOST POPULAR</span>
         <h3>Pro</h3>
         <div class="price">$19<small>/mo</small></div>
+        <div class="strike">vs $149.90 elsewhere</div>
         <div class="blurb">Unlimited live interviews. Cancel anytime.</div>
         <ul>
           <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Unlimited live copilot sessions</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Stealth mode + focus shield</li>
+          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Focus Safe stealth + shield</li>
           <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>All 7 AI engines with your own key</li>
           <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Local resume RAG — unlimited files</li>
           <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Screen capture &amp; solve</li>
@@ -503,10 +790,11 @@
         <a class="btn btn-primary" href="#">Start Pro</a>
       </div>
 
-      <div class="plan">
+      <div class="plan reveal d2">
         <h3>Lifetime</h3>
         <div class="price">$149<small> once</small></div>
-        <div class="blurb">Pay once. Interview for life. That's less than 4 Parakeet hours.</div>
+        <div class="strike">&nbsp;</div>
+        <div class="blurb">Pay once. Interview for life. Less than 4 Parakeet hours.</div>
         <ul>
           <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Everything in Pro, forever</li>
           <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Practice Studio with camera coach</li>
@@ -518,57 +806,49 @@
       </div>
 
     </div>
-    <p class="save-note">Typical competitor spend for one active job hunt (10 interview hours): $149.90 with Parakeet · $150 with Final Round · $19 with Talently + your AI usage at cost.</p>
+    <p class="save-note reveal">Typical spend for one job hunt (10 interview hours): Parakeet $149.90 · Final Round $150 · Talently $19 + AI at cost.</p>
   </div>
 </section>
 
 <!-- ============ FAQ ============ -->
 <section id="faq" class="alt">
   <div class="wrap">
-    <div class="sec-head">
-      <div class="kicker">FAQ</div>
+    <div class="sec-head reveal">
+      <span class="kicker">FAQ</span>
       <h2>Questions, answered</h2>
     </div>
     <div class="faq">
-      <details>
-        <summary>Is Talently really invisible during screen sharing?
-          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">Yes. The overlay is excluded at the OS level — Windows uses the hardware capture-exclusion flag (including the legacy method for Windows 7/8) and macOS removes the window from capture entirely. It stays out of Zoom, Google Meet, Teams, Webex and screen recordings, and no bot ever joins your call.</div>
+      <details class="reveal">
+        <summary>Is Talently really invisible during screen sharing?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="a">Yes. The overlay is excluded at the OS level — Windows uses the hardware capture-exclusion flag (including the legacy method for Windows 7/8) and macOS removes the window from capture entirely. It stays out of Zoom, Google Meet, Teams, Webex and recordings, and no bot ever joins your call.</div>
       </details>
-      <details>
-        <summary>Why do I use my own API key? Is that a downside?
-          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">It's the biggest saving in the industry. Rivals buy AI capacity wholesale and resell it to you at $11.80–$38 per interview hour. With Talently you connect your own key (free to create) and pay the provider directly — typically a few dollars a month for heavy use. You also get 7 engines to choose from, which no subscription competitor offers.</div>
+      <details class="reveal">
+        <summary>Why do I use my own API key? Is that a downside?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="a">It's the biggest saving in the industry. Rivals buy AI capacity wholesale and resell it at $11.80–$38 per interview hour. With Talently you connect your own key (free to create) and pay the provider directly — typically a few dollars a month even with heavy use. You also get 7 engines, which no subscription competitor offers.</div>
       </details>
-      <details>
-        <summary>Which platforms are supported?
-          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">Windows 7 through 11 (x64 and ARM64) and macOS 10.15 Catalina through macOS 15 Sequoia, native on Apple Silicon and Intel. That's a much wider range than most competitors, who require the newest macOS versions.</div>
+      <details class="reveal">
+        <summary>Which platforms are supported?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="a">Windows 7 through 11 (x64 and ARM64) and macOS 10.15 Catalina through macOS 15 Sequoia — native on Apple Silicon and Intel. A much wider range than competitors, who require the newest macOS versions.</div>
       </details>
-      <details>
-        <summary>What makes the answers sound like me?
-          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">Two things. First, your resume, notes and study files are indexed locally into a private knowledge base, so answers cite your actual projects and numbers. Second, answers are written in spoken style — you read them naturally instead of reciting robotic text. You can also set tone, tech-stack focus and a custom coaching prompt.</div>
+      <details class="reveal">
+        <summary>What makes the answers sound like me?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="a">Two things. Your resume, notes and study files are indexed locally into a private knowledge base, so answers cite your actual projects and numbers. And answers are written in spoken style — you read them naturally instead of reciting robotic text. Tone, tech-stack focus and a custom coaching prompt are yours to set.</div>
       </details>
-      <details>
-        <summary>Does it work for coding interviews?
-          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">Yes. Capture what's on your screen — a coding problem, system-design diagram, spreadsheet or error — and Talently returns a full written solution with code, syntax-highlighted and copyable, while your spoken summary stays short.</div>
+      <details class="reveal">
+        <summary>Does it work for coding interviews?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="a">Yes. Capture what's on screen — a coding problem, system-design diagram, spreadsheet or error — and Talently returns a full written solution with code, syntax-highlighted and copyable, while your spoken summary stays short.</div>
       </details>
-      <details>
-        <summary>What is the Practice Studio?
-          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">A full mock-interview mode that runs on your camera. Talently measures eye contact, posture and head movement locally on your machine, tracks your speaking pace, filler words and pauses, then scores the run and tells you exactly what to fix — all included, not a separate product.</div>
+      <details class="reveal">
+        <summary>What is the Practice Studio?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="a">A full mock-interview mode on your camera. Talently measures eye contact, posture and head movement locally, tracks your speaking pace, filler words and pauses, then scores the run and tells you exactly what to fix — included, not a separate product.</div>
       </details>
-      <details>
-        <summary>Is my data private?
-          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">Your settings, keys, files and session history stay on your machine. Resume indexing runs locally, your API key is never displayed or logged, and the phone mirror runs over your own network — not our servers. Audio goes only to the speech engine you pick; answers go only to the AI provider you pick.</div>
+      <details class="reveal">
+        <summary>Is my data private?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="a">Settings, keys, files and history stay on your machine. Indexing runs locally, your API key is never displayed or logged, and the phone mirror runs over your own network. Audio goes only to the speech engine you pick; answers only to the AI provider you pick.</div>
       </details>
-      <details>
-        <summary>Can I cancel anytime?
-          <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">Yes — Pro is month-to-month with no lock-in, and the Lifetime plan is a one-time payment, so there is nothing to cancel at all.</div>
+      <details class="reveal">
+        <summary>Can I cancel anytime?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="a">Yes — Pro is month-to-month with no lock-in, and Lifetime is a one-time payment, so there's nothing to cancel at all.</div>
       </details>
     </div>
   </div>
@@ -577,10 +857,11 @@
 <!-- ============ FINAL CTA ============ -->
 <section>
   <div class="wrap">
-    <div class="cta-box">
+    <div class="cta-box reveal">
+      <div class="cta-glow"></div>
       <h2>Your next round is the one that counts.</h2>
       <p>Set up in five minutes, walk in with answers only you can see, and let the AI coach sharpen every round after.</p>
-      <div class="hero-ctas" style="justify-content:center;">
+      <div class="hero-ctas">
         <a class="btn btn-primary" href="#pricing">Download Talently AI</a>
         <a class="btn btn-ghost" href="#pricing">See plans</a>
       </div>
@@ -594,6 +875,61 @@
     <span>Windows 7 → 11 · macOS 10.15 → 15+ · Made for candidates who prepare.</span>
   </div>
 </footer>
+
+<script>
+// Nav background on scroll
+const nav = document.getElementById('nav');
+addEventListener('scroll', () => nav.classList.toggle('scrolled', scrollY > 30), { passive: true });
+
+// Scroll reveal
+const io = new IntersectionObserver(entries => {
+  entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+}, { threshold: 0.12 });
+document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+// Animated counters
+const counters = document.querySelectorAll('[data-count]');
+const cio = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (!e.isIntersecting) return;
+    const el = e.target, target = +el.dataset.count, pre = el.dataset.prefix || '', suf = el.dataset.suffix || '';
+    const t0 = performance.now(), dur = 1400;
+    (function tick(t) {
+      const p = Math.min((t - t0) / dur, 1), eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = pre + Math.round(target * eased) + suf;
+      if (p < 1) requestAnimationFrame(tick);
+    })(t0);
+    cio.unobserve(el);
+  });
+}, { threshold: 0.6 });
+counters.forEach(el => cio.observe(el));
+
+// Typewriter demo
+const phrases = [
+  "\"In my last role at PayStack, our payment reconciliation data was incomplete two days before a board demo. I built a quick heuristic model from transaction logs, flagged the 3% uncertainty openly, and the CFO later said the transparency is what sold it. We closed the round.\"",
+  "\"At Flipkart I had to choose a vendor with no reliability data. I ran a two-week parallel pilot, set kill-metrics in advance, and picked based on measured latency — the riskier vendor won and cut costs 22%.\""
+];
+const tw = document.getElementById('typewriter');
+let pi = 0;
+function typePhrase() {
+  const text = phrases[pi];
+  let i = 0;
+  (function step() {
+    if (i <= text.length) {
+      tw.textContent = text.slice(0, i);
+      i += 2;
+      setTimeout(step, 24);
+    } else {
+      setTimeout(() => { pi = (pi + 1) % phrases.length; typePhrase(); }, 4200);
+    }
+  })();
+}
+typePhrase();
+
+// Duplicate marquee content for seamless loop
+const track = document.getElementById('mqTrack');
+track.innerHTML += track.innerHTML;
+</script>
 
 </body>
 </html>
