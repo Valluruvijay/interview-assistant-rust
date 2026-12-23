@@ -1888,8 +1888,8 @@ function syncUiFromSettings(s) {
   const otherWrap = $('otherProviderWrap');
   const simpleWrap = $('simpleModelWrap');
   if (otherWrap) otherWrap.style.display = isAdmin ? '' : 'none';
-  if (simpleWrap) simpleWrap.style.display = 'none'; // non-admins cannot see/change models
-  // populateSimpleModelSelect removed for non-admin restriction
+  if (simpleWrap) simpleWrap.style.display = isAdmin ? 'none' : 'flex';
+  if (!isAdmin) populateSimpleModelSelect();
 
   // STT engine select: admin can change, non-admin cannot
   const sttSelectEl = $('sttEngineSelect');
