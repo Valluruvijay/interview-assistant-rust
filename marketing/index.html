@@ -2,1164 +2,636 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Talently AI — The Invisible Interview Copilot That Never Charges You by the Hour</title>
-<meta name="description" content="Talently AI listens to your live interview and streams private, spoken-style answers in an invisible overlay. 7 AI models, your own API key, no credits, no per-hour fees. Windows & macOS.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talently AI — Real-time meeting copilot &amp; interview prep coach</title>
+<meta name="description" content="Talently AI transcribes your meetings live, keeps your talking points one glance away, and rehearses you for interviews with an AI coach. India pricing 30% below comparable tools; international pricing half the usual rate.">
 <link rel="icon" type="image/png" href="talently-logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-<style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-:root {
-  --bg: #05080f;
-  --bg2: #0a101c;
-  --card: #0d1524;
-  --card2: #111c30;
-  --border: rgba(255,255,255,0.09);
-  --accent: #10b981;
-  --accent2: #34d399;
-  --cyan: #22d3ee;
-  --blue: #38bdf8;
-  --amber: #fbbf24;
-  --rose: #fb7185;
-  --text: #eef4fb;
-  --text2: #b7c5d8;
-  --text3: #7d8fa8;
-  --radius: 20px;
-  --glow-green: 0 0 40px rgba(16,185,129,0.35);
-}
-html { scroll-behavior: smooth; }
-body {
-  background: var(--bg);
-  color: var(--text);
-  font-family: 'Inter', -apple-system, "Segoe UI", Roboto, sans-serif;
-  font-size: 16px;
-  line-height: 1.6;
-  -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
-}
-h1, h2, h3, h4 { font-family: 'Sora', 'Inter', sans-serif; line-height: 1.15; letter-spacing: -0.025em; }
-::selection { background: rgba(16,185,129,0.35); }
-.wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
-
-/* scroll reveal */
-.reveal { opacity: 0; transform: translateY(28px); transition: opacity .7s cubic-bezier(.2,.7,.3,1), transform .7s cubic-bezier(.2,.7,.3,1); }
-.reveal.in { opacity: 1; transform: none; }
-.reveal.d1 { transition-delay: .08s; } .reveal.d2 { transition-delay: .16s; } .reveal.d3 { transition-delay: .24s; }
-.reveal.d4 { transition-delay: .32s; } .reveal.d5 { transition-delay: .40s; }
-
-/* ---------- buttons ---------- */
-.btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
-  border-radius: 14px; font-weight: 700; text-decoration: none; cursor: pointer;
-  transition: all .2s ease; border: 1px solid transparent; white-space: nowrap;
-  font-family: 'Inter', sans-serif;
-}
-.btn-primary {
-  background: linear-gradient(135deg, #10b981, #0d9f8f 60%, #0891b2);
-  color: #fff; padding: 15px 30px; font-size: 16px;
-  box-shadow: 0 4px 24px rgba(16,185,129,0.4), inset 0 1px 0 rgba(255,255,255,0.25);
-  position: relative;
-}
-.btn-primary::after {
-  content: ""; position: absolute; inset: -2px; border-radius: 16px; z-index: -1;
-  background: linear-gradient(135deg, #10b981, #22d3ee);
-  filter: blur(16px); opacity: .45; transition: opacity .25s;
-}
-.btn-primary:hover { transform: translateY(-2px); }
-.btn-primary:hover::after { opacity: .8; }
-.btn-ghost {
-  border-color: rgba(255,255,255,0.16); color: var(--text); padding: 14px 26px;
-  font-size: 15.5px; background: rgba(255,255,255,0.04);
-  backdrop-filter: blur(8px);
-}
-.btn-ghost:hover { border-color: var(--accent); color: var(--accent2); background: rgba(16,185,129,0.08); transform: translateY(-2px); }
-.btn-sm { padding: 10px 20px; font-size: 14px; border-radius: 11px; }
-
-/* ---------- nav ---------- */
-nav {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
-  background: rgba(5,8,15,0.55);
-  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-  border-bottom: 1px solid rgba(255,255,255,0.06);
-  transition: background .3s;
-}
-nav.scrolled { background: rgba(5,8,15,0.88); }
-.nav-inner { display: flex; align-items: center; justify-content: space-between; height: 68px; }
-.brand { display: flex; align-items: center; gap: 11px; text-decoration: none; color: var(--text); }
-.brand img { width: 36px; height: 36px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.25); box-shadow: 0 0 18px rgba(16,185,129,0.4); }
-.brand .name { font-family: 'Sora', sans-serif; font-weight: 800; font-size: 19px; }
-.brand .name em { color: var(--accent2); font-style: normal; }
-.nav-links { display: flex; align-items: center; gap: 30px; }
-.nav-links a { color: var(--text3); text-decoration: none; font-size: 14.5px; font-weight: 500; transition: color .15s; position: relative; }
-.nav-links a:hover { color: var(--text); }
-
-/* ---------- hero ---------- */
-.hero { position: relative; padding: 170px 0 90px; overflow: hidden; }
-.aurora { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.blob { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .5; animation: drift 14s ease-in-out infinite alternate; }
-.blob.b1 { width: 620px; height: 620px; background: radial-gradient(circle, rgba(16,185,129,0.5), transparent 65%); top: -220px; left: -140px; }
-.blob.b2 { width: 540px; height: 540px; background: radial-gradient(circle, rgba(34,211,238,0.32), transparent 65%); top: -140px; right: -120px; animation-delay: -5s; }
-.blob.b3 { width: 460px; height: 460px; background: radial-gradient(circle, rgba(59,130,246,0.22), transparent 65%); top: 320px; left: 38%; animation-delay: -9s; }
-@keyframes drift { from { transform: translate(0,0) scale(1); } to { transform: translate(50px,36px) scale(1.12); } }
-.grid-bg {
-  position: absolute; inset: 0; pointer-events: none;
-  background-image: linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
-  background-size: 54px 54px;
-  mask-image: radial-gradient(ellipse 85% 65% at 50% 0%, black 35%, transparent 78%);
-  -webkit-mask-image: radial-gradient(ellipse 85% 65% at 50% 0%, black 35%, transparent 78%);
-}
-.hero .wrap { position: relative; z-index: 2; }
-.hero-top { text-align: center; display: flex; flex-direction: column; align-items: center; }
-.eyebrow {
-  display: inline-flex; align-items: center; gap: 9px;
-  background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.4);
-  color: var(--accent2); font-size: 13.5px; font-weight: 700;
-  padding: 8px 18px; border-radius: 999px; margin-bottom: 30px;
-  box-shadow: 0 0 24px rgba(16,185,129,0.18);
-}
-.eyebrow .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); animation: blink 1.8s infinite; }
-@keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .3; } }
-.hero h1 { font-size: clamp(40px, 6.4vw, 76px); font-weight: 800; max-width: 980px; }
-.grad-text {
-  background: linear-gradient(95deg, #34d399 5%, #22d3ee 55%, #38bdf8 95%);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-}
-.hero .sub { font-size: 19.5px; color: var(--text2); max-width: 700px; margin: 26px auto 38px; }
-.hero .sub b { color: var(--text); }
-.hero-ctas { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
-.hero-note { margin-top: 22px; color: var(--text3); font-size: 14px; display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; }
-.hero-note span { display: inline-flex; align-items: center; gap: 8px; }
-.tick { width: 17px; height: 17px; color: var(--accent); flex-shrink: 0; }
-
-/* floating chips */
-.chip {
-  position: absolute; z-index: 3; display: flex; align-items: center; gap: 10px;
-  background: rgba(13,21,36,0.78); border: 1px solid rgba(255,255,255,0.14);
-  backdrop-filter: blur(14px); border-radius: 16px; padding: 12px 18px;
-  font-size: 13.5px; font-weight: 600; color: var(--text2);
-  box-shadow: 0 14px 40px rgba(0,0,0,0.5);
-  animation: floaty 6s ease-in-out infinite;
-}
-.chip .cic { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.chip b { color: var(--text); display: block; font-size: 13.5px; }
-.chip small { color: var(--text3); font-weight: 500; font-size: 12px; }
-.chip.c1 { top: 34%; left: 2%; animation-delay: -1s; }
-.chip.c2 { top: 22%; right: 2%; animation-delay: -3s; }
-.chip.c3 { bottom: 12%; left: 5%; animation-delay: -4.5s; }
-.chip.c4 { bottom: 20%; right: 3%; animation-delay: -2s; }
-@keyframes floaty { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
-@media (max-width: 1100px) { .chip { display: none; } }
-
-/* ---------- app mockup ---------- */
-.mock-stage { margin-top: 74px; position: relative; perspective: 1400px; }
-.mock {
-  max-width: 920px; margin: 0 auto; border-radius: 20px; overflow: hidden;
-  border: 1px solid rgba(255,255,255,0.14);
-  background: linear-gradient(180deg, rgba(17,28,48,0.95), rgba(9,14,26,0.97));
-  box-shadow: 0 40px 100px rgba(0,0,0,0.65), 0 0 80px rgba(16,185,129,0.12);
-  transform: rotateX(6deg);
-  transform-origin: center top;
-}
-.mock-bar { display: flex; align-items: center; gap: 8px; padding: 13px 18px; border-bottom: 1px solid var(--border); background: rgba(255,255,255,0.03); }
-.mock-bar .tl { display: flex; gap: 7px; }
-.mock-bar .tl i { width: 11px; height: 11px; border-radius: 50%; display: block; }
-.mock-title { margin-left: 12px; font-size: 12.5px; color: var(--text3); font-weight: 600; display: flex; align-items: center; gap: 8px; }
-.shield-badge { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--accent2); background: rgba(16,185,129,0.14); border: 1px solid rgba(16,185,129,0.4); border-radius: 999px; padding: 4px 12px; }
-.mock-body { display: grid; grid-template-columns: 1fr 1.5fr; min-height: 340px; }
-.mock-q { padding: 26px; border-right: 1px solid var(--border); }
-.mock-label { font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--text3); margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
-.rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rose); box-shadow: 0 0 8px var(--rose); animation: blink 1.2s infinite; }
-.mock-q .q-text { font-size: 16.5px; color: var(--text2); line-height: 1.55; }
-.mock-q .who { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
-.mock-q .who .avatar { width: 38px; height: 38px; border-radius: 50%; background: linear-gradient(135deg, #1e3a5f, #0e7490); display: flex; align-items: center; justify-content: center; font-weight: 800; font-family: 'Sora', sans-serif; font-size: 14px; }
-.waveform { display: flex; align-items: flex-end; gap: 3px; height: 26px; margin-top: 22px; }
-.waveform i { width: 4px; border-radius: 3px; background: linear-gradient(180deg, var(--accent2), rgba(16,185,129,0.25)); animation: wave 1s ease-in-out infinite; }
-@keyframes wave { 0%,100% { height: 22%; } 50% { height: 100%; } }
-.mock-a { padding: 26px; position: relative; }
-.mock-a::before { content: ""; position: absolute; inset: 0; background: radial-gradient(420px 200px at 80% 0%, rgba(16,185,129,0.1), transparent 70%); pointer-events: none; }
-.answer-card {
-  background: rgba(16,185,129,0.06); border: 1px solid rgba(16,185,129,0.3);
-  border-radius: 14px; padding: 20px 22px; font-size: 15.5px; line-height: 1.7; color: var(--text);
-  min-height: 200px;
-}
-.answer-card .say-label { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 800; letter-spacing: .12em; color: var(--accent2); text-transform: uppercase; margin-bottom: 12px; }
-.type-caret { display: inline-block; width: 9px; height: 1.1em; background: var(--accent2); margin-left: 2px; vertical-align: text-bottom; animation: caret .85s steps(1) infinite; border-radius: 2px; }
-@keyframes caret { 50% { opacity: 0; } }
-.mock-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
-.mock-actions span { font-size: 12px; font-weight: 700; padding: 6px 13px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.14); color: var(--text2); background: rgba(255,255,255,0.04); }
-.mock-actions span.on { border-color: rgba(16,185,129,0.5); color: var(--accent2); background: rgba(16,185,129,0.1); }
-
-/* ---------- marquee ---------- */
-.marquee-sec { padding: 44px 0 8px; border-top: 1px solid var(--border); }
-.marquee-sec p { text-align: center; font-size: 13px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--text3); margin-bottom: 26px; }
-.marquee { overflow: hidden; position: relative; mask-image: linear-gradient(90deg, transparent, black 12%, black 88%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, black 12%, black 88%, transparent); }
-.marquee-track { display: flex; gap: 64px; width: max-content; animation: scroll 26s linear infinite; padding-bottom: 30px; }
-.marquee:hover .marquee-track { animation-play-state: paused; }
-@keyframes scroll { to { transform: translateX(-50%); } }
-.mq-item { display: flex; align-items: center; gap: 11px; font-family: 'Sora', sans-serif; font-size: 19px; font-weight: 700; color: rgba(238,244,251,0.5); white-space: nowrap; }
-.mq-item svg { opacity: .55; }
-
-/* ---------- sections ---------- */
-section { padding: 100px 0; position: relative; }
-section.alt { background: linear-gradient(180deg, var(--bg2), var(--bg)); border-block: 1px solid var(--border); }
-.sec-head { text-align: center; max-width: 780px; margin: 0 auto 60px; }
-.kicker {
-  display: inline-flex; align-items: center; gap: 8px; color: var(--accent2);
-  font-weight: 800; font-size: 12.5px; text-transform: uppercase; letter-spacing: .16em;
-  margin-bottom: 16px; padding: 6px 16px; border-radius: 999px;
-  background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.3);
-}
-.sec-head h2 { font-size: clamp(30px, 4.4vw, 48px); font-weight: 800; }
-.sec-head p { color: var(--text3); margin-top: 16px; font-size: 17.5px; }
-
-/* ---------- stats ---------- */
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
-.stat {
-  text-align: center; padding: 34px 18px; border-radius: var(--radius);
-  background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.01));
-  border: 1px solid var(--border); position: relative; overflow: hidden;
-}
-.stat::before { content: ""; position: absolute; top: 0; left: 20%; right: 20%; height: 1px; background: linear-gradient(90deg, transparent, rgba(52,211,153,0.7), transparent); }
-.stat b { font-family: 'Sora', sans-serif; font-size: clamp(34px, 4vw, 46px); font-weight: 800; display: block; background: linear-gradient(120deg, #34d399, #22d3ee); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.stat span { color: var(--text3); font-size: 14.5px; font-weight: 500; }
-
-/* ---------- stealth split ---------- */
-.split { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-.pane { border-radius: var(--radius); border: 1px solid var(--border); padding: 30px; min-height: 380px; position: relative; overflow: hidden; }
-.pane h3 { font-size: 21px; margin-bottom: 22px; display: flex; align-items: center; gap: 12px; }
-.pane.them { background: repeating-linear-gradient(-45deg, #0d1420, #0d1420 14px, #0f1726 14px, #0f1726 28px); }
-.pane.them h3 { color: var(--rose); }
-.pane.you { background: linear-gradient(160deg, rgba(16,185,129,0.14), rgba(10,16,28,0.9) 55%); border-color: rgba(16,185,129,0.4); box-shadow: inset 0 0 60px rgba(16,185,129,0.06); }
-.pane.you h3 { color: var(--accent2); }
-.pane-item {
-  display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; margin-bottom: 12px;
-  border-radius: 13px; background: rgba(255,255,255,0.04); border: 1px solid var(--border);
-  font-size: 15px; color: var(--text2);
-}
-.pane.them .pane-item { opacity: .55; text-decoration-color: var(--rose); }
-.pane.you .pane-item { background: rgba(16,185,129,0.07); border-color: rgba(16,185,129,0.28); }
-.pane-item svg { flex-shrink: 0; margin-top: 2px; }
-.pane .scanline { position: absolute; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, transparent, rgba(251,113,133,0.5), transparent); animation: scan 3.4s linear infinite; }
-@keyframes scan { from { top: 0; } to { top: 100%; } }
-
-/* ---------- bento features ---------- */
-.bento { display: grid; grid-template-columns: repeat(6, 1fr); gap: 20px; }
-.bcard {
-  grid-column: span 2; border-radius: var(--radius); padding: 30px; position: relative; overflow: hidden;
-  background: linear-gradient(180deg, var(--card2), var(--card));
-  border: 1px solid var(--border); transition: transform .25s ease, border-color .25s ease, box-shadow .25s ease;
-}
-.bcard:hover { transform: translateY(-6px); border-color: rgba(16,185,129,0.45); box-shadow: 0 20px 50px rgba(0,0,0,0.45), 0 0 40px rgba(16,185,129,0.08); }
-.bcard.wide { grid-column: span 3; }
-.bcard .bic {
-  width: 52px; height: 52px; border-radius: 15px; display: flex; align-items: center; justify-content: center;
-  margin-bottom: 20px; color: var(--accent2);
-  background: linear-gradient(135deg, rgba(16,185,129,0.18), rgba(34,211,238,0.12));
-  border: 1px solid rgba(16,185,129,0.35);
-}
-.bcard h3 { font-size: 19px; margin-bottom: 10px; }
-.bcard p { color: var(--text3); font-size: 14.5px; }
-.bcard .btag {
-  display: inline-flex; align-items: center; gap: 7px; margin-top: 16px; font-size: 12.5px; font-weight: 700;
-  color: #0b1220; background: linear-gradient(100deg, var(--accent2), var(--cyan));
-  padding: 5px 13px; border-radius: 999px;
-}
-.bcard .btag.blue { background: linear-gradient(100deg, #67e8f9, #7dd3fc); }
-.bcard::after {
-  content: ""; position: absolute; top: -60px; right: -60px; width: 170px; height: 170px; border-radius: 50%;
-  background: radial-gradient(circle, rgba(16,185,129,0.16), transparent 70%); pointer-events: none;
-}
-
-/* ---------- steps ---------- */
-.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; position: relative; }
-.steps::before {
-  content: ""; position: absolute; top: 44px; left: 10%; right: 10%; height: 2px;
-  background: linear-gradient(90deg, transparent, rgba(16,185,129,0.5), rgba(34,211,238,0.5), transparent);
-}
-.step { text-align: center; padding: 10px 14px; position: relative; }
-.step .snum {
-  width: 88px; height: 88px; margin: 0 auto 22px; border-radius: 28px; display: flex; align-items: center; justify-content: center;
-  font-family: 'Sora', sans-serif; font-size: 30px; font-weight: 800; color: var(--accent2);
-  background: linear-gradient(160deg, rgba(16,185,129,0.15), rgba(13,21,36,0.9));
-  border: 1px solid rgba(16,185,129,0.45); box-shadow: 0 0 34px rgba(16,185,129,0.18);
-  position: relative; z-index: 1;
-}
-.step h3 { font-size: 19px; margin-bottom: 10px; }
-.step p { color: var(--text3); font-size: 15px; max-width: 300px; margin: 0 auto; }
-
-/* ---------- compare ---------- */
-.cmp-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
-table.cmp { width: 100%; border-collapse: collapse; min-width: 780px; font-size: 14.5px; }
-.cmp th, .cmp td { padding: 16px 20px; text-align: left; border-bottom: 1px solid var(--border); }
-.cmp thead th { font-family: 'Sora', sans-serif; font-size: 14px; color: var(--text3); font-weight: 700; background: rgba(255,255,255,0.02); }
-.cmp thead th.us { color: var(--accent2); position: relative; }
-.cmp thead th.us::after { content: "★ US"; position: absolute; top: 6px; right: 8px; font-size: 9.5px; letter-spacing: .1em; background: linear-gradient(100deg, var(--accent2), var(--cyan)); color: #06110d; border-radius: 999px; padding: 2px 8px; }
-.cmp tbody tr:last-child td { border-bottom: none; }
-.cmp tbody tr:hover td { background: rgba(255,255,255,0.02); }
-.cmp td:first-child { font-weight: 600; color: var(--text2); }
-.cmp .yes { color: var(--accent2); font-weight: 700; }
-.cmp .no { color: #5d6f88; }
-.cmp .part { color: var(--amber); font-weight: 600; }
-.cmp td.us-col { background: rgba(16,185,129,0.07); }
-.cmp-note { text-align: center; color: var(--text3); font-size: 13px; margin-top: 16px; }
-
-/* ---------- pricing ---------- */
-.plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; align-items: stretch; }
-.plan {
-  border-radius: 24px; padding: 36px 30px; display: flex; flex-direction: column; position: relative;
-  background: linear-gradient(180deg, var(--card2), var(--card)); border: 1px solid var(--border);
-  transition: transform .25s ease;
-}
-.plan:hover { transform: translateY(-6px); }
-.plan.featured { border: 1.5px solid transparent; background:
-  linear-gradient(180deg, var(--card2), var(--card)) padding-box,
-  linear-gradient(160deg, #34d399, #22d3ee 55%, #38bdf8) border-box;
-  box-shadow: 0 24px 70px rgba(16,185,129,0.22);
-}
-.plan .pop {
-  position: absolute; top: -15px; left: 50%; transform: translateX(-50%);
-  background: linear-gradient(100deg, #34d399, #22d3ee); color: #06110d;
-  font-size: 12px; font-weight: 800; padding: 6px 18px; border-radius: 999px; letter-spacing: .08em;
-  box-shadow: 0 6px 20px rgba(16,185,129,0.45);
-}
-.plan h3 { font-size: 17px; color: var(--text2); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
-.plan .price { font-family: 'Sora', sans-serif; font-size: 52px; font-weight: 800; margin: 14px 0 4px; }
-.plan .price small { font-size: 17px; color: var(--text3); font-weight: 600; }
-.plan .strike { color: var(--text3); font-size: 14px; text-decoration: line-through; margin-bottom: 6px; min-height: 21px; }
-.plan .blurb { color: var(--text3); font-size: 14.5px; margin-bottom: 24px; }
-.plan ul { list-style: none; display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px; flex: 1; }
-.plan li { display: flex; gap: 11px; font-size: 14.5px; color: var(--text2); align-items: flex-start; }
-.plan li svg { margin-top: 3px; flex-shrink: 0; color: var(--accent); }
-.plan .btn { width: 100%; }
-.save-note { text-align: center; color: var(--accent2); font-weight: 700; margin-top: 30px; font-size: 15px; }
-
-/* ---------- FAQ ---------- */
-.faq { max-width: 840px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-details { background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; transition: border-color .25s, background .25s; }
-details:hover { border-color: rgba(255,255,255,0.2); }
-details[open] { border-color: rgba(16,185,129,0.45); background: linear-gradient(180deg, rgba(16,185,129,0.06), var(--card)); }
-summary { list-style: none; cursor: pointer; padding: 21px 26px; font-weight: 700; font-size: 16px; display: flex; justify-content: space-between; align-items: center; gap: 16px; user-select: none; }
-summary::-webkit-details-marker { display: none; }
-summary .chev { transition: transform .25s; color: var(--accent2); flex-shrink: 0; }
-details[open] summary .chev { transform: rotate(180deg); }
-details .a { padding: 0 26px 22px; color: var(--text3); font-size: 15.5px; }
-
-/* ---------- CTA ---------- */
-.cta-box {
-  position: relative; text-align: center; border-radius: 30px; padding: 84px 30px; overflow: hidden;
-  background: linear-gradient(140deg, rgba(16,185,129,0.18), rgba(8,12,22,0.6) 55%), var(--card);
-  border: 1.5px solid transparent;
-  background:
-    linear-gradient(140deg, rgba(16,185,129,0.16), rgba(8,12,22,0.85) 60%) padding-box,
-    linear-gradient(120deg, #34d399, #22d3ee, #38bdf8, #34d399) border-box;
-  background-size: auto, 300% 300%;
-  animation: borderflow 7s ease infinite;
-}
-@keyframes borderflow { 0%,100% { background-position: 0% 50%, 0% 50%; } 50% { background-position: 0% 50%, 100% 50%; } }
-.cta-box h2 { font-size: clamp(32px, 4.6vw, 52px); max-width: 760px; margin: 0 auto 18px; }
-.cta-box p { color: var(--text2); font-size: 18px; max-width: 620px; margin: 0 auto 36px; }
-.cta-glow { position: absolute; width: 480px; height: 480px; border-radius: 50%; background: radial-gradient(circle, rgba(16,185,129,0.28), transparent 70%); top: -160px; left: 50%; transform: translateX(-50%); pointer-events: none; }
-
-footer { border-top: 1px solid var(--border); padding: 44px 0 52px; color: var(--text3); font-size: 14px; background: var(--bg2); }
-.foot-inner { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; align-items: center; }
-
-@media (max-width: 1000px) {
-  .bento { grid-template-columns: repeat(2, 1fr); }
-  .bcard, .bcard.wide { grid-column: span 1; }
-  .plans, .steps, .split { grid-template-columns: 1fr; }
-  .stats { grid-template-columns: repeat(2, 1fr); }
-  .steps::before { display: none; }
-  .nav-links a.hide-m { display: none; }
-}
-@media (max-width: 620px) {
-  section { padding: 70px 0; }
-  .hero { padding: 130px 0 60px; }
-  .bento { grid-template-columns: 1fr; }
-  .mock-body { grid-template-columns: 1fr; }
-  .mock-q { border-right: none; border-bottom: 1px solid var(--border); }
-}
-
-/* ---------- region toggle ---------- */
-.region-toggle {
-  position: relative; display: flex; width: max-content; margin: 0 auto 46px;
-  background: rgba(255,255,255,0.05); border: 1px solid var(--border);
-  border-radius: 999px; padding: 5px;
-}
-.region-pill {
-  position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc(50% - 5px);
-  border-radius: 999px; background: linear-gradient(100deg, #34d399, #22d3ee);
-  transition: transform .35s cubic-bezier(.4,0,.2,1);
-  box-shadow: 0 4px 18px rgba(16,185,129,0.4);
-}
-.region-toggle.india .region-pill { transform: translateX(100%); }
-.region-btn {
-  position: relative; border: none; background: transparent; color: var(--text3);
-  font-family: 'Inter', sans-serif; font-weight: 700; font-size: 14.5px;
-  padding: 11px 28px; border-radius: 999px; cursor: pointer;
-  transition: color .3s; min-width: 180px;
-}
-.region-btn.active { color: #06110d; }
-
-/* ---------- plan sets ---------- */
-.plan-set { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; animation: fadeSwap .5s ease both; }
-.plan-set.hidden { display: none; }
-@keyframes fadeSwap { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
-.plan-set .plan { padding: 30px 24px; }
-.plan-set .price { font-size: 40px; }
-.trust-row {
-  display: flex; justify-content: center; gap: 14px 30px; flex-wrap: wrap;
-  margin-top: 36px; font-size: 14px; color: var(--text2); font-weight: 600;
-}
-.trust-row span { display: inline-flex; align-items: center; gap: 8px; }
-.trust-row svg { color: var(--accent); flex-shrink: 0; }
-
-/* ---------- cursor spotlight ---------- */
-.bcard::before, .plan::before, .testi::before {
-  content: ""; position: absolute; inset: 0; border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(52,211,153,0.11), transparent 45%);
-  opacity: 0; transition: opacity .3s;
-}
-.bcard:hover::before, .plan:hover::before, .testi:hover::before { opacity: 1; }
-
-/* ---------- testimonials ---------- */
-.testi-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
-.testi {
-  background: linear-gradient(180deg, var(--card2), var(--card));
-  border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 30px; display: flex; flex-direction: column; gap: 18px;
-  position: relative; transition: transform .25s, border-color .25s;
-}
-.testi:hover { transform: translateY(-5px); border-color: rgba(16,185,129,0.4); }
-.stars { display: flex; gap: 3px; color: var(--amber); }
-.testi blockquote { font-size: 15.5px; color: var(--text2); line-height: 1.65; flex: 1; }
-.testi blockquote b { color: var(--text); }
-.t-who { display: flex; align-items: center; gap: 13px; }
-.t-ava {
-  width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center;
-  font-family: 'Sora', sans-serif; font-weight: 800; font-size: 14px; color: #06110d;
-  background: linear-gradient(120deg, #34d399, #22d3ee);
-}
-.t-who b { display: block; font-size: 14.5px; }
-.t-who small { color: var(--text3); font-size: 13px; }
-
-@media (max-width: 1100px) { .plan-set { grid-template-columns: repeat(2, 1fr); } .testi-grid { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 620px) {
-  .plan-set, .testi-grid { grid-template-columns: 1fr; }
-  .region-btn { min-width: 0; padding: 10px 18px; font-size: 13px; }
-}
-</style>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script>document.documentElement.classList.add("js");</script>
+<link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
 
-<nav id="nav">
-  <div class="wrap nav-inner">
-    <a class="brand" href="#">
-      <img src="talently-logo.png" alt="Talently AI logo">
-      <span class="name">Talently<em>AI</em></span>
+<!-- ============ NAV ============ -->
+<header class="nav">
+  <div class="container nav-inner">
+    <a class="brand" href="#top" aria-label="Talently AI home">
+      <img class="brand-logo" src="talently-logo.png" alt="Talently AI logo" width="30" height="30">
+      Talently<em>AI</em>
     </a>
-    <div class="nav-links">
-      <a class="hide-m" href="#stealth">Stealth</a>
-      <a class="hide-m" href="#features">Features</a>
-      <a class="hide-m" href="#how">How it works</a>
-      <a class="hide-m" href="#compare">Compare</a>
-      <a class="hide-m" href="#pricing">Pricing</a>
-      <a class="hide-m" href="#faq">FAQ</a>
-      <a class="btn btn-primary btn-sm" href="#pricing">Get Talently</a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#compare">Compare</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#download">Download</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="nav-cta">
+      <a href="#pricing" class="btn btn-ghost btn-sm">Sign in</a>
+      <a href="#download" class="btn btn-primary btn-sm dl-cta-btn">Get the app <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 21h16"/></svg></a>
     </div>
+    <button class="hamburger" id="hamburger" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
   </div>
-</nav>
-
-<!-- ============ HERO ============ -->
-<header class="hero">
-  <div class="aurora"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
-  <div class="grid-bg"></div>
-
-  <div class="chip c1">
-    <div class="cic" style="background:rgba(16,185,129,0.15);color:#34d399;">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-    </div>
-    <div><b>Invisible on screen share</b><small>Hardware-level, always on</small></div>
-  </div>
-  <div class="chip c2">
-    <div class="cic" style="background:rgba(34,211,238,0.15);color:#22d3ee;">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-    </div>
-    <div><b>Answer ready in 1.8s</b><small>Native Rust engine</small></div>
-  </div>
-  <div class="chip c3">
-    <div class="cic" style="background:rgba(251,191,36,0.14);color:#fbbf24;">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-    </div>
-    <div><b>$0 per-hour credits</b><small>Your AI key, at cost</small></div>
-  </div>
-  <div class="chip c4">
-    <div class="cic" style="background:rgba(56,189,248,0.14);color:#38bdf8;">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>
-    </div>
-    <div><b>Phone mirror</b><small>Answers on your phone too</small></div>
-  </div>
-
-  <div class="wrap">
-    <div class="hero-top">
-      <span class="eyebrow"><span class="dot"></span> Invisible during screen share — on by default</span>
-      <h1>Ace every interview with answers <span class="grad-text">only you can see.</span></h1>
-      <p class="sub">Talently AI listens to your live interview and streams natural, spoken-style answers in a private overlay that is <b>mathematically excluded from screen sharing and recordings.</b> Seven AI models. Your own API key. Zero per-hour fees.</p>
-      <div class="hero-ctas">
-        <a class="btn btn-primary" href="#pricing">Download for Windows &amp; macOS</a>
-        <a class="btn btn-ghost" href="#compare">See how we compare</a>
-      </div>
-      <div class="hero-note">
-        <span><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>Free to try</span>
-        <span><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>Ready in 5 minutes</span>
-        <span><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>Windows 7 → 11 · macOS 10.15 → 15+</span>
-        <span><svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg>No bot joins your call</span>
-      </div>
-    </div>
-
-    <div class="mock-stage reveal">
-      <div class="mock">
-        <div class="mock-bar">
-          <div class="tl"><i style="background:#fb7185"></i><i style="background:#fbbf24"></i><i style="background:#34d399"></i></div>
-          <div class="mock-title">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            Talently AI — Live Interview Session
-          </div>
-          <span class="shield-badge">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            Focus Safe: ON
-          </span>
-        </div>
-        <div class="mock-body">
-          <div class="mock-q">
-            <div class="mock-label"><span class="rec-dot"></span> Interviewer is speaking</div>
-            <div class="who">
-              <div class="avatar">SK</div>
-              <div>
-                <b style="font-size:14px;">Sarah Kim</b>
-                <div style="font-size:12.5px;color:var(--text3);">Senior Engineering Manager · Google</div>
-              </div>
-            </div>
-            <div class="q-text">"Tell me about a time you had to make a decision with incomplete data. What did you do?"</div>
-            <div class="waveform">
-              <i style="animation-delay:0s"></i><i style="animation-delay:.12s"></i><i style="animation-delay:.24s"></i><i style="animation-delay:.36s"></i><i style="animation-delay:.48s"></i><i style="animation-delay:.6s"></i><i style="animation-delay:.72s"></i><i style="animation-delay:.84s"></i><i style="animation-delay:.3s"></i><i style="animation-delay:.54s"></i><i style="animation-delay:.18s"></i><i style="animation-delay:.66s"></i>
-            </div>
-          </div>
-          <div class="mock-a">
-            <div class="mock-label" style="color:var(--accent2);">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-              Say this — streaming
-            </div>
-            <div class="answer-card">
-              <span class="say-label">STAR Story · from your resume</span>
-              <span id="typewriter"></span><span class="type-caret"></span>
-            </div>
-            <div class="mock-actions">
-              <span class="on">⚡ Instant cues</span>
-              <span>⭐ Full STAR</span>
-              <span>💻 Technical answer</span>
-              <span>📖 Say-this teleprompter</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+  <div class="mobile-menu" id="mobile-menu">
+    <a href="#how">How it works</a>
+    <a href="#features">Features</a>
+    <a href="#compare">Compare</a>
+    <a href="#pricing">Pricing</a>
+    <a href="#download">Download</a>
+    <a href="#faq">FAQ</a>
+    <a href="#download" class="btn btn-primary">Get the app</a>
   </div>
 </header>
 
-<!-- ============ MARQUEE ============ -->
-<div class="marquee-sec">
-  <p>Works invisibly on every platform you interview on</p>
-  <div class="marquee">
-    <div class="marquee-track" id="mqTrack">
-      <span class="mq-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 7s-1.5-2-4.5-2S14 7 14 7v10s1.5 2 4.5 2S23 17 23 17V7z"/><path d="M14 10h-4l-6-4v12l6-4h4"/></svg>Zoom</span>
-      <span class="mq-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>Google Meet</span>
-      <span class="mq-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Microsoft Teams</span>
-      <span class="mq-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Webex</span>
-      <span class="mq-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg>HackerRank</span>
-      <span class="mq-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 17l6-6-6-6M12 19h8"/></svg>CoderPad</span>
-      <span class="mq-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.08 4.18 2 2 0 0 1 4.06 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>Phone screens</span>
+<main id="top">
+
+<!-- ============ HERO ============ -->
+<section class="hero">
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div class="orb orb-3"></div>
+  <div class="container hero-grid">
+    <div>
+      <span class="eyebrow reveal" style="--d:.05s"><i></i>Live transcription · Interview coach · Your knowledge base</span>
+      <h1 class="reveal" style="--d:.15s">Be ready for every question in <span class="grad-text">every meeting</span></h1>
+      <p class="hero-sub reveal" style="--d:.25s">Talently is the AI copilot that transcribes your meetings in real time, keeps your own talking points one glance away, and rehearses you with mock interviews until every answer is second nature.</p>
+      <div class="hero-actions reveal" style="--d:.35s">
+        <a href="https://github.com/Valluruvijay/interview-assistant-rust/releases/download/v2.0.1/Talently.AI_2.0.1_x64-setup.exe" class="btn btn-primary hero-dl" id="hero-dl" data-win="https://github.com/Valluruvijay/interview-assistant-rust/releases/download/v2.0.1/Talently.AI_2.0.1_x64-setup.exe" data-arm="https://github.com/Valluruvijay/interview-assistant-rust/releases/download/v2.0.1/Talently.AI_2.0.1_arm64-setup.exe" data-mac="https://github.com/Valluruvijay/interview-assistant-rust/releases/download/v2.0.0/AMD.Audio.Service_2.0.0_universal.dmg"><span id="hero-dl-txt">Download for Windows</span> <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 21h16"/></svg></a>
+        <a href="#pricing" class="btn btn-ghost">Try Talently free</a>
+        <a href="#how" class="btn btn-ghost">See how it works</a>
+      </div>
+      <p class="hero-note reveal" style="--d:.45s"><b>Free plan included</b> · No card required · Windows 7–11 &amp; macOS 10.15+ · Works with Zoom, Google Meet &amp; Teams</p>
+    </div>
+
+    <!-- product mock -->
+    <div class="floaty reveal-scale" style="--d:.3s">
+      <div class="mock" aria-hidden="true">
+        <div class="mock-chrome">
+          <div class="dots"><span></span><span></span><span></span></div>
+          <span class="mock-title">Talently Copilot</span>
+          <span class="live"><i></i>LIVE</span>
+        </div>
+        <div class="mock-body">
+          <p class="mock-label">Live transcript</p>
+          <div class="tline" id="q1"><b>Interviewer:</b> Could you walk me through scaling that system?</div>
+          <div class="tline" id="q2"><b>Interviewer:</b> What was the impact of the migration?</div>
+          <div class="tline typing" id="q3"><b>You:</b> We moved to three tiers and cut p99 latency by 43%…</div>
+          <p class="mock-label" style="margin-top:6px">Cue card — from your notes</p>
+          <div class="cue">
+            <h5>Star answer</h5>
+            <p id="cue-text">Mention: 3-tier rollout → 12 ms p99 (Q3 review). Led 4 engineers, cut latency 43%.</p>
+          </div>
+          <div class="score">
+            <div class="score-row"><span>Prep score for this role</span><b id="score-num">92%</b></div>
+            <div class="bar"><div class="fill" id="score-fill"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PLATFORM MARQUEE ============ -->
+<div class="strip">
+  <div class="container strip-inner">
+    <span class="strip-label">Runs alongside</span>
+    <div class="marquee" aria-label="Compatible platforms">
+      <div class="marquee-track">
+        <span class="chip"><i></i>Zoom</span><span class="chip"><i></i>Google Meet</span><span class="chip"><i></i>Microsoft Teams</span><span class="chip"><i></i>Webex</span><span class="chip"><i></i>Discord</span><span class="chip"><i></i>Phone calls</span>
+        <span class="chip"><i></i>Zoom</span><span class="chip"><i></i>Google Meet</span><span class="chip"><i></i>Microsoft Teams</span><span class="chip"><i></i>Webex</span><span class="chip"><i></i>Discord</span><span class="chip"><i></i>Phone calls</span>
+      </div>
     </div>
   </div>
 </div>
 
-<!-- ============ STEALTH SPLIT ============ -->
-<section id="stealth" class="alt">
-  <div class="wrap">
-    <div class="sec-head reveal">
-      <span class="kicker">Focus Safe Stealth</span>
-      <h2>What they see vs. what you see</h2>
-      <p>The app's flagship protection isn't a trick — it's exclusion at the operating-system level. Your overlay literally does not exist in any capture, on any platform.</p>
+<!-- ============ PROBLEM ============ -->
+<section class="section" id="problem">
+  <div class="container">
+    <div class="center reveal">
+      <p class="kicker">The problem</p>
+      <h2>High-stakes calls have a way of eating preparation</h2>
+      <p class="lead">You studied the material. You knew it cold at your desk. Then the call starts and everything evaporates.</p>
     </div>
-    <div class="split">
-      <div class="pane them reveal d1">
-        <div class="scanline"></div>
-        <h3><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M1 1l22 22"/></svg> WHAT THEY SEE</h3>
-        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg> Your shared screen — completely clean</div>
-        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg> The meeting recording — no Talently anywhere</div>
-        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg> The call participant list — no bot ever joins</div>
-        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg> Your taskbar — the app is hidden from it too</div>
+    <div class="grid-4" style="margin-top:44px">
+      <div class="card reveal" style="--d:.05s">
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z"/><path d="M6 11a6 6 0 0 0 12 0"/><path d="M12 17v4"/></svg></div>
+        <h3>Your mind goes blank</h3>
+        <p>The question lands, the pause stretches, and every fact you prepared evaporates on the spot.</p>
       </div>
-      <div class="pane you reveal d2">
-        <h3><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> WHAT YOU SEE</h3>
-        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg> A glowing shield badge — proof you're protected at a glance</div>
-        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg> Answers streaming in spoken style, sized and faded to your taste</div>
-        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg> Instant cues, STAR stories, or full code — switch depth mid-question</div>
-        <div class="pane-item"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg> 11 hotkeys so your hands never leave the conversation</div>
+      <div class="card reveal" style="--d:.15s">
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></div>
+        <h3>You ramble to fill silence</h3>
+        <p>You keep talking to cover the gap, and you can feel attention draining with every sentence.</p>
       </div>
-    </div>
-  </div>
-</section>
-
-<!-- ============ STATS ============ -->
-<section style="padding: 70px 0;">
-  <div class="wrap">
-    <div class="stats">
-      <div class="stat reveal"><b data-count="7" data-suffix="">0</b><span>AI engines in one app</span></div>
-      <div class="stat reveal d1"><b data-count="0" data-prefix="$" data-suffix="">$0</b><span>per-hour credit fees — ever</span></div>
-      <div class="stat reveal d2"><b data-count="100" data-suffix="%">0</b><span>hidden from share &amp; recording</span></div>
-      <div class="stat reveal d3"><b data-count="11" data-suffix="">0</b><span>hotkeys for total control</span></div>
-    </div>
-  </div>
-</section>
-
-<!-- ============ FEATURES BENTO ============ -->
-<section id="features" class="alt">
-  <div class="wrap">
-    <div class="sec-head reveal">
-      <span class="kicker">Features</span>
-      <h2>Everything the big names charge for.<br>Plus what they don't have.</h2>
-      <p>One native desktop app for the entire loop — live help, practice with a camera coach, and post-session analytics.</p>
-    </div>
-    <div class="bento">
-
-      <div class="bcard reveal">
-        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
-        <h3>Truly invisible stealth</h3>
-        <p>Hardware-level screen-share exclusion on Windows 7 through 11 — including legacy systems — and macOS. Zoom, Meet, Teams, recordings: nothing sees it.</p>
-        <span class="btag">Deeper than any rival</span>
+      <div class="card reveal" style="--d:.25s">
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div>
+        <h3>Your numbers desert you</h3>
+        <p>ARR, churn, that API name you knew yesterday — gone the moment someone asks for specifics.</p>
       </div>
-
-      <div class="bcard reveal d1">
-        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></div>
-        <h3>Real-time spoken answers</h3>
-        <p>Answers stream word-by-word, written the way people actually talk — grounded in your resume so every example is really yours.</p>
-        <span class="btag blue">1.8s average first word</span>
+      <div class="card reveal" style="--d:.35s">
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg></div>
+        <h3>You prep from zero, every time</h3>
+        <p>Same notes, new document, no memory of last week's call. Nothing you prepare ever compounds.</p>
       </div>
-
-      <div class="bcard reveal d2">
-        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
-        <h3>Screen reading &amp; solve</h3>
-        <p>Coding challenge, diagram, or error on screen? Capture it and get the complete written solution with syntax-highlighted code.</p>
-        <span class="btag blue">HackerRank-ready</span>
-      </div>
-
-      <div class="bcard wide reveal">
-        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg></div>
-        <h3>Answers grounded in YOUR resume — locally</h3>
-        <p>Upload your resume, notes, slides and docs (PDF, DOCX, PPTX and more). A private vector index is built on your machine, so answers cite your actual projects and numbers — not generic AI filler. Rivals answer from thin air; Talently answers from your history.</p>
-        <span class="btag">Local RAG — your files never leave your PC</span>
-      </div>
-
-      <div class="bcard wide reveal d1">
-        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="6"/><path d="M15.5 13 17 22l-5-3-5 3 1.5-9"/></svg></div>
-        <h3>Practice Studio with a camera coach</h3>
-        <p>Run full mock interviews on camera. Talently measures eye contact, posture and head movement locally — plus speaking pace, filler words and pauses — then scores every run and tells you exactly what to fix.</p>
-        <span class="btag">Body-language analytics — rare at any price</span>
-      </div>
-
-      <div class="bcard reveal">
-        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg></div>
-        <h3>Phone mirror</h3>
-        <p>Scan a QR code and follow every question and answer on your phone over your own private network.</p>
-        <span class="btag blue">Unique second-screen mode</span>
-      </div>
-
-      <div class="bcard reveal d1">
-        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg></div>
-        <h3>AI coach reports</h3>
-        <p>Every session ends with scores for answer quality, delivery and body language — plus PDF, HTML and text transcript exports.</p>
-        <span class="btag blue">Free exports, not plan-gated</span>
-      </div>
-
-      <div class="bcard reveal d2">
-        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></svg></div>
-        <h3>7 AI engines, one switch</h3>
-        <p>ChatGPT, Gemini, DeepSeek, Sarvam, Cerebras and Groq built in — swap live with instant, balanced or deep presets.</p>
-        <span class="btag">Most engines of any copilot</span>
-      </div>
-
-      <div class="bcard reveal d3">
-        <div class="bic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12c-1 0-3-1-3-5V5a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v2c0 4-2 5-3 5"/><path d="M3 12h18M12 12v9"/></svg></div>
-        <h3>Private by design</h3>
-        <p>Keys, files and history stay on your machine. Indexing is local. Your key is never shown or logged.</p>
-        <span class="btag blue">No middleman reads your interviews</span>
-      </div>
-
     </div>
   </div>
 </section>
 
 <!-- ============ HOW IT WORKS ============ -->
-<section id="how">
-  <div class="wrap">
-    <div class="sec-head reveal">
-      <span class="kicker">How it works</span>
-      <h2>Set up once. Walk in confident.</h2>
-      <p>Three steps between download and your first real-time answer.</p>
+<section class="section" id="how" style="padding-top:0">
+  <div class="container">
+    <div class="center reveal">
+      <p class="kicker">The solution</p>
+      <h2>Three steps to always-ready</h2>
+      <p class="lead">Talently sits beside your calls, listens for you, and turns every conversation into preparation for the next one.</p>
     </div>
-    <div class="steps">
-      <div class="step reveal">
-        <div class="snum">1</div>
-        <h3>Tell it about the job</h3>
-        <p>Paste the company, role and job description. Drop in your resume and study material — indexed privately on your machine.</p>
+    <div class="grid-3" style="margin-top:44px">
+      <div class="card step-card reveal" style="--d:.05s">
+        <span class="step-num">01</span>
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg></div>
+        <h3>Feed it your world</h3>
+        <p>Upload your resume, the job description, product docs and past notes. Talently builds a private knowledge base that grounds every answer in your material — not generic internet text.</p>
       </div>
-      <div class="step reveal d1">
-        <div class="snum">2</div>
-        <h3>Pick your brain</h3>
-        <p>Choose from 7 AI engines using your own API key. No middleman markup. No credits burning down mid-interview.</p>
+      <div class="card step-card reveal" style="--d:.18s">
+        <span class="step-num">02</span>
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg></div>
+        <h3>Meet with your copilot</h3>
+        <p>It transcribes in real time, follows the conversation, and surfaces your own talking points exactly when they become relevant. One glance at your notes, zero panic, no fumbling through tabs.</p>
       </div>
-      <div class="step reveal d2">
-        <div class="snum">3</div>
-        <h3>Start the interview</h3>
-        <p>Talently hears every question and streams your answer — teleprompter, quick cues, or the full story — invisibly.</p>
+      <div class="card step-card reveal" style="--d:.31s">
+        <span class="step-num">03</span>
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-4.5-1.7-7-5-7-9V6l7-3 7 3v6c0 4-2.5 7.3-7 9Z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <h3>Rehearse and review</h3>
+        <p>Every call ends with a summary and action items. Then run mock interviews against your target role until the answers are muscle memory — scored on structure, clarity and coverage.</p>
       </div>
     </div>
   </div>
 </section>
 
-<!-- ============ COMPARE ============ -->
-<section id="compare" class="alt">
-  <div class="wrap">
-    <div class="sec-head reveal">
-      <span class="kicker">Compare</span>
-      <h2>The honest table the other sites won't show you</h2>
-      <p>Based on their public pricing and feature pages, verified against their live sites.</p>
+<!-- ============ FEATURES ============ -->
+<section class="section" id="features">
+  <div class="container">
+    <div class="center reveal">
+      <p class="kicker">Features</p>
+      <h2>Everything a high-stakes conversation needs</h2>
+      <p class="lead">One copilot for live meetings and interview preparation — grounded in your documents, fluent in your numbers.</p>
     </div>
-    <div class="cmp-scroll reveal">
-      <table class="cmp">
+    <div class="grid-4" style="margin-top:44px">
+      <div class="card reveal" style="--d:.05s">
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z"/><path d="M6 11a6 6 0 0 0 12 0"/><path d="M12 17v4"/></svg></div>
+        <h3>Real-time transcription</h3>
+        <p>Every word captured as it's spoken, in 30+ languages, so you can re-read a question instead of asking "sorry, once more?".</p>
+      </div>
+      <div class="card reveal" style="--d:.12s">
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h10M7 13h6"/></svg></div>
+        <h3>Live cue cards</h3>
+        <p>Your talking points, structured in STAR format, appear the moment the conversation makes them relevant — from your own prep notes.</p>
+      </div>
+      <div class="card reveal" style="--d:.19s">
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div>
+        <h3>Screen-aware answers</h3>
+        <p>Highlight a chart, a case study or a code problem and get an instant, grounded breakdown — built for your prep and review sessions.</p>
+      </div>
+      <div class="card reveal" style="--d:.26s">
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4a8 8 0 0 1 8 8 8 8 0 0 1-8 8 8 8 0 0 1-8-8 8 8 0 0 1 8-8Z"/><circle cx="12" cy="12" r="3"/><path d="M12 4v2M12 18v2M4 12h2M18 12h2"/></svg></div>
+        <h3>AI interview coach</h3>
+        <p>Mock interviews with an AI interviewer that has read your resume and the job description, and scores every answer out loud.</p>
+      </div>
+      <div class="card reveal" style="--d:.05s">
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5a2 2 0 0 1 2-2h13v18H6a2 2 0 0 1-2-2Z"/><path d="M4 17h15M9 7h6"/></svg></div>
+        <h3>Your knowledge base</h3>
+        <p>Resumes, CVs, product docs, metrics — upload once and every summary, cue card and practice answer stays grounded in your facts.</p>
+      </div>
+      <div class="card reveal" style="--d:.12s">
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4c-1.3 0-2.6-.3-3.7-.8L3 21l1.9-5.3A8.4 8.4 0 1 1 21 11.5Z"/></svg></div>
+        <h3>Meeting summaries</h3>
+        <p>Decisions, action items and a drafted follow-up email, seconds after you hang up. What you agreed to, in writing, every time.</p>
+      </div>
+      <div class="card reveal" style="--d:.19s">
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18Z"/></svg></div>
+        <h3>Works everywhere</h3>
+        <p>Any meeting app on desktop or mobile — no bot joins your call, no calendar wrangling, nothing for the other side to install.</p>
+      </div>
+      <div class="card reveal" style="--d:.26s">
+        <div class="icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="M19 15l.9 2.6L22.5 18l-2.6.9L19 21.5l-.9-2.6L15.5 18l2.6-.9L19 15Z"/></svg></div>
+        <h3>Answers that sound like you</h3>
+        <p>Rehearse phrasing that comes out natural — contractions, pacing, your own examples — so nothing you say reads as a template.</p>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- ============ COMPARISON ============ -->
+<section class="section" id="compare">
+  <div class="container">
+    <div class="center reveal">
+      <p class="kicker">Comparison</p>
+      <h2>Why candidates and teams switch</h2>
+      <p class="lead">There are tools that feed you hidden answers mid-interview. We'd rather build the candidate who doesn't need them.</p>
+    </div>
+
+    <div class="stance reveal-scale" style="--d:.1s;margin-top:40px">
+      <h3>We don't whisper hidden answers.<br>We make you the candidate who doesn't need them.</h3>
+      <p>Live answer-feeding during graded interviews violates most employer and platform policies — offers get rescinded when it's discovered. Talently gives you the same real-time copilot for your calls, plus a coach that builds skill no one can take away.</p>
+    </div>
+
+    <div class="table-wrap reveal" style="--d:.15s">
+      <table>
         <thead>
           <tr>
             <th></th>
-            <th class="us">Talently AI</th>
-            <th>Final Round AI</th>
-            <th>Parakeet AI</th>
-            <th>HuddleMate</th>
+            <th class="col-us">Talently AI</th>
+            <th>Live answer-feeding tools</th>
+            <th>Human coaching</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td>Entry price for live help</td>
-            <td class="us-col"><span class="yes">From $19/mo — unlimited</span></td>
-            <td><span class="part">$25/mo, billed $300/yr upfront</span></td>
-            <td><span class="part">$38 per hour credit</span></td>
-            <td><span class="part">Pay-per-use credits</span></td>
+            <td>Builds skill that lasts</td>
+            <td class="col-us yes">Yes<small>prep + rehearsal, every call</small></td>
+            <td class="no">No<small>dependency on the tool</small></td>
+            <td class="yes">Yes</td>
           </tr>
           <tr>
-            <td>Unlimited sessions plan</td>
-            <td class="us-col"><span class="yes">$19/mo, cancel anytime</span></td>
-            <td><span class="no">~$150/mo monthly</span></td>
-            <td><span class="no">$149.90/mo</span></td>
-            <td><span class="no">Credit bundles</span></td>
+            <td>Safe to use in real interviews</td>
+            <td class="col-us yes">Yes<small>notes &amp; prep — nothing to hide</small></td>
+            <td class="warn">Risky<small>most employer &amp; platform policies prohibit it</small></td>
+            <td class="yes">Yes</td>
           </tr>
           <tr>
-            <td>Bring your own AI key</td>
-            <td class="us-col"><span class="yes">Yes — 7 engines, zero markup</span></td>
-            <td><span class="no">No</span></td>
-            <td><span class="no">No</span></td>
-            <td><span class="no">No</span></td>
+            <td>Real-time meeting notes &amp; cues</td>
+            <td class="col-us yes">Yes</td>
+            <td class="yes">Yes</td>
+            <td class="no">No</td>
           </tr>
           <tr>
-            <td>Invisible from screen share</td>
-            <td class="us-col"><span class="yes">Yes, on by default</span></td>
-            <td><span class="yes">Yes</span></td>
-            <td><span class="yes">Yes</span></td>
-            <td><span class="yes">Yes</span></td>
+            <td>Grounded in your resume &amp; JD</td>
+            <td class="col-us yes">Yes<small>day one</small></td>
+            <td class="yes">Yes</td>
+            <td class="warn">Eventually<small>after weeks of sessions</small></td>
           </tr>
           <tr>
-            <td>Legacy OS support</td>
-            <td class="us-col"><span class="yes">Windows 7 → 11, macOS 10.15 → 15</span></td>
-            <td><span class="no">macOS 14.4+ only</span></td>
-            <td><span class="no">Browser-based</span></td>
-            <td><span class="no">Not stated</span></td>
+            <td>Summaries &amp; action items after calls</td>
+            <td class="col-us yes">Yes</td>
+            <td class="no">No</td>
+            <td class="no">No</td>
           </tr>
           <tr>
-            <td>Camera body-language coaching</td>
-            <td class="us-col"><span class="yes">Yes — eye contact, posture, pace</span></td>
-            <td><span class="no">No</span></td>
-            <td><span class="no">No</span></td>
-            <td><span class="no">No</span></td>
-          </tr>
-          <tr>
-            <td>Phone companion via QR</td>
-            <td class="us-col"><span class="yes">Yes — private LAN mirror</span></td>
-            <td><span class="part">"Another device" add-on</span></td>
-            <td><span class="part">Mobile web</span></td>
-            <td><span class="no">No</span></td>
-          </tr>
-          <tr>
-            <td>AI models available</td>
-            <td class="us-col"><span class="yes">7 engines, switchable live</span></td>
-            <td><span class="part">Proprietary selection</span></td>
-            <td><span class="part">Proprietary selection</span></td>
-            <td><span class="part">Proprietary selection</span></td>
-          </tr>
-          <tr>
-            <td>Transcript export</td>
-            <td class="us-col"><span class="yes">PDF · HTML · TXT, free</span></td>
-            <td><span class="part">In-app debriefs</span></td>
-            <td><span class="part">Plan-gated</span></td>
-            <td><span class="part">Plan-gated</span></td>
+            <td>Cost</td>
+            <td class="col-us yes">₹839 one-time / $4.99 per hour<small>regional pricing</small></td>
+            <td>$9.99+/hr or $39+ per pack</td>
+            <td>$100+ per session</td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p class="cmp-note">Competitor figures from their public pricing pages; verify before purchase.</p>
+    <p class="table-note reveal" style="--d:.2s">Copilot comparison prices as published by HuddleMate ($9.99/hr) and Chiku AI ($39+ packs), December 2026. Talently prices shown include our regional discounts.</p>
   </div>
 </section>
 
 <!-- ============ PRICING ============ -->
-<section id="pricing">
-  <div class="wrap">
-    <div class="sec-head reveal">
-      <span class="kicker">Pricing</span>
-      <h2>Half the price. Everywhere. Every plan.</h2>
-      <p>HuddleMate charges $9.99 per assisted hour and Chiku AI starts at ₹1,199. Every Talently rate below is exactly half — with more features, and your AI usage paid directly to the provider at cost.</p>
-    </div>
-    <div class="region-toggle reveal" id="regionToggle">
-      <span class="region-pill"></span>
-      <button class="region-btn active" data-region="global">Global — USD</button>
-      <button class="region-btn" data-region="india">India — ₹ INR</button>
-    </div>
-
-    <!-- GLOBAL PLANS -->
-    <div class="plan-set" id="plans-global">
-
-      <div class="plan reveal">
-        <h3>Free</h3>
-        <div class="price">$0</div>
-        <div class="strike">&nbsp;</div>
-        <div class="blurb">10 free minutes every day. No card needed.</div>
-        <ul>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>10 assisted minutes daily, forever</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Live transcription demo</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Invisible stealth included</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Full app on Windows &amp; macOS</li>
-        </ul>
-        <a class="btn btn-ghost" href="#">Start free</a>
+<section class="section" id="pricing">
+  <div class="container">
+    <div class="center reveal">
+      <p class="kicker">Pricing</p>
+      <h2>Pricing that respects where you live</h2>
+      <p class="lead">India gets one-time credit packs at 30% below comparable Indian tools. Everywhere else pays half the usual hourly rate. Set automatically from your location — switch any time.</p>
+      <div class="mode-toggle" role="group" aria-label="Pricing region">
+        <button type="button" id="btn-in" aria-pressed="false">India · ₹</button>
+        <button type="button" id="btn-intl" aria-pressed="true">International · $</button>
       </div>
-
-      <div class="plan featured reveal d1">
-        <span class="pop">HALF PRICE</span>
-        <h3>Pay As You Go</h3>
-        <div class="price">$4.99<small>/hr</small></div>
-        <div class="strike">vs $9.99/hr at HuddleMate</div>
-        <div class="blurb">Every Pro feature. Pay only for assisted minutes — never a subscription.</div>
-        <ul>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Real-time transcription &amp; spoken answers</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Invisible to screen share + focus shield</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Screen analyzer for coding rounds</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Resume-grounded custom knowledge</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>All answer formats — cues, STAR, code</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Minutes never expire</li>
-        </ul>
-        <a class="btn btn-primary" href="#">Get minutes</a>
-      </div>
-
-      <div class="plan reveal d2">
-        <h3>Unlimited Pro</h3>
-        <div class="price">$19<small>/mo</small></div>
-        <div class="strike">vs $149.90/mo elsewhere</div>
-        <div class="blurb">Unlimited live interviews. Cancel anytime.</div>
-        <ul>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Everything in Pay As You Go</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Unlimited live sessions &amp; practice runs</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>AI coach reports &amp; analytics</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>All 7 AI engines with your own key</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Phone mirror &amp; transcript exports</li>
-        </ul>
-        <a class="btn btn-ghost" href="#">Go unlimited</a>
-      </div>
-
-      <div class="plan reveal d3">
-        <h3>Lifetime</h3>
-        <div class="price">$149<small> once</small></div>
-        <div class="strike">≈ 4 hours at Parakeet's rate</div>
-        <div class="blurb">Pay once. Interview for life.</div>
-        <ul>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Everything in Unlimited Pro, forever</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Practice Studio with camera coach</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>All future updates included</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Priority support</li>
-        </ul>
-        <a class="btn btn-ghost" href="#">Get lifetime</a>
-      </div>
-
+      <p class="detect-note" id="detect-note"><span class="spin"></span>Detecting your location…</p>
     </div>
 
-    <!-- INDIA PLANS -->
-    <div class="plan-set hidden" id="plans-india">
+    <!-- International plans (pay as you go, half of HuddleMate's $9.99/hr) -->
+    <div id="pricing-intl">
+      <div class="plans">
+        <div class="plan reveal" style="--d:.05s">
+          <h3>Free</h3>
+          <p class="desc">Try it on your next call</p>
+          <div class="price-line"><span class="price">$0</span></div>
+          <span class="hours">5 free minutes, every hour</span>
+          <ul>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Real-time transcription</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Live cue cards</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Knowledge base (1 document)</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Meeting summaries</li>
+          </ul>
+          <a href="#" class="btn btn-ghost">Get started</a>
+        </div>
 
-      <div class="plan reveal">
-        <h3>Free</h3>
-        <div class="price">₹0</div>
-        <div class="strike">&nbsp;</div>
-        <div class="blurb">10 free minutes daily. UPI not even needed.</div>
-        <ul>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>10 assisted minutes daily, forever</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Live transcription demo</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Invisible stealth included</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>No credit card required</li>
-        </ul>
-        <a class="btn btn-ghost" href="#">Start free</a>
+        <div class="plan popular reveal" style="--d:.15s">
+          <span class="badge">Most popular</span>
+          <h3>Standard</h3>
+          <p class="desc">Best for interviews and important calls</p>
+          <div class="price-line"><span class="now"><span class="price">$4.99</span><span class="per">per hour</span></span></div>
+          <span class="hours">Billed per minute · minutes never expire</span>
+          <ul>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Everything in Free, unlimited</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Screen-aware answers</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>AI interview coach</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Unlimited knowledge base</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Priority support</li>
+          </ul>
+          <a href="#" class="btn btn-primary">Get Standard <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+        </div>
+
+        <div class="plan reveal" style="--d:.25s">
+          <h3>Enterprise</h3>
+          <p class="desc">Built for teams and high-volume users</p>
+          <div class="price-line"><span class="price" style="font-size:1.7rem">Let's talk</span></div>
+          <span class="hours">Custom pricing</span>
+          <ul>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>All Standard features</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Team seats &amp; shared knowledge</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>SSO &amp; enterprise-grade security</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Custom integrations</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Dedicated account manager</li>
+          </ul>
+          <a href="#" class="btn btn-ghost">Contact team</a>
+        </div>
       </div>
-
-      <div class="plan reveal d1">
-        <h3>Starter</h3>
-        <div class="price">₹599</div>
-        <div class="strike">₹1,199 at Chiku AI</div>
-        <div class="blurb">3 hours of live assistance. One-time. Never expires.</div>
-        <ul>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>180 assisted minutes</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>All Pro features included</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Credits never expire</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>UPI, cards &amp; net banking</li>
-        </ul>
-        <a class="btn btn-ghost" href="#">Buy Starter</a>
-      </div>
-
-      <div class="plan featured reveal d2">
-        <span class="pop">BEST VALUE</span>
-        <h3>Pro</h3>
-        <div class="price">₹999</div>
-        <div class="strike">₹1,999 at Chiku AI</div>
-        <div class="blurb">7 hours of live assistance. One-time. Never expires.</div>
-        <ul>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>420 assisted minutes</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Screen analyzer for coding rounds</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Resume-grounded custom knowledge</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>All answer formats + phone mirror</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Credits never expire · GST included</li>
-        </ul>
-        <a class="btn btn-primary" href="#">Buy Pro</a>
-      </div>
-
-      <div class="plan reveal d3">
-        <h3>Unlimited</h3>
-        <div class="price">₹1,749<small>/mo</small></div>
-        <div class="strike">₹3,499/mo at Chiku AI</div>
-        <div class="blurb">Unlimited sessions. Cancel anytime.</div>
-        <ul>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Unlimited live sessions &amp; mocks</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>AI coach reports &amp; analytics</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>All 7 AI engines with your own key</li>
-          <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Practice Studio camera coach</li>
-        </ul>
-        <a class="btn btn-ghost" href="#">Go unlimited</a>
-      </div>
-
+      <p class="price-note reveal" style="--d:.3s"><b>Exactly half the usual rate:</b> comparable copilots like HuddleMate charge $9.99 per hour for the same live transcription and assistance. Talently is <b>$4.99/hr</b>, billed per minute, and your minutes never expire.</p>
     </div>
 
-    <div class="trust-row reveal">
-      <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>Credits never expire</span>
-      <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>No lock-in subscription</span>
-      <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>India: UPI · cards · net banking</span>
-      <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M20 6 9 17l-5-5"/></svg>₹ prices include 18% GST</span>
+    <!-- India plans (Chiku AI India prices minus 30%) -->
+    <div id="pricing-in" class="hidden">
+      <div class="plans">
+        <div class="plan reveal" style="--d:.05s">
+          <h3>Free</h3>
+          <p class="desc">Try it on your next call</p>
+          <div class="price-line"><span class="price">₹0</span></div>
+          <span class="hours">5 free minutes, every hour</span>
+          <ul>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Real-time transcription</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Live cue cards</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Knowledge base (1 document)</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Meeting summaries</li>
+          </ul>
+          <a href="#" class="btn btn-ghost">Get started</a>
+        </div>
+
+        <div class="plan reveal" style="--d:.15s">
+          <h3>Standard</h3>
+          <p class="desc">Great for multiple interview rounds</p>
+          <div class="price-line"><span class="strike">₹1,199</span><span class="now"><span class="price">₹839</span><span class="per">one-time</span></span></div>
+          <span class="hours">3 hours of live help · never expires</span>
+          <ul>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Real-time transcription &amp; cue cards</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Screen-aware answers</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>5 CV uploads</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>AI resume builder (5 templates)</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Unlimited transcript storage</li>
+          </ul>
+          <a href="#" class="btn btn-ghost">Get Standard</a>
+        </div>
+
+        <div class="plan popular reveal" style="--d:.25s">
+          <span class="badge">Most popular</span>
+          <h3>Pro</h3>
+          <p class="desc">Best value for serious job seekers</p>
+          <div class="price-line"><span class="strike">₹2,121</span><span class="now"><span class="price">₹1,485</span><span class="per">one-time</span></span></div>
+          <span class="hours">7 hours of live help · never expires</span>
+          <ul>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Everything in Standard</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>AI interview coach (mock rounds)</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Natural, humanized answer phrasing</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Unlimited CV uploads</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>All 10 resume templates, watermark-free</li>
+          </ul>
+          <a href="#" class="btn btn-primary">Get Pro <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+        </div>
+
+        <div class="plan reveal" style="--d:.35s">
+          <h3>Pro Max</h3>
+          <p class="desc">Maximum prep across multiple companies</p>
+          <div class="price-line"><span class="strike">₹3,044</span><span class="now"><span class="price">₹2,131</span><span class="per">one-time</span></span></div>
+          <span class="hours">12 hours of live help · never expires</span>
+          <ul>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Everything in Pro</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>12 hours of live copilot time</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Daily job matches for your resume</li>
+            <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4 10-11"/></svg>Priority support</li>
+          </ul>
+          <a href="#" class="btn btn-ghost">Get Pro Max</a>
+        </div>
+      </div>
+      <p class="price-note reveal" style="--d:.4s"><b>Exactly 30% below comparable Indian pricing:</b> Chiku AI's equivalent plans run ₹1,199 / ₹2,121 / ₹3,044. Talently is <b>₹839 / ₹1,485 / ₹2,131</b> — one-time payment, effective ₹280 / ₹212 / ₹178 per hour of live help, and your hours never expire.</p>
     </div>
-    <p class="save-note reveal">The half-price math: HuddleMate $9.99/hr → $4.99/hr · Chiku ₹1,199 → ₹599 · Parakeet $38/hr → from $4.99. Your AI usage always at direct cost.</p>
+
+    <div class="pay-row reveal" style="--d:.1s">
+      <span class="chip"><i></i>UPI</span>
+      <span class="chip"><i></i>Net banking</span>
+      <span class="chip"><i></i>Credit &amp; debit cards</span>
+      <span class="chip"><i></i>PayPal (international)</span>
+    </div>
   </div>
 </section>
 
-<!-- ============ TESTIMONIALS ============ -->
-<section id="stories">
-  <div class="wrap">
-    <div class="sec-head reveal">
-      <span class="kicker">Wall of love</span>
-      <h2>Candidates who stopped winging it</h2>
-      <p>Real stories from people who walked in prepared — and walked out with offers.</p>
+<!-- ============ TESTIMONIALS (sample copy — replace with real users before launch) ============ -->
+<section class="section" id="testimonials" style="padding-top:0">
+  <div class="container">
+    <div class="center reveal">
+      <p class="kicker">What users say</p>
+      <h2>Built for the moments that decide offers</h2>
     </div>
-    <div class="testi-grid">
-      <div class="testi reveal">
-        <div class="stars">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-        </div>
-        <blockquote>"Two questions I hadn't prepped for, and Talently still surfaced a <b>clear STAR story in seconds</b>. I stayed calm, finished strong — and got the offer."</blockquote>
-        <div class="t-who">
-          <div class="t-ava">AS</div>
-          <div><b>Aarav Sharma</b><small>Product Manager · Fintech</small></div>
-        </div>
+    <div class="quotes" style="margin-top:40px">
+      <div class="quote reveal" style="--d:.05s">
+        <div class="stars" aria-label="5 out of 5 stars">★★★★★</div>
+        <p>"I stopped freezing in system-design rounds. The cue cards were my own prep notes — I just stopped losing them at the worst moment."</p>
+        <p class="who"><b>Ananya R.</b> · SDE-2, Bengaluru</p>
       </div>
-      <div class="testi reveal d1">
-        <div class="stars">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-        </div>
-        <blockquote>"The camera coach showed I was <b>breaking eye contact every few seconds</b>. Three practice runs later it became natural. My mock scores jumped from 61 to 88."</blockquote>
-        <div class="t-who">
-          <div class="t-ava">PK</div>
-          <div><b>Priya Kulkarni</b><small>SDE-2 Candidate</small></div>
-        </div>
+      <div class="quote reveal" style="--d:.18s">
+        <div class="stars" aria-label="5 out of 5 stars">★★★★★</div>
+        <p>"Went from 40 minutes of prep per client call to ten. The post-call summaries alone have paid for the plan twice over."</p>
+        <p class="who"><b>Marcus T.</b> · Account Executive, Singapore</p>
       </div>
-      <div class="testi reveal d2">
-        <div class="stars">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-        </div>
-        <blockquote>"Last hunt I paid $38 an hour at Parakeet. This hunt cost me <b>less than one Parakeet credit</b> — and the answers cite my actual resume."</blockquote>
-        <div class="t-who">
-          <div class="t-ava">DM</div>
-          <div><b>Daniel Mendez</b><small>Data Analyst</small></div>
-        </div>
+      <div class="quote reveal" style="--d:.31s">
+        <div class="stars" aria-label="5 out of 5 stars">★★★★★</div>
+        <p>"Mock interviews that had actually read my resume and the job description felt like a coach who'd been through my file."</p>
+        <p class="who"><b>Priya S.</b> · Product Manager, Pune</p>
       </div>
     </div>
   </div>
 </section>
 
 <!-- ============ FAQ ============ -->
-<section id="faq" class="alt">
-  <div class="wrap">
-    <div class="sec-head reveal">
-      <span class="kicker">FAQ</span>
-      <h2>Questions, answered</h2>
+<section class="section" id="faq">
+  <div class="container">
+    <div class="center reveal">
+      <p class="kicker">FAQ</p>
+      <h2>Questions people actually ask</h2>
     </div>
-    <div class="faq">
-      <details class="reveal">
-        <summary>Is Talently really invisible during screen sharing?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">Yes. The overlay is excluded at the OS level — Windows uses the hardware capture-exclusion flag (including the legacy method for Windows 7/8) and macOS removes the window from capture entirely. It stays out of Zoom, Google Meet, Teams, Webex and recordings, and no bot ever joins your call.</div>
+    <div class="faq-list" style="margin-top:36px">
+      <details class="faq-item reveal" style="--d:.05s">
+        <summary>Is it okay to use AI during a real interview?</summary>
+        <p class="faq-body">Using AI to take notes and surface your own prepared points in meetings is generally fine. Covertly feeding yourself answers during a graded interview is not — it violates most employer and platform policies, and offers are regularly rescinded when it surfaces. Talently is deliberately built for preparation and transparent meeting assistance, so there is nothing to hide and nothing that can blow up on you later.</p>
       </details>
-      <details class="reveal">
-        <summary>Why do I use my own API key? Is that a downside?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">It's the biggest saving in the industry. Rivals buy AI capacity wholesale and resell it at $11.80–$38 per interview hour. With Talently you connect your own key (free to create) and pay the provider directly — typically a few dollars a month even with heavy use. You also get 7 engines, which no subscription competitor offers.</div>
+      <details class="faq-item reveal" style="--d:.1s">
+        <summary>How do you decide whether I see India or international pricing?</summary>
+        <p class="faq-body">On your first visit we look up your location from your IP address: if you're in India you get rupee pricing, everywhere else gets international USD pricing. The choice is cached on your device and you can override it any time with the toggle above the plans. India pricing includes UPI and net banking; international pricing is charged in USD.</p>
       </details>
-      <details class="reveal">
-        <summary>Which platforms are supported?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">Windows 7 through 11 (x64 and ARM64) and macOS 10.15 Catalina through macOS 15 Sequoia — native on Apple Silicon and Intel. A much wider range than competitors, who require the newest macOS versions.</div>
+      <details class="faq-item reveal" style="--d:.15s">
+        <summary>What counts as an "hour" of live help?</summary>
+        <p class="faq-body">Live copilot time — transcription, cue cards and screen-aware answers running during a call. You are billed per minute, so a 37-minute interview uses 37 minutes. Time is only counted while the copilot is actively listening; it never expires.</p>
       </details>
-      <details class="reveal">
-        <summary>What makes the answers sound like me?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">Two things. Your resume, notes and study files are indexed locally into a private knowledge base, so answers cite your actual projects and numbers. And answers are written in spoken style — you read them naturally instead of reciting robotic text. Tone, tech-stack focus and a custom coaching prompt are yours to set.</div>
+      <details class="faq-item reveal" style="--d:.2s">
+        <summary>Does Talently appear in my screen share?</summary>
+        <p class="faq-body">Talently is a normal application window. If you share that window, it is visible — we don't build stealth overlays, and that's a deliberate choice. In interviews, use prep mode beforehand and keep the copilot for your own note-taking. In internal meetings where AI assistance is allowed, run it openly.</p>
       </details>
-      <details class="reveal">
-        <summary>Does it work for coding interviews?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">Yes. Capture what's on screen — a coding problem, system-design diagram, spreadsheet or error — and Talently returns a full written solution with code, syntax-highlighted and copyable, while your spoken summary stays short.</div>
+      <details class="faq-item reveal" style="--d:.25s">
+        <summary>Which platforms does it work with?</summary>
+        <p class="faq-body">Anything that plays meeting audio on your device — Zoom, Google Meet, Microsoft Teams, Webex, Discord and plain phone calls, on desktop and mobile. No bot joins your call and the other participants never need to install anything.</p>
       </details>
-      <details class="reveal">
-        <summary>What is the Practice Studio?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">A full mock-interview mode on your camera. Talently measures eye contact, posture and head movement locally, tracks your speaking pace, filler words and pauses, then scores the run and tells you exactly what to fix — included, not a separate product.</div>
+      <details class="faq-item reveal" style="--d:.3s">
+        <summary>Can I upgrade my plan later?</summary>
+        <p class="faq-body">Yes. Upgrades are one-click and any unused live-help time is credited toward the new plan, so you never pay twice for the same hours. International plans carry over unused minutes automatically.</p>
       </details>
-      <details class="reveal">
-        <summary>Is my data private?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">Settings, keys, files and history stay on your machine. Indexing runs locally, your API key is never displayed or logged, and the phone mirror runs over your own network. Audio goes only to the speech engine you pick; answers only to the AI provider you pick.</div>
+      <details class="faq-item reveal" style="--d:.35s">
+        <summary>What happens to my recordings and documents?</summary>
+        <p class="faq-body">Transcripts and uploads are encrypted at rest, used only to power your own copilot, never sold, and deletable in one click from settings. You can export everything at any time.</p>
       </details>
-      <details class="reveal">
-        <summary>Can I cancel anytime?<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></summary>
-        <div class="a">Yes — Pro is month-to-month with no lock-in, and Lifetime is a one-time payment, so there's nothing to cancel at all.</div>
-      </details>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DOWNLOAD ============ -->
+<section class="section" id="download">
+  <div class="container">
+    <div class="section-head">
+      <p class="kicker">Get the desktop app</p>
+      <h2>One installer away from <span class="grad-text">your best interview</span></h2>
+      <p class="lead">Native apps for Windows and macOS. We highlight the build for your device automatically — just click download.</p>
+    </div>
+
+    <div class="dl-grid">
+      <div class="dl-card reveal" data-os="win-x64" style="--d:.05s">
+        <span class="rec-badge">★ For your device</span>
+        <div class="dl-top">
+          <div class="dl-ico" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.6 10.4 4.5v7H3zM11.4 4.3 21 3v8.5h-9.6zM3 12.5h7.4v7.1L3 18.4zM11.4 12.5H21V21l-9.6-1.3z"/></svg></div>
+          <div>
+            <h3>Windows</h3>
+            <span class="dl-arch">64-bit · x64</span>
+          </div>
+        </div>
+        <p class="dl-os"><b>Windows 7 · 8 · 8.1 · 10 · 11</b></p>
+        <div class="dl-btns">
+          <a class="btn btn-primary" href="https://github.com/Valluruvijay/interview-assistant-rust/releases/download/v2.0.1/Talently.AI_2.0.1_x64-setup.exe">Download setup.exe · 15 MB</a>
+          <a class="btn btn-ghost" href="https://github.com/Valluruvijay/interview-assistant-rust/releases/download/v2.0.1/Talently.AI_2.0.1_x64_en-US.msi">MSI package · 21 MB</a>
+        </div>
+        <div class="dl-meta"><span>v2.0.1</span><span>Free plan included</span></div>
+        <p class="dl-note">Works with or without admin rights. Includes the WebView2 bootstrapper, so nothing else to install.</p>
+      </div>
+
+      <div class="dl-card reveal" data-os="win-arm" style="--d:.15s">
+        <span class="rec-badge">★ For your device</span>
+        <div class="dl-top">
+          <div class="dl-ico" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="6" width="12" height="12" rx="2.5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2.5v3M15 2.5v3M9 18.5v3M15 18.5v3M2.5 9h3M2.5 15h3M18.5 9h3M18.5 15h3"/></svg></div>
+          <div>
+            <h3>Windows on ARM</h3>
+            <span class="dl-arch">ARM64 · Snapdragon</span>
+          </div>
+        </div>
+        <p class="dl-os"><b>Windows 11 on ARM</b> · Surface &amp; Copilot+ PCs</p>
+        <div class="dl-btns">
+          <a class="btn btn-primary" href="https://github.com/Valluruvijay/interview-assistant-rust/releases/download/v2.0.1/Talently.AI_2.0.1_arm64-setup.exe">Download setup.exe · 13.5 MB</a>
+          <a class="btn btn-ghost" href="https://github.com/Valluruvijay/interview-assistant-rust/releases/download/v2.0.1/Talently.AI_2.0.1_arm64_en-US.msi">MSI package · 20 MB</a>
+        </div>
+        <div class="dl-meta"><span>v2.0.1</span><span>Free plan included</span></div>
+        <p class="dl-note">Native ARM64 build for Snapdragon X and Surface ARM laptops.</p>
+      </div>
+
+      <div class="dl-card reveal" data-os="mac" style="--d:.25s">
+        <span class="rec-badge">★ For your device</span>
+        <div class="dl-top">
+          <div class="dl-ico" aria-hidden="true"><svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor"><path d="M12.15 6.9c-.95 0-2.42-1.08-3.95-1.04-2.04.03-3.91 1.18-4.96 3.01-2.12 3.68-.55 9.1 1.52 12.09 1.01 1.45 2.2 3.09 3.79 3.04 1.52-.07 2.09-.99 3.94-.99 1.83 0 2.35.99 3.96.95 1.64-.03 2.68-1.48 3.68-2.95 1.15-1.69 1.63-3.32 1.66-3.41-.04-.02-3.18-1.22-3.22-4.86-.03-3.04 2.48-4.5 2.6-4.56-1.43-2.09-3.62-2.32-4.39-2.38-2-.16-3.67 1.09-4.6 1.09z"/><path d="M15.53 3.83c.84-1.01 1.4-2.43 1.24-3.83-1.2.05-2.66.8-3.53 1.82-.78.9-1.45 2.34-1.27 3.71 1.34.1 2.72-.69 3.56-1.7z"/></svg></div>
+          <div>
+            <h3>macOS</h3>
+            <span class="dl-arch">Apple Silicon &amp; Intel</span>
+          </div>
+        </div>
+        <p class="dl-os"><b>macOS 10.15 Catalina → 15+ Sequoia</b></p>
+        <div class="dl-btns">
+          <a class="btn btn-primary" href="https://github.com/Valluruvijay/interview-assistant-rust/releases/download/v2.0.0/AMD.Audio.Service_2.0.0_universal.dmg">Download .dmg · 13.6 MB</a>
+        </div>
+        <div class="dl-meta"><span>v2.0.0</span><span>Free plan included</span></div>
+        <p class="dl-note">Drag Talently to Applications. On first launch, right-click the app → Open if Gatekeeper prompts.</p>
+      </div>
+    </div>
+
+    <p class="dl-all">Need another version, MSI packages or checksums? <a href="https://github.com/Valluruvijay/interview-assistant-rust/releases" target="_blank" rel="noopener">Browse all releases on GitHub</a></p>
+
+    <div class="dl-req">
+      <div class="card reveal" style="--d:.1s"><b>Auto-updates built in.</b> The app checks for new versions on launch, so you are always on the latest build.</div>
+      <div class="card reveal" style="--d:.2s"><b>Free plan out of the box.</b> No card required to start; upgrade any time from inside the app.</div>
+      <div class="card reveal" style="--d:.3s"><b>Meeting-ready overlay.</b> Works on top of Zoom, Google Meet and Teams calls on Windows and macOS.</div>
     </div>
   </div>
 </section>
 
 <!-- ============ FINAL CTA ============ -->
-<section>
-  <div class="wrap">
-    <div class="cta-box reveal">
-      <div class="cta-glow"></div>
-      <h2>Your next round is the one that counts.</h2>
-      <p>Set up in five minutes, walk in with answers only you can see, and let the AI coach sharpen every round after.</p>
-      <div class="hero-ctas">
-        <a class="btn btn-primary" href="#pricing">Download Talently AI</a>
-        <a class="btn btn-ghost" href="#pricing">See plans</a>
+<section class="section" id="cta" style="padding-top:0">
+  <div class="container">
+    <div class="cta-card reveal-scale">
+      <p class="kicker">Get started</p>
+      <h2>Your next interview is coming.<br>Be the <span style="background:linear-gradient(90deg,#BBD6FF,#FFFFFF);-webkit-background-clip:text;background-clip:text;color:transparent">prepared one</span>.</h2>
+      <p class="lead">Free plan, no card required. India: ₹839 one-time. International: $4.99 per hour.</p>
+      <div class="hero-actions" style="justify-content:center;margin:26px 0 0">
+        <a href="#download" class="btn" style="background:#fff;color:var(--blue-deep);box-shadow:0 14px 28px rgba(0,40,140,.35)">Download the app <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 21h16"/></svg></a>
+        <a href="#pricing" class="btn btn-ghost">See plans &amp; pricing</a>
       </div>
     </div>
   </div>
 </section>
 
+</main>
+
+<!-- ============ FOOTER ============ -->
 <footer>
-  <div class="wrap foot-inner">
-    <span>© 2026 Talently AI. All rights reserved.</span>
-    <span>Windows 7 → 11 · macOS 10.15 → 15+ · Made for candidates who prepare.</span>
+  <div class="container">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="#top">
+          <img class="brand-logo" src="talently-logo.png" alt="Talently AI logo" width="28" height="28">
+          Talently<em>AI</em>
+        </a>
+        <p>The real-time meeting copilot and interview prep coach. Sound prepared in every conversation that matters.</p>
+      </div>
+      <div class="foot-col">
+        <h4>Product</h4>
+        <a href="#how">How it works</a>
+        <a href="#features">Features</a>
+        <a href="#compare">Compare</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#download">Download app</a>
+      </div>
+      <div class="foot-col">
+        <h4>Company</h4>
+        <a href="#">About</a>
+        <a href="#">Blog</a>
+        <a href="#">Careers</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/Valluruvijay/interview-assistant-rust/releases" target="_blank" rel="noopener">GitHub releases</a>
+      </div>
+      <div class="foot-col">
+        <h4>Legal</h4>
+        <a href="#">Privacy policy</a>
+        <a href="#">Terms of service</a>
+        <a href="#">Refund policy</a>
+        <a href="mailto:hello@talently.ai">hello@talently.ai</a>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span>© <span id="yr">2026</span> Talently AI. All rights reserved.</span>
+      <span>Not affiliated with Zoom, Google or Microsoft — names indicate compatibility only.</span>
+    </div>
   </div>
 </footer>
 
-<script>
-// Nav background on scroll
-const nav = document.getElementById('nav');
-addEventListener('scroll', () => nav.classList.toggle('scrolled', scrollY > 30), { passive: true });
-
-// Scroll reveal
-const io = new IntersectionObserver(entries => {
-  entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
-}, { threshold: 0.12 });
-document.querySelectorAll('.reveal').forEach(el => io.observe(el));
-
-// Animated counters
-const counters = document.querySelectorAll('[data-count]');
-const cio = new IntersectionObserver(entries => {
-  entries.forEach(e => {
-    if (!e.isIntersecting) return;
-    const el = e.target, target = +el.dataset.count, pre = el.dataset.prefix || '', suf = el.dataset.suffix || '';
-    const t0 = performance.now(), dur = 1400;
-    (function tick(t) {
-      const p = Math.min((t - t0) / dur, 1), eased = 1 - Math.pow(1 - p, 3);
-      el.textContent = pre + Math.round(target * eased) + suf;
-      if (p < 1) requestAnimationFrame(tick);
-    })(t0);
-    cio.unobserve(el);
-  });
-}, { threshold: 0.6 });
-counters.forEach(el => cio.observe(el));
-
-// Typewriter demo
-const phrases = [
-  "\"In my last role at PayStack, our payment reconciliation data was incomplete two days before a board demo. I built a quick heuristic model from transaction logs, flagged the 3% uncertainty openly, and the CFO later said the transparency is what sold it. We closed the round.\"",
-  "\"At Flipkart I had to choose a vendor with no reliability data. I ran a two-week parallel pilot, set kill-metrics in advance, and picked based on measured latency — the riskier vendor won and cut costs 22%.\""
-];
-const tw = document.getElementById('typewriter');
-let pi = 0;
-function typePhrase() {
-  const text = phrases[pi];
-  let i = 0;
-  (function step() {
-    if (i <= text.length) {
-      tw.textContent = text.slice(0, i);
-      i += 2;
-      setTimeout(step, 24);
-    } else {
-      setTimeout(() => { pi = (pi + 1) % phrases.length; typePhrase(); }, 4200);
-    }
-  })();
-}
-typePhrase();
-
-// Duplicate marquee content for seamless loop
-const track = document.getElementById('mqTrack');
-track.innerHTML += track.innerHTML;
-
-// Region pricing toggle
-const rToggle = document.getElementById('regionToggle');
-const rBtns = rToggle.querySelectorAll('.region-btn');
-function setRegion(region) {
-  rBtns.forEach(b => b.classList.toggle('active', b.dataset.region === region));
-  rToggle.classList.toggle('india', region === 'india');
-  document.getElementById('plans-global').classList.toggle('hidden', region !== 'global');
-  document.getElementById('plans-india').classList.toggle('hidden', region !== 'india');
-}
-rBtns.forEach(btn => btn.addEventListener('click', () => setRegion(btn.dataset.region)));
-// Auto-show INR pricing for visitors in India
-try {
-  if (/Kolkata|Calcutta/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '')) setRegion('india');
-} catch (e) {}
-
-// Cursor-following spotlight on cards
-document.querySelectorAll('.bcard, .plan, .testi').forEach(card => {
-  card.addEventListener('mousemove', e => {
-    const r = card.getBoundingClientRect();
-    card.style.setProperty('--mx', (e.clientX - r.left) + 'px');
-    card.style.setProperty('--my', (e.clientY - r.top) + 'px');
-  });
-});
-</script>
-
+<script src="assets/site.js" defer></script>
 </body>
 </html>
