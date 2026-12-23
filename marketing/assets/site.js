@@ -131,64 +131,34 @@
   /* ================= year ================= */
   document.getElementById("yr").textContent = new Date().getFullYear();
 
-  /* ================= hero demo animation ================= */
-  var scoreFill = document.getElementById("score-fill"), scoreNum = document.getElementById("score-num");
-  function countScore(){
-    if (!scoreNum || scoreNum.textContent !== "92%") return;
-    scoreFill.classList.add("go");
-    var n = 0, step = function(){ n += 2; if (n <= 92){ scoreNum.textContent = n + "%"; setTimeout(step, 22); } };
-    setTimeout(step, 700);
-  }
-  var mockWrap = document.querySelector(".floaty");
-  if (mockWrap){
-    if ("IntersectionObserver" in window){
-      var io2 = new IntersectionObserver(function(es){
-        es.forEach(function(en){ if (en.isIntersecting){ countScore(); io2.disconnect(); } });
-      }, {threshold:.3});
-      io2.observe(mockWrap);
-    } else { countScore(); }
-  } else { countScore(); }
+  /* ================= hero app-window mock ================= */
+  (function(){
+    var email = document.getElementById("aw-email"),
+        pass  = document.getElementById("aw-pass"),
+        go    = document.getElementById("aw-go"),
+        eye   = document.getElementById("aw-eye"),
+        pwMasked = false;
 
-  if (!reduce){
-    var qs = [
-      "Could you walk me through scaling that system?",
-      "What was the impact of the migration?",
-      "How would you design our notification pipeline?",
-      "Why did you leave your last role?",
-      "Tell me about a conflict with a teammate."
-    ];
-    var youLines = [
-      "We moved to three tiers and cut p99 latency by 43%…",
-      "Two zero-downtime launches, and churn fell 11%…",
-      "I'd start with the queue, then back-pressure…",
-      "Payments pod — I owned reconciliation end to end…",
-      "We split the work and re-aligned on scope…"
-    ];
-    var cues = [
-      "Mention: 3-tier rollout → 12 ms p99 (Q3 review). Led 4 engineers, cut latency 43%.",
-      "STAR: Situation — checkout outages every release; Action — led 4-engineer migration.",
-      "Ask back: what does your current alerting stack look like?",
-      "Tie to resume: payments pod, two zero-downtime launches."
-    ];
-    var qi = 0, ci = 1;
-    var q3 = document.getElementById("q3"), cueText = document.getElementById("cue-text");
-    setInterval(function(){
-      var q1 = document.getElementById("q1");
-      q1.classList.remove("fade"); void q1.offsetWidth; q1.classList.add("fade");
-      document.getElementById("q1").innerHTML = "<b>Interviewer:</b> " + qs[qi % qs.length];
-      document.getElementById("q2").innerHTML = "<b>Interviewer:</b> " + qs[(qi+1) % qs.length];
-      /* typewriter on the "You:" line */
-      var full = "<b>You:</b> " + youLines[qi % youLines.length];
-      q3.innerHTML = "<b>You:</b> "; q3.classList.add("typing");
-      var i = 0, plain = youLines[qi % youLines.length];
-      (function type(){
-        if (i <= plain.length){
-          q3.innerHTML = "<b>You:</b> " + plain.slice(0, i);
-          i++; setTimeout(type, 26);
-        } else { q3.classList.remove("typing"); }
-      })();
-      qi++;
-      cueText.textContent = cues[ci % cues.length]; ci++;
-    }, 3800);
-  }
+    if (!email || !pass || !go) return;
+
+    /* eye icon: simulate showing / hiding a typed password */
+    if (eye && pass.firstChild){
+      eye.addEventListener("click", function(){
+        pwMasked = !pwMasked;
+        pass.firstChild.nodeValue = pwMasked ? "•••••••••••" : "Enter your password";
+        pass.classList.toggle("masked", pwMasked);
+      });
+    }
+
+    /* soft focus walkthrough: email → password → sign-in */
+    if (!reduce){
+      var seq = [email, pass, go], si = 0;
+      setInterval(function(){
+        seq.forEach(function(el){ el.classList.remove("focus"); });
+        seq[si % seq.length].classList.add("focus");
+        si++;
+      }, 2600);
+    }
+  })();
 })();
+
