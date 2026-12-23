@@ -1880,9 +1880,9 @@ function syncUiFromSettings(s) {
   updateReadinessPills(s);
   updateSessionPreviewLabel();
 
-  // Admin: show/hide AI Models tab
+  // Admin: show/hide AI Models tab (always visible so all users can pick a model)
   const isAdmin = !!s.is_admin;
-  $('tabBtnBrain').style.display = isAdmin ? 'inline-block' : 'none';
+  $('tabBtnBrain').style.display = 'inline-block';
 
   // Non-admin: hide provider dropdown, show only model names; hide STT engine selector
   const otherWrap = $('otherProviderWrap');
