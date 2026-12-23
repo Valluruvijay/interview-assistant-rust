@@ -692,6 +692,7 @@
     <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)">🤖 AI Models &amp; STT</button>
     <button class="tab-btn" id="tabBtnLook" onclick="switchTab('look', this)">🎨 Look &amp; History</button>
     <button class="tab-btn" id="tabBtnAnalytics" onclick="switchTab('analytics', this)">📊 Analytics</button>
+    <button class="tab-btn" id="tabBtnAccount" onclick="switchTab('account', this)">👤 Account</button>
   </div>
 
   <div class="main">
@@ -1357,6 +1358,64 @@
     </div>
     <span style="font-size:11px; color:var(--text3);">Scan this QR code with your phone camera (on the same Wi-Fi/hotspot) to read live answers privately on your phone.</span>
   </div>
+  <!-- ── ACCOUNT TAB ── -->
+  <div class="tab-pane" id="tab-account">
+    <div class="card" style="background:linear-gradient(135deg,rgba(16,185,129,0.08),rgba(56,189,248,0.04)); border:1px solid rgba(16,185,129,0.28);">
+      <div class="card-title">
+        <span>👤 Your Account</span>
+        <span class="badge" id="accountStatusBadge">Not signed in</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:14px; padding:8px 0;">
+        <div id="accountAvatar" style="width:64px; height:64px; border-radius:50%; background:linear-gradient(135deg,#10b981,#38bdf8); display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:800; color:#052e16; box-shadow:0 0 24px rgba(16,185,129,0.4); flex-shrink:0;">?</div>
+        <div style="flex:1; min-width:0;">
+          <div style="font-size:16px; font-weight:800; color:var(--text);" id="accountName">Guest</div>
+          <div style="font-size:12px; color:var(--text3);" id="accountEmail">Sign in to sync your profile</div>
+          <div style="font-size:11px; color:var(--text3); margin-top:4px;" id="accountProvider">Provider: —</div>
+        </div>
+        <button class="btn btn-sm" onclick="startDesktopOAuth('google')">Sign in with Google</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>🔐 Change Password</span>
+        <span class="badge">Local Account</span>
+      </div>
+      <div class="col" style="gap:8px;">
+        <div class="col">
+          <label class="lbl">Current Password</label>
+          <input type="password" id="acctCurPw" placeholder="Enter current password">
+        </div>
+        <div class="col">
+          <label class="lbl">New Password</label>
+          <input type="password" id="acctNewPw" placeholder="At least 8 characters">
+        </div>
+        <div class="col">
+          <label class="lbl">Confirm New Password</label>
+          <input type="password" id="acctConfirmPw" placeholder="Re-enter new password">
+        </div>
+        <button class="btn btn-primary" style="width:100%;" onclick="changeAccountPassword()">Update Password</button>
+        <div id="acctPwStatus" style="font-size:11.5px; color:var(--text3); min-height:16px;"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>⚙️ Account Settings</span>
+      </div>
+      <div class="col" style="gap:8px;">
+        <label class="toggle-row">
+          <span>Auto-lock app on launch until signed in</span>
+          <label class="switch"><input type="checkbox" id="acctAutoLock" onchange="savePatch({ authLockOnLaunch: this.checked })"><span class="slider"></span></label>
+        </label>
+        <label class="toggle-row">
+          <span>Remember me on this device</span>
+          <label class="switch"><input type="checkbox" id="acctRememberMe" onchange="savePatch({ authRememberMe: this.checked })"><span class="slider"></span></label>
+        </label>
+        <button class="btn btn-danger btn-sm" style="align-self:flex-start;" onclick="signOutAccount()">Sign out</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <!-- ── 30-SEC KEY SETUP GUIDE MODAL ── -->
@@ -1547,6 +1606,8 @@ function switchTab(name, btn) {
     loadSessions();
   } else if (name === 'analytics') {
     refreshAnalyticsView();
+  } else if (name === 'account') {
+    loadAccountInfo();
   }
 }
 
@@ -3415,6 +3476,62 @@ async function clearSelectedSessionAnalytics() {
   } catch (e) {
     setStatus('Clear error: ' + e);
   }
+}
+
+function loadAccountInfo() {
+  try {
+    const raw = localStorage.getItem('talently_account');
+    const acct = raw ? JSON.parse(raw) : null;
+    if (acct && acct.name) {
+      $('accountName').textContent = acct.name;
+      $('accountEmail').textContent = acct.email || 'No email on file';
+      $('accountProvider').textContent = 'Provider: ' + (acct.provider || 'Local');
+      $('accountAvatar').textContent = (acct.name.charAt(0) || '?').toUpperCase();
+      $('accountStatusBadge').textContent = 'Signed in';
+      $('accountStatusBadge').style.color = '#86efac';
+    } else {
+      $('accountName').textContent = 'Guest';
+      $('accountEmail').textContent = 'Sign in to sync your profile';
+      $('accountProvider').textContent = 'Provider: —';
+      $('accountAvatar').textContent = '?';
+      $('accountStatusBadge').textContent = 'Not signed in';
+      $('accountStatusBadge').style.color = '';
+    }
+  } catch (e) { console.warn('loadAccountInfo', e); }
+  try {
+    const pw = localStorage.getItem('talently_local_password_set');
+    $('acctPwStatus').textContent = pw ? '✓ Password is set' : 'No password set yet';
+  } catch (e) {}
+}
+
+function changeAccountPassword() {
+  const cur = ($('acctCurPw').value || '').trim();
+  const nw = ($('acctNewPw').value || '').trim();
+  const cf = ($('acctConfirmPw').value || '').trim();
+  const status = $('acctPwStatus');
+  if (nw.length < 8) { status.textContent = '⚠ New password must be at least 8 characters'; status.style.color = '#fca5a5'; return; }
+  if (nw !== cf) { status.textContent = '⚠ Passwords do not match'; status.style.color = '#fca5a5'; return; }
+  const existing = localStorage.getItem('talently_local_password');
+  if (existing && existing !== simpleHash(cur)) { status.textContent = '⚠ Current password is incorrect'; status.style.color = '#fca5a5'; return; }
+  localStorage.setItem('talently_local_password', simpleHash(nw));
+  localStorage.setItem('talently_local_password_set', '1');
+  $('acctCurPw').value = ''; $('acctNewPw').value = ''; $('acctConfirmPw').value = '';
+  status.textContent = '✓ Password updated successfully';
+  status.style.color = '#86efac';
+}
+
+function simpleHash(s) {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) { h = ((h << 5) - h) + s.charCodeAt(i); h |= 0; }
+  return 'h_' + (h >>> 0).toString(16);
+}
+
+function signOutAccount() {
+  localStorage.removeItem('talently_account');
+  localStorage.removeItem('talently_local_password');
+  localStorage.removeItem('talently_local_password_set');
+  loadAccountInfo();
+  setStatus('Signed out');
 }
 
 window.addEventListener('beforeunload', () => {
