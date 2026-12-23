@@ -773,6 +773,15 @@
           <span class="badge" id="sessionNamingPreview">Session Preview</span>
         </div>
 
+        <!-- Simplified model selector for non-admin users: model names only, no provider -->
+        <div id="simpleModelWrap" class="row">
+          <div class="col">
+            <label class="lbl">AI Model</label>
+            <select id="simpleModelSelect" onchange="saveSimpleModel()"></select>
+            <span style="font-size:10.5px; color:var(--text3); margin-top:2px; display:block;">Available models chosen by admin</span>
+          </div>
+        </div>
+
         <!-- 1. FIRST: COMPANY NAME, TARGET JOB ROLE, JOB DESCRIPTION -->
         <div class="col" style="gap:8px;">
           <div class="row">
@@ -1087,15 +1096,6 @@
           <div class="col">
             <label class="lbl">Model</label>
             <select id="aiModelSelect" onchange="saveAiModel()"></select>
-          </div>
-        </div>
-
-        <!-- Simplified model selector for non-admin users: model names only, no provider -->
-        <div id="simpleModelWrap" class="row" style="display:none;">
-          <div class="col">
-            <label class="lbl">AI Model</label>
-            <select id="simpleModelSelect" onchange="saveSimpleModel()"></select>
-            <span style="font-size:10.5px; color:var(--text3); margin-top:2px; display:block;">Available models chosen by admin</span>
           </div>
         </div>
 
@@ -1882,7 +1882,7 @@ function syncUiFromSettings(s) {
 
   // Admin: show/hide AI Models tab (always visible so all users can pick a model)
   const isAdmin = !!s.is_admin;
-  $('tabBtnBrain').style.display = 'inline-block';
+  $('tabBtnBrain').style.display = isAdmin ? 'inline-block' : 'none';
 
   // Non-admin: hide provider dropdown, show only model names; hide STT engine selector
   const otherWrap = $('otherProviderWrap');
