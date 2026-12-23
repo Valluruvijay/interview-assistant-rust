@@ -938,24 +938,27 @@ async fn start_desktop_oauth_login(
     let name = params.get("name").cloned().unwrap_or_default();
     let user_prov = params.get("provider").cloned().unwrap_or(prov);
     let avatar = params.get("avatar").cloned().unwrap_or_default();
+    let is_admin = params.get("is_admin").map(|v| v == "true").unwrap_or(false);
 
     let updated = state.storage.update_settings_patch(json!({
         "authSessionToken": token,
         "authUserEmail": email,
         "authUserName": name,
         "authUserProvider": user_prov,
-        "authUserAvatar": avatar
+        "authUserAvatar": avatar,
+        "isAdmin": is_admin
     }))?;
     let _ = sock.write_all(&send_resp("Signed in! You may close this browser tab and return to Talently AI.", true)).await;
     let _ = app.emit("settings-updated", &updated);
-    let _ = app.emit("auth-state-changed", json!({ "authenticated": true, "email": email, "provider": user_prov }));
+    let _ = app.emit("auth-state-changed", json!({ "authenticated": true, "email": email, "provider": user_prov, "isAdmin": is_admin }));
 
     Ok(json!({
         "authenticated": true,
         "email": email,
         "name": name,
         "provider": user_prov,
-        "avatar": avatar
+        "avatar": avatar,
+        "isAdmin": is_admin
     }))
 }
 
@@ -990,10 +993,15 @@ async fn check_desktop_auth_heartbeat(
     match resp {
         Ok(r) if r.status().is_success() => {
             let body: Value = r.json().await.unwrap_or_else(|_| json!({}));
+            let user_val = body.get("user").cloned().unwrap_or(Value::Null);
+            let is_admin = user_val.get("isAdmin").and_then(|v| v.as_bool()).unwrap_or(false);
+            let _ = state.storage.update_settings_patch(json!({
+                "isAdmin": is_admin
+            }));
             Ok(json!({
                 "required": true,
                 "authenticated": true,
-                "user": body.get("user").cloned().unwrap_or(Value::Null),
+                "user": user_val,
                 "updateInfo": body.get("updateInfo").cloned().unwrap_or(Value::Null)
             }))
         }

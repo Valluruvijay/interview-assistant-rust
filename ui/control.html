@@ -650,6 +650,7 @@
       <span class="brand-name">Talently AI</span>
     </div>
     <div class="top-actions">
+      <button class="top-btn" onclick="openAccountModal()" title="Your account & password">👤 Account</button>
       <button class="top-btn" onclick="openMobileModal()" title="View live answers on your phone">📱 Phone</button>
       <button class="top-btn" onclick="toggleOverlayWin()" id="overlayToggleTopBtn">👁️ Show/Hide</button>
       <button class="top-btn" onclick="invoke('minimize_to_logo')" title="Minimize to logo (Alt+D)">↑</button>
@@ -685,14 +686,80 @@
     <div id="authLockStatus" style="font-size:11.5px; color:#fcd34d; min-height:18px;"></div>
   </div>
 
+  <!-- Account Modal (opened from top-bar 👤 Account button) -->
+  <div id="accountModal" style="display:none; position:fixed; inset:44px 0 0 0; z-index:900; background:rgba(8,12,19,0.97); padding:12px; flex-direction:column; align-items:center; justify-content:flex-start; gap:10px; overflow:auto;" onclick="if(event.target===this) closeAccountModal()">
+    <div style="width:100%; max-width:420px; display:flex; flex-direction:column; gap:10px;">
+      <div style="display:flex; align-items:center; justify-content:space-between;">
+        <div style="font-size:18px; font-weight:800;">👤 Your Account</div>
+        <button class="btn btn-sm" onclick="closeAccountModal()">✕ Back</button>
+      </div>
+      <div class="card" style="background:linear-gradient(135deg,rgba(16,185,129,0.08),rgba(56,189,248,0.04)); border:1px solid rgba(16,185,129,0.28);">
+        <div style="display:flex; align-items:center; gap:14px; padding:8px 0;">
+          <div id="accountAvatar" style="width:64px; height:64px; border-radius:50%; background:linear-gradient(135deg,#10b981,#38bdf8); display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:800; color:#052e16; box-shadow:0 0 24px rgba(16,185,129,0.4); flex-shrink:0;">?</div>
+          <div style="flex:1; min-width:0;">
+            <div style="font-size:16px; font-weight:800; color:var(--text);" id="accountName">Guest</div>
+            <div style="font-size:12px; color:var(--text3);" id="accountEmail">Sign in to sync your profile</div>
+            <div style="font-size:11px; color:var(--text3); margin-top:4px;" id="accountProvider">Provider: —</div>
+          </div>
+          <span class="badge" id="accountStatusBadge">Sign-In Required</span>
+        </div>
+        <div style="display:flex; gap:8px; margin-top:8px;">
+          <button class="btn btn-sm" onclick="startDesktopOAuth('google')">Sign in with Google</button>
+          <button class="btn btn-sm" style="background:#111827; color:#f8fafc; border-color:#334155;" onclick="startDesktopOAuth('github')">GitHub</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex; align-items:center; justify-content:space-between;">
+          <div class="card-title" style="margin:0;"><span>🔐 Change Password (Local)</span></div>
+          <button class="btn btn-sm" onclick="togglePwForm()">Change Password</button>
+        </div>
+        <div id="acctPwForm" style="display:none; margin-top:10px;">
+          <div class="col" style="gap:8px;">
+            <div class="col">
+              <label class="lbl">Current Password</label>
+              <input type="password" id="acctCurPw" placeholder="Enter current password">
+            </div>
+            <div class="col">
+              <label class="lbl">New Password</label>
+              <input type="password" id="acctNewPw" placeholder="At least 8 characters">
+            </div>
+            <div class="col">
+              <label class="lbl">Confirm New Password</label>
+              <input type="password" id="acctConfirmPw" placeholder="Re-enter new password">
+            </div>
+            <button class="btn btn-primary" style="width:100%;" onclick="changeAccountPassword()">Update Password</button>
+            <div id="acctPwStatus" style="font-size:11.5px; color:var(--text3); min-height:16px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>⚙️ Account Settings</span>
+        </div>
+        <div class="col" style="gap:8px;">
+          <label class="toggle-row">
+            <span>Auto-lock app on launch until signed in</span>
+            <label class="switch"><input type="checkbox" id="acctAutoLock" onchange="savePatch({ authLockOnLaunch: this.checked })"><span class="slider"></span></label>
+          </label>
+          <label class="toggle-row">
+            <span>Remember me on this device</span>
+            <label class="switch"><input type="checkbox" id="acctRememberMe" onchange="savePatch({ authRememberMe: this.checked })"><span class="slider"></span></label>
+          </label>
+          <button class="btn btn-danger btn-sm" style="align-self:flex-start;" onclick="logoutDesktop(); closeAccountModal();">Sign out</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 5 CALM STUDIO TABS -->
   <div class="tabs">
     <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live', this)">▶ Interview</button>
     <button class="tab-btn" id="tabBtnPractice" onclick="switchTab('practice', this)">🎯 Practice Studio</button>
-    <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)">🤖 AI Models &amp; STT</button>
+    <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)" style="display:none;">🤖 AI Models &amp; STT</button>
     <button class="tab-btn" id="tabBtnLook" onclick="switchTab('look', this)">🎨 Look &amp; History</button>
     <button class="tab-btn" id="tabBtnAnalytics" onclick="switchTab('analytics', this)">📊 Analytics</button>
-    <button class="tab-btn" id="tabBtnAccount" onclick="switchTab('account', this)">👤 Account</button>
   </div>
 
   <div class="main">
@@ -967,6 +1034,23 @@
     <div class="tab-pane" id="tab-models">
       <div class="card">
         <div class="card-title">
+          <span>👮 Admin — Enable / Disable Models &amp; STT</span>
+        </div>
+        <div class="card-sub" style="font-size:12px; color:var(--text2); margin-bottom:10px;">
+          Only providers and STT engines toggled ON below will appear in dropdowns for all users.
+        </div>
+        <div class="col" style="gap:8px;">
+          <div style="font-size:12px; font-weight:700; color:var(--text2); text-transform:uppercase; letter-spacing:.06em;">AI Providers</div>
+          <div class="choice-grid" id="adminProviderGrid" style="grid-template-columns:repeat(auto-fill,minmax(170px,1fr));"></div>
+        </div>
+        <div class="col" style="gap:8px; margin-top:8px;">
+          <div style="font-size:12px; font-weight:700; color:var(--text2); text-transform:uppercase; letter-spacing:.06em;">Speech-to-Text Engines</div>
+          <div class="choice-grid" id="adminSttGrid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr));"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
           <span>⚡ Connect Your AI Assistant (1-Time Setup)</span>
           <button class="btn btn-sm" onclick="importKeysFromElectron()" title="Copy keys from older Electron edition">📥 Import Saved</button>
         </div>
@@ -1003,6 +1087,15 @@
           <div class="col">
             <label class="lbl">Model</label>
             <select id="aiModelSelect" onchange="saveAiModel()"></select>
+          </div>
+        </div>
+
+        <!-- Simplified model selector for non-admin users: model names only, no provider -->
+        <div id="simpleModelWrap" class="row" style="display:none;">
+          <div class="col">
+            <label class="lbl">AI Model</label>
+            <select id="simpleModelSelect" onchange="saveSimpleModel()"></select>
+            <span style="font-size:10.5px; color:var(--text3); margin-top:2px; display:block;">Available models chosen by admin</span>
           </div>
         </div>
 
@@ -1358,64 +1451,6 @@
     </div>
     <span style="font-size:11px; color:var(--text3);">Scan this QR code with your phone camera (on the same Wi-Fi/hotspot) to read live answers privately on your phone.</span>
   </div>
-  <!-- ── ACCOUNT TAB ── -->
-  <div class="tab-pane" id="tab-account">
-    <div class="card" style="background:linear-gradient(135deg,rgba(16,185,129,0.08),rgba(56,189,248,0.04)); border:1px solid rgba(16,185,129,0.28);">
-      <div class="card-title">
-        <span>👤 Your Account</span>
-        <span class="badge" id="accountStatusBadge">Not signed in</span>
-      </div>
-      <div style="display:flex; align-items:center; gap:14px; padding:8px 0;">
-        <div id="accountAvatar" style="width:64px; height:64px; border-radius:50%; background:linear-gradient(135deg,#10b981,#38bdf8); display:flex; align-items:center; justify-content:center; font-size:26px; font-weight:800; color:#052e16; box-shadow:0 0 24px rgba(16,185,129,0.4); flex-shrink:0;">?</div>
-        <div style="flex:1; min-width:0;">
-          <div style="font-size:16px; font-weight:800; color:var(--text);" id="accountName">Guest</div>
-          <div style="font-size:12px; color:var(--text3);" id="accountEmail">Sign in to sync your profile</div>
-          <div style="font-size:11px; color:var(--text3); margin-top:4px;" id="accountProvider">Provider: —</div>
-        </div>
-        <button class="btn btn-sm" onclick="startDesktopOAuth('google')">Sign in with Google</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">
-        <span>🔐 Change Password</span>
-        <span class="badge">Local Account</span>
-      </div>
-      <div class="col" style="gap:8px;">
-        <div class="col">
-          <label class="lbl">Current Password</label>
-          <input type="password" id="acctCurPw" placeholder="Enter current password">
-        </div>
-        <div class="col">
-          <label class="lbl">New Password</label>
-          <input type="password" id="acctNewPw" placeholder="At least 8 characters">
-        </div>
-        <div class="col">
-          <label class="lbl">Confirm New Password</label>
-          <input type="password" id="acctConfirmPw" placeholder="Re-enter new password">
-        </div>
-        <button class="btn btn-primary" style="width:100%;" onclick="changeAccountPassword()">Update Password</button>
-        <div id="acctPwStatus" style="font-size:11.5px; color:var(--text3); min-height:16px;"></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">
-        <span>⚙️ Account Settings</span>
-      </div>
-      <div class="col" style="gap:8px;">
-        <label class="toggle-row">
-          <span>Auto-lock app on launch until signed in</span>
-          <label class="switch"><input type="checkbox" id="acctAutoLock" onchange="savePatch({ authLockOnLaunch: this.checked })"><span class="slider"></span></label>
-        </label>
-        <label class="toggle-row">
-          <span>Remember me on this device</span>
-          <label class="switch"><input type="checkbox" id="acctRememberMe" onchange="savePatch({ authRememberMe: this.checked })"><span class="slider"></span></label>
-        </label>
-        <button class="btn btn-danger btn-sm" style="align-self:flex-start;" onclick="signOutAccount()">Sign out</button>
-      </div>
-    </div>
-  </div>
 </div>
 
 <!-- ── 30-SEC KEY SETUP GUIDE MODAL ── -->
@@ -1590,6 +1625,12 @@ function setStatus(msg) {
 let activeStudioTab = 'live';
 
 function switchTab(name, btn) {
+  if (name === 'models') {
+    if (!settings || !settings.is_admin) {
+      setStatus('AI Models & STT is admin-only.');
+      return;
+    }
+  }
   const prevTab = activeStudioTab;
   activeStudioTab = name;
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -1612,6 +1653,12 @@ function switchTab(name, btn) {
 }
 
 function jumpToSetup(target) {
+  if (target === 'ai') {
+    if (!settings || !settings.is_admin) {
+      setStatus('AI Models & STT is admin-only.');
+      return;
+    }
+  }
   switchTab('models', $('tabBtnBrain'));
   setTimeout(() => {
     if (target === 'voice') $('sttEngineSelect')?.focus();
@@ -1772,6 +1819,30 @@ function syncUiFromSettings(s) {
 
   renderProviderSection(prov);
 
+  // Filter provider dropdown to admin-enabled providers only
+  const provSelect = $('providerSelect');
+  if (provSelect) {
+    Array.from(provSelect.options).forEach(opt => {
+      opt.style.display = isProviderEnabled(opt.value, settings) ? '' : 'none';
+      if (opt.style.display === 'none' && opt.selected) {
+        provSelect.value = (settings.enabled_providers && settings.enabled_providers[0]) || prov;
+      }
+    });
+  }
+
+  // Filter STT dropdown to admin-enabled engines only
+  const sttSelect = $('sttEngineSelect');
+  if (sttSelect) {
+    Array.from(sttSelect.options).forEach(opt => {
+      opt.style.display = isSttEnabled(opt.value, settings) ? '' : 'none';
+      if (opt.style.display === 'none' && opt.selected) {
+        const firstEnabled = Array.from(sttSelect.options).find(o => o.style.display !== 'none');
+        sttSelect.value = firstEnabled ? firstEnabled.value : sttId;
+        savePatch({ sttEngine: sttSelect.value });
+      }
+    });
+  }
+
   // Speed presets & effort
   const effort = s.reasoningEffort || 'none';
   $('reasoningEffortSelect').value = effort;
@@ -1808,6 +1879,105 @@ function syncUiFromSettings(s) {
 
   updateReadinessPills(s);
   updateSessionPreviewLabel();
+
+  // Admin: show/hide AI Models tab
+  const isAdmin = !!s.is_admin;
+  $('tabBtnBrain').style.display = isAdmin ? 'inline-block' : 'none';
+
+  // Non-admin: hide provider dropdown, show only model names; hide STT engine selector
+  const otherWrap = $('otherProviderWrap');
+  const simpleWrap = $('simpleModelWrap');
+  if (otherWrap) otherWrap.style.display = isAdmin ? '' : 'none';
+  if (simpleWrap) simpleWrap.style.display = 'none'; // non-admins cannot see/change models
+  // populateSimpleModelSelect removed for non-admin restriction
+
+  // STT engine select: admin can change, non-admin cannot
+  const sttSelectEl = $('sttEngineSelect');
+  if (sttSelectEl && sttSelectEl.parentElement) {
+    sttSelectEl.parentElement.style.display = isAdmin ? '' : 'none';
+  }
+  const sttPill = $('sttEnginePill');
+  if (sttPill) {
+    if (isAdmin) {
+      sttPill.textContent = s.sttEngine || 'gemini-transcribe-live-1';
+    } else {
+      sttPill.textContent = 'STT Ready';
+    }
+  }
+
+  // Admin: render enable/disable controls for providers & STT
+  renderAdminModelControls(s);
+}
+
+function isProviderEnabled(prov, s) {
+  const list = (s && s.enabled_providers) || [];
+  return list.length === 0 || list.includes(prov);
+}
+function isSttEnabled(engine, s) {
+  const list = (s && s.enabled_stt_engines) || [];
+  return list.length === 0 || list.includes(engine);
+}
+
+function renderAdminModelControls(s) {
+  const provGrid = $('adminProviderGrid');
+  const sttGrid = $('adminSttGrid');
+  if (!provGrid || !sttGrid) return;
+
+  const enabledProv = new Set((s && s.enabled_providers) || []);
+  const enabledStt = new Set((s && s.enabled_stt_engines) || []);
+  const isAdmin = !!s.is_admin;
+
+  // Providers
+  provGrid.innerHTML = '';
+  Object.entries(PROVIDERS).forEach(([prov, cfg]) => {
+    const on = enabledProv.size === 0 || enabledProv.has(prov);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `choice-card ${on ? 'active' : ''}`;
+    btn.onclick = () => toggleAdminProvider(prov);
+    btn.innerHTML = `
+      <span class="choice-title">${cfg.label}</span>
+      <span class="choice-sub">${on ? '✓ ON' : '✗ OFF'} ${isAdmin ? '' : '(admin only)'}</span>
+    `;
+    provGrid.appendChild(btn);
+  });
+
+  // STT engines
+  const sttEngines = [
+    { id: 'gemini-transcribe-live-1', label: 'Gemini Transcribe Live 1' },
+    { id: 'gemini-3.5-transcribe-live', label: 'Gemini 3.5 Transcribe Live' },
+    { id: 'gemini-3.8-live', label: 'Gemini 3.8 Live' },
+    { id: 'deepgram-nova-3', label: 'Deepgram Nova-3' }
+  ];
+  sttGrid.innerHTML = '';
+  sttEngines.forEach(e => {
+    const on = enabledStt.size === 0 || enabledStt.has(e.id);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `choice-card ${on ? 'active' : ''}`;
+    btn.onclick = () => toggleAdminStt(e.id);
+    btn.innerHTML = `
+      <span class="choice-title">${e.label}</span>
+      <span class="choice-sub">${on ? '✓ ON' : '✗ OFF'} ${isAdmin ? '' : '(admin only)'}</span>
+    `;
+    sttGrid.appendChild(btn);
+  });
+}
+
+function toggleAdminProvider(prov) {
+  const s = settings || {};
+  const list = new Set(s.enabled_providers || []);
+  if (list.has(prov)) list.delete(prov);
+  else list.add(prov);
+  savePatch({ enabled_providers: Array.from(list) });
+}
+
+function toggleAdminStt(engine) {
+  const s = settings || {};
+  const list = new Set(s.enabled_stt_engines || []);
+  if (list.has(engine)) list.delete(engine);
+  else list.add(engine);
+  savePatch({ enabled_stt_engines: Array.from(list) });
 }
 
 function updateSessionPreviewLabel() {
@@ -1881,6 +2051,29 @@ function applyVoicePreset(db, ms) {
   $('silenceMsVal').textContent = ms + ' ms';
   savePatch({ silenceThresholdDb: db, silenceDelayMs: ms });
   setStatus(`Voice sensitivity updated (${db} dB / ${ms} ms)`);
+}
+
+function populateSimpleModelSelect() {
+  const sel = $('simpleModelSelect');
+  if (!sel) return;
+  sel.innerHTML = '';
+  Object.entries(PROVIDERS).forEach(([prov, cfg]) => {
+    if (!isProviderEnabled(prov, settings)) return;
+    cfg.models.forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      opt.textContent = m.label;
+      sel.appendChild(opt);
+    });
+  });
+  // Set current value
+  const currentProv = settings.provider === 'zai' ? 'cerebras' : (settings.provider || 'chatgpt');
+  const savedModel = settings[currentProv + 'Model'] || (PROVIDERS[currentProv]?.models[0]?.id);
+  if (savedModel && Array.from(sel.options).some(o => o.value === savedModel)) {
+    sel.value = savedModel;
+  } else if (sel.options.length > 0) {
+    sel.value = sel.options[0].value;
+  }
 }
 
 function renderProviderSection(prov) {
@@ -1970,6 +2163,18 @@ function saveAiModel() {
   const prov = $('providerSelect').value;
   const model = $('aiModelSelect').value;
   savePatch({ [prov + 'Model']: model });
+  setStatus(`Model updated: ${model}`);
+}
+
+function saveSimpleModel() {
+  const model = $('simpleModelSelect').value;
+  // Find which provider this model belongs to
+  let prov = null;
+  Object.entries(PROVIDERS).forEach(([p, cfg]) => {
+    if (cfg.models.some(m => m.id === model)) prov = p;
+  });
+  if (!prov) return;
+  savePatch({ provider: prov, [prov + 'Model']: model });
   setStatus(`Model updated: ${model}`);
 }
 
@@ -2463,6 +2668,7 @@ function syncAuthGateUi(s) {
       $('accountUserLbl').textContent = `${s.authUserEmail || s.authUserName || 'Account'} (${s.authUserProvider || 'oauth'})`;
     }
   }
+  if (typeof loadAccountInfo === 'function') loadAccountInfo();
 }
 
 async function startDesktopOAuth(provider) {
@@ -3478,30 +3684,36 @@ async function clearSelectedSessionAnalytics() {
   }
 }
 
-function loadAccountInfo() {
+async function loadAccountInfo() {
   try {
-    const raw = localStorage.getItem('talently_account');
-    const acct = raw ? JSON.parse(raw) : null;
-    if (acct && acct.name) {
-      $('accountName').textContent = acct.name;
-      $('accountEmail').textContent = acct.email || 'No email on file';
-      $('accountProvider').textContent = 'Provider: ' + (acct.provider || 'Local');
-      $('accountAvatar').textContent = (acct.name.charAt(0) || '?').toUpperCase();
-      $('accountStatusBadge').textContent = 'Signed in';
+    if (!settings || !settings.authPortalUrl) {
+      try { settings = await invoke('get_settings'); } catch (e) {}
+    }
+    const s = settings || {};
+    const hasTok = !!(s.authSessionToken && String(s.authSessionToken).trim());
+    const name = s.authUserName || '';
+    const email = s.authUserEmail || '';
+    const provider = s.authUserProvider || '';
+    if (hasTok && (name || email)) {
+      $('accountName').textContent = name || 'Account';
+      $('accountEmail').textContent = email || 'No email on file';
+      $('accountProvider').textContent = 'Provider: ' + (provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google (Gmail)' : (provider || 'OAuth'));
+      $('accountAvatar').textContent = (name || email || '?').charAt(0).toUpperCase();
+      $('accountStatusBadge').textContent = 'Signed in (' + (provider === 'github' ? 'GitHub' : 'Gmail') + ')';
       $('accountStatusBadge').style.color = '#86efac';
     } else {
       $('accountName').textContent = 'Guest';
       $('accountEmail').textContent = 'Sign in to sync your profile';
       $('accountProvider').textContent = 'Provider: —';
       $('accountAvatar').textContent = '?';
-      $('accountStatusBadge').textContent = 'Not signed in';
+      $('accountStatusBadge').textContent = 'Sign-In Required';
       $('accountStatusBadge').style.color = '';
     }
+    try {
+      const pw = localStorage.getItem('talently_local_password_set');
+      if ($('acctPwStatus')) $('acctPwStatus').textContent = pw ? '✓ Local password is set' : 'No local password set yet';
+    } catch (e) {}
   } catch (e) { console.warn('loadAccountInfo', e); }
-  try {
-    const pw = localStorage.getItem('talently_local_password_set');
-    $('acctPwStatus').textContent = pw ? '✓ Password is set' : 'No password set yet';
-  } catch (e) {}
 }
 
 function changeAccountPassword() {
@@ -3533,6 +3745,28 @@ function signOutAccount() {
   loadAccountInfo();
   setStatus('Signed out');
 }
+
+function openAccountModal() {
+  const m = $('accountModal');
+  if (m) {
+    const pw = $('acctPwForm');
+    if (pw) pw.style.display = 'none';
+    m.style.display = 'flex';
+    loadAccountInfo();
+  }
+}
+function closeAccountModal() {
+  const m = $('accountModal');
+  if (m) m.style.display = 'none';
+}
+function togglePwForm() {
+  const pw = $('acctPwForm');
+  if (!pw) return;
+  pw.style.display = pw.style.display === 'none' ? 'block' : 'none';
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeAccountModal();
+});
 
 window.addEventListener('beforeunload', () => {
   stopMockCameraLoop();

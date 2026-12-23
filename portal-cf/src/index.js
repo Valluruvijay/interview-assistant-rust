@@ -248,13 +248,13 @@ function buildTauriUpdaterPayload(cfg, target, arch, currentVersion) {
   };
 }
 
-async function getUserById(db, id) {
+async function getUserById(db, id, adminEmails = null) {
   if (!id) return null;
   const row = await db.prepare(`
     SELECT u.*, (SELECT COUNT(*) FROM downloads d WHERE d.user_id = u.id) AS download_count
     FROM users u WHERE u.id = ?
   `).bind(String(id)).first();
-  return row ? mapUser(row) : null;
+  return row ? mapUser(row, adminEmails) : null;
 }
 
 async function upsertOAuthUser(db, { provider, providerUserId, email, name, avatarUrl }) {
@@ -545,6 +545,9 @@ export function createWorkerHandler(deps = {}) {
             return htmlResp(messagePage('Account Blocked', '<p>Your Talently AI account has been paused by the administrator.</p>'), 403);
           }
           const token = await createJwt({ sub: user.id, email: user.email, provider: user.provider }, secret);
+          const adminEmailSet = new Set(
+            String(env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
+          );
           if (saved.flow === 'desktop' && saved.desktop_port) {
             const cb = new URL(`http://127.0.0.1:${saved.desktop_port}/callback`);
             cb.searchParams.set('token', token);
@@ -553,6 +556,7 @@ export function createWorkerHandler(deps = {}) {
             cb.searchParams.set('name', user.name);
             cb.searchParams.set('provider', user.provider);
             cb.searchParams.set('avatar', user.avatarUrl || '');
+            cb.searchParams.set('is_admin', String(adminEmailSet.has(String(user.email || '').toLowerCase())));
             return redirectResp(cb.toString());
           }
           return redirectResp(saved.next_path || '/', [buildCookie(USER_COOKIE, token, { secure: isHttps })]);
@@ -613,9 +617,12 @@ export function createWorkerHandler(deps = {}) {
         const now = new Date().toISOString();
         await db.prepare('UPDATE users SET desktop_version = ?, desktop_os = ?, desktop_last_seen_at = ? WHERE id = ?')
           .bind(String(body.appVersion || '').slice(0, 64), String(body.os || '').slice(0, 64), now, user.id).run();
+        const adminEmailSet = new Set(
+          String(env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
+        );
         return jsonResp({
           ok: true,
-          user: await getUserById(db, user.id),
+          user: await getUserById(db, user.id, adminEmailSet),
           updateInfo: await buildUpdateInfo(body.appVersion || '0.0.0')
         });
       }

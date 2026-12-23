@@ -53,9 +53,14 @@ pub struct AppSettings {
     pub auth_user_provider: String,
     #[serde(default)]
     pub auth_user_avatar: String,
-    #[serde(default = "default_true")]
-    pub auto_send: bool,
     #[serde(default)]
+    pub is_admin: bool,
+    #[serde(default)]
+    pub enabled_providers: Vec<String>,
+    #[serde(default)]
+    pub enabled_stt_engines: Vec<String>,
+    #[serde(default = "default_true")]
+    pub auto_send: bool,    #[serde(default)]
     pub practice_mode: bool,
     #[serde(default = "default_silence_db")]
     pub silence_threshold_db: f64,
@@ -145,6 +150,9 @@ impl Default for AppSettings {
             auth_user_name: String::new(),
             auth_user_provider: String::new(),
             auth_user_avatar: String::new(),
+            is_admin: false,
+            enabled_providers: Vec::new(),
+            enabled_stt_engines: Vec::new(),
             auto_send: true,
             practice_mode: false,
             silence_threshold_db: default_silence_db(),
