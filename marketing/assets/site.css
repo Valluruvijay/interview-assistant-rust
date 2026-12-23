@@ -117,8 +117,8 @@ h1{font-size:clamp(2.35rem,5.6vw,4.05rem);line-height:1.06;font-weight:600;lette
 .aw-ctrl span:nth-child(3):hover{background:#E5484D;color:#fff}
 .aw-body{padding:30px 26px 26px;display:flex;flex-direction:column;align-items:center}
 .aw-col{width:100%;max-width:300px;display:flex;flex-direction:column}
-.aw-logo{width:56px;height:56px;margin:0 auto 16px;border-radius:14px;box-shadow:0 10px 24px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.22)}
-.aw-logo svg{width:100%;height:100%;display:block}
+.aw-logo{width:56px;height:56px;margin:0 auto 16px;border-radius:14px;background:#fff;display:grid;place-items:center;box-shadow:0 10px 24px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.8)}
+.aw-logo img{width:42px;height:42px;object-fit:contain;display:block}
 .aw-col h3{color:#f8fafc;font-size:1.32rem;font-weight:700;text-align:center;letter-spacing:-.02em;margin-bottom:18px}
 .aw-google{display:flex;align-items:center;justify-content:center;gap:10px;height:44px;border-radius:9px;background:#334155;border:1px solid #475569;color:#f8fafc;font-size:.9rem;font-weight:500;transition:border-color .2s,background .2s}
 .aw-google:hover{background:#3c4c63;border-color:#5b6b82}
