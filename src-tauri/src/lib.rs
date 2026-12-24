@@ -5,6 +5,7 @@ mod docs_parser;
 mod export;
 mod kb_db;
 mod mobile_mirror;
+mod model_catalog;
 mod models;
 mod rag_engine;
 #[cfg(test)]
@@ -41,6 +42,9 @@ use audio_stt::{list_audio_devices, AudioSttEngine, SttStatusPayload};
 use docs_parser::{decode_base64_payload, parse_reference_bytes, parse_reference_file_path};
 use export::{build_session_export_filename, export_session_to_path};
 use mobile_mirror::{MobileAction, MobileMirror};
+use model_catalog::{
+    admin_save_llm_catalog, admin_sync_live_models, get_llm_catalog, refresh_llm_catalog,
+};
 use models::{
     AppSettings, AudioDeviceList, DeliveryMetrics, DisplayInfo, InterviewSession, MobileMirrorInfo,
     QaAiEvaluation, RagRetrievalOutcome, ReferenceDocSummary, SessionAnalyticsReport,
@@ -946,7 +950,7 @@ async fn start_desktop_oauth_login(
         "authUserName": name,
         "authUserProvider": user_prov,
         "authUserAvatar": avatar,
-        "isAdmin": is_admin
+        "is_admin": is_admin
     }))?;
     let _ = sock.write_all(&send_resp("Signed in! You may close this browser tab and return to Talently AI.", true)).await;
     let _ = app.emit("settings-updated", &updated);
@@ -995,14 +999,27 @@ async fn check_desktop_auth_heartbeat(
             let body: Value = r.json().await.unwrap_or_else(|_| json!({}));
             let user_val = body.get("user").cloned().unwrap_or(Value::Null);
             let is_admin = user_val.get("isAdmin").and_then(|v| v.as_bool()).unwrap_or(false);
-            let _ = state.storage.update_settings_patch(json!({
-                "isAdmin": is_admin
-            }));
+            let mut patch = json!({ "is_admin": is_admin });
+            // Piggybacked admin-curated LLM catalog: cache it locally so the
+            // model dropdowns and answer-time enforcement stay fresh whenever
+            // the app is online (users receive enabled models only).
+            if let Some(catalog) = model_catalog::parse_catalog_value(body.get("llmModels")) {
+                model_catalog::merge_catalog_into_patch(&mut patch, &catalog);
+            }
+            match state.storage.update_settings_patch(patch) {
+                Ok(updated) => {
+                    let _ = app.emit("settings-updated", &updated);
+                }
+                Err(_) => {
+                    let _ = state.storage.update_settings_patch(json!({ "is_admin": is_admin }));
+                }
+            }
             Ok(json!({
                 "required": true,
                 "authenticated": true,
                 "user": user_val,
-                "updateInfo": body.get("updateInfo").cloned().unwrap_or(Value::Null)
+                "updateInfo": body.get("updateInfo").cloned().unwrap_or(Value::Null),
+                "llmModels": body.get("llmModels").cloned().unwrap_or(Value::Null)
             }))
         }
         Ok(r) if r.status().as_u16() == 401 || r.status().as_u16() == 403 => {
@@ -3048,6 +3065,10 @@ pub fn run() {
             import_electron_api_keys,
             update_settings,
             get_system_prompt_preview,
+            get_llm_catalog,
+            refresh_llm_catalog,
+            admin_save_llm_catalog,
+            admin_sync_live_models,
             list_displays,
             move_overlay_to_display,
             snap_overlay_webcam,
