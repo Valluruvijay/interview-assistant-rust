@@ -232,6 +232,99 @@ test('Cloudflare Worker + D1 full OAuth, downloads, heartbeat, blocking & admin 
   assert.ok(!csv.includes('boss@gmail.com'));
 });
 
+test('Cloudflare Worker email signup/login, admin hijack guard & 10-min/day quota enforcement', async () => {
+  const worker = createWorkerHandler();
+  const env = {
+    DB: createMockD1(),
+    ASSETS: createMockAssets(),
+    BASE_URL: 'https://talently.example.workers.dev',
+    SESSION_SECRET: 'cf-email-quota-secret-123',
+    ADMIN_EMAILS: 'boss@gmail.com',
+    ADMIN_ACCESS_KEY: 'cf-admin-key'
+  };
+
+  // /signup page served
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/signup'), env)).status, 200);
+
+  // Unregistered user login returns 404 USER_NOT_FOUND
+  const missing = await worker.fetch(new Request('https://talently.example.workers.dev/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'newuser@example.com', password: 'Password123!' })
+  }), env);
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).code, 'USER_NOT_FOUND');
+
+  // Admin email hijack blocked on email/password signup
+  const hijack = await worker.fetch(new Request('https://talently.example.workers.dev/auth/signup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Hacker', email: 'boss@gmail.com', password: 'Password123!' })
+  }), env);
+  assert.equal(hijack.status, 403);
+
+  // Valid signup creates user & returns 600s daily free quota
+  const su = await worker.fetch(new Request('https://talently.example.workers.dev/auth/signup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'New User', email: 'newuser@example.com', password: 'Password123!' })
+  }), env);
+  assert.equal(su.status, 201);
+  const suCookie = su.headers.get('set-cookie').split(';')[0];
+  const suJson = await su.json();
+  assert.equal(suJson.user.provider, 'email');
+  assert.equal(suJson.quota.limitSeconds, 600);
+  assert.equal(suJson.quota.remainingSeconds, 600);
+
+  // Duplicate signup blocked (409 EMAIL_EXISTS)
+  const dup = await worker.fetch(new Request('https://talently.example.workers.dev/auth/signup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'newuser@example.com', password: 'Password123!' })
+  }), env);
+  assert.equal(dup.status, 409);
+
+  // Wrong password rejected (401)
+  const badPw = await worker.fetch(new Request('https://talently.example.workers.dev/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'newuser@example.com', password: 'WrongPassword!' })
+  }), env);
+  assert.equal(badPw.status, 401);
+
+  // Correct login works (200)
+  const okLogin = await worker.fetch(new Request('https://talently.example.workers.dev/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'newuser@example.com', password: 'Password123!' })
+  }), env);
+  assert.equal(okLogin.status, 200);
+
+  // Consume 10 min (600s) in 120s chunks until exhausted
+  let lastQuota = null;
+  for (let i = 0; i < 6; i++) {
+    const uRes = await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/usage', {
+      method: 'POST',
+      headers: { Cookie: suCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seconds: 120 })
+    }), env);
+    assert.equal(uRes.status, 200);
+    lastQuota = (await uRes.json()).quota;
+  }
+  assert.equal(lastQuota.usedSeconds, 600);
+  assert.equal(lastQuota.remainingSeconds, 0);
+  assert.equal(lastQuota.exhausted, true);
+
+  // Admin account bypasses quota (unlimited: true)
+  const adminTok = await createJwt({ sub: 'admin-sub', email: 'boss@gmail.com', provider: 'google' }, env.SESSION_SECRET, 300);
+  await env.DB.prepare("INSERT INTO users (id, provider, provider_user_id, email, name, avatar_url, status, first_login_at, last_login_at, login_count) VALUES ('admin-sub','google','g-admin','boss@gmail.com','Boss','','active','2026-01-01','2026-01-01',1)").run();
+  const aq = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/quota', {
+    headers: { Authorization: `Bearer ${adminTok}` }
+  }), env)).json();
+  assert.equal(aq.quota.unlimited, true);
+  assert.equal(aq.quota.exhausted, false);
+});
+
 test('Cloudflare Worker admin-curated LLM catalog: seed, user filtering, discovery policy', async () => {
   const worker = createWorkerHandler({
     exchangeGoogle: async ({ code }) => ({

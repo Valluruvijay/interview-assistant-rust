@@ -4,6 +4,109 @@
 const USER_COOKIE = 'talently_session';
 const ADMIN_COOKIE = 'talently_admin';
 const ONLINE_WINDOW_MS = 10 * 60 * 1000;
+const FREE_DAILY_SECONDS_DEFAULT = 600;
+const PBKDF2_ITERS = 100000;
+
+function bytesToHex(bytes) {
+  return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex) {
+  const clean = String(hex || '').trim();
+  if (clean.length % 2 !== 0) return new Uint8Array(0);
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16) || 0;
+  return out;
+}
+
+async function hashPassword(password) {
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const key = await crypto.subtle.importKey('raw', encoder.encode(String(password)), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PBKDF2_ITERS }, key, 256);
+  return `pbkdf2$${PBKDF2_ITERS}$${bytesToHex(salt)}$${bytesToHex(new Uint8Array(bits))}`;
+}
+
+async function verifyPassword(password, stored) {
+  const parts = String(stored || '').split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false;
+  const iters = parseInt(parts[1], 10);
+  if (!Number.isInteger(iters) || iters < 1000 || iters > 200000) return false;
+  const salt = hexToBytes(parts[2]);
+  if (salt.length < 8) return false;
+  const key = await crypto.subtle.importKey('raw', encoder.encode(String(password)), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iters }, key, 256);
+  return constantTimeEqual(bytesToHex(new Uint8Array(bits)), parts[3]);
+}
+
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
+}
+
+function utcToday() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function ensureAuthAndQuotaReady(db) {
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS auth_credentials (
+      user_id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `).run();
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS daily_usage (
+      user_id TEXT NOT NULL,
+      day TEXT NOT NULL,
+      used_seconds INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, day),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `).run();
+  await db.prepare("INSERT OR IGNORE INTO app_config (key, value) VALUES ('free_daily_seconds', '600')").run();
+}
+
+async function getFreeDailyLimitSeconds(db) {
+  await ensureAuthAndQuotaReady(db);
+  const row = await db.prepare("SELECT value FROM app_config WHERE key = 'free_daily_seconds'").first();
+  const n = parseInt(row?.value || '', 10);
+  return Number.isFinite(n) && n >= 60 ? n : FREE_DAILY_SECONDS_DEFAULT;
+}
+
+async function getUserQuota(db, userId, isAdmin) {
+  const limitSeconds = await getFreeDailyLimitSeconds(db);
+  const day = utcToday();
+  if (isAdmin) {
+    return { day, limitSeconds, usedSeconds: 0, remainingSeconds: null, unlimited: true, exhausted: false };
+  }
+  const row = await db.prepare('SELECT used_seconds FROM daily_usage WHERE user_id = ? AND day = ?').bind(String(userId), day).first();
+  const usedSeconds = Math.max(0, Number(row?.used_seconds || 0));
+  const remainingSeconds = Math.max(0, limitSeconds - usedSeconds);
+  return { day, limitSeconds, usedSeconds, remainingSeconds, unlimited: false, exhausted: remainingSeconds <= 0 };
+}
+
+async function addUserUsageSeconds(db, userId, isAdmin, rawSeconds) {
+  if (isAdmin) return getUserQuota(db, userId, true);
+  const limitSeconds = await getFreeDailyLimitSeconds(db);
+  const add = Math.max(0, Math.min(120, Math.round(Number(rawSeconds) || 0)));
+  const day = utcToday();
+  if (add > 0) {
+    const now = new Date().toISOString();
+    await db.prepare(`
+      INSERT INTO daily_usage (user_id, day, used_seconds, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(user_id, day) DO UPDATE SET
+        used_seconds = MIN(?, daily_usage.used_seconds + excluded.used_seconds),
+        updated_at = excluded.updated_at
+    `).bind(String(userId), day, Math.min(limitSeconds, add), now, limitSeconds).run();
+  }
+  return getUserQuota(db, userId, false);
+}
 
 // Built-in LLM catalog — mirrors the desktop app's PROVIDERS list so every fresh
 // database starts with all known models enabled. Admins curate from here.
@@ -538,7 +641,7 @@ export function createWorkerHandler(deps = {}) {
       const db = env.DB;
 
       // Static frontend pages & round circular logo via Workers Assets binding
-      if (method === 'GET' && (pathname === '/' || pathname === '/login')) {
+      if (method === 'GET' && (pathname === '/' || pathname === '/login' || pathname === '/signup')) {
         return env.ASSETS.fetch(new Request(new URL('/index.html', url.origin), request));
       }
       if (method === 'GET' && pathname === '/admin') {
@@ -629,6 +732,7 @@ export function createWorkerHandler(deps = {}) {
           githubConfigured,
           adminKeyConfigured: Boolean(adminAccessKey),
           user: user && user.status === 'active' ? user : null,
+          quota: user && user.status === 'active' ? await getUserQuota(db, user.id, admin.ok) : null,
           isAdmin: admin.ok,
           adminVia: admin.via,
           installers: {
@@ -741,6 +845,110 @@ export function createWorkerHandler(deps = {}) {
         }
       }
 
+      // Email + Password Sign Up (creates account in DB if not already registered)
+      if (method === 'POST' && pathname === '/auth/signup') {
+        await ensureAuthAndQuotaReady(db);
+        const body = await request.json().catch(() => ({}));
+        const email = String(body.email || '').trim().toLowerCase();
+        const password = String(body.password || '');
+        const name = String(body.name || '').trim().slice(0, 80) || email.split('@')[0];
+        if (!isValidEmail(email)) return jsonResp({ error: 'Please enter a valid email address.', code: 'INVALID_EMAIL' }, 400);
+        if (password.length < 8) return jsonResp({ error: 'Password must be at least 8 characters.', code: 'WEAK_PASSWORD' }, 400);
+        if (adminEmails.has(email)) {
+          return jsonResp({ error: 'Administrator accounts must sign in with Google or GitHub.', code: 'ADMIN_OAUTH_ONLY' }, 403);
+        }
+        const existing = await db.prepare('SELECT id, provider FROM users WHERE LOWER(email) = ? LIMIT 1').bind(email).first();
+        if (existing) {
+          if (existing.provider !== 'email') {
+            return jsonResp({
+              error: `This email is already registered with ${existing.provider === 'google' ? 'Google' : 'GitHub'}. Please sign in with that button.`,
+              code: 'OAUTH_ACCOUNT_EXISTS',
+              provider: existing.provider
+            }, 409);
+          }
+          return jsonResp({ error: 'An account with this email already exists. Please log in instead.', code: 'EMAIL_EXISTS' }, 409);
+        }
+        const now = new Date().toISOString();
+        const id = crypto.randomUUID();
+        const pwHash = await hashPassword(password);
+        await db.prepare(`
+          INSERT INTO users (id, provider, provider_user_id, email, name, avatar_url, status, first_login_at, last_login_at, login_count)
+          VALUES (?, 'email', ?, ?, ?, '', 'active', ?, ?, 1)
+        `).bind(id, email, email, name, now, now).run();
+        await db.prepare(`
+          INSERT INTO auth_credentials (user_id, email, password_hash, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?)
+        `).bind(id, email, pwHash, now, now).run();
+
+        const user = await getUserById(db, id, adminEmails);
+        const token = await createJwt({ sub: user.id, email: user.email, provider: 'email' }, secret);
+        const flow = body.flow === 'desktop' ? 'desktop' : 'web';
+        const portRaw = parseInt(body.desktop_port || '', 10);
+        if (flow === 'desktop' && Number.isInteger(portRaw) && portRaw >= 1024 && portRaw <= 65535) {
+          const cb = new URL(`http://127.0.0.1:${portRaw}/callback`);
+          cb.searchParams.set('token', token);
+          cb.searchParams.set('state', String(body.desktop_state || '').slice(0, 128));
+          cb.searchParams.set('email', user.email);
+          cb.searchParams.set('name', user.name);
+          cb.searchParams.set('provider', 'email');
+          cb.searchParams.set('avatar', '');
+          cb.searchParams.set('is_admin', String(adminEmails.has(email)));
+          return jsonResp({ ok: true, user, redirectUrl: cb.toString() }, 201);
+        }
+        return jsonResp({ ok: true, user, quota: await getUserQuota(db, user.id, adminEmails.has(email)) }, 201, {
+          'Set-Cookie': buildCookie(USER_COOKIE, token, { secure: isHttps })
+        });
+      }
+
+      // Email + Password Login (registered DB users log in; unregistered prompt Sign Up)
+      if (method === 'POST' && pathname === '/auth/login') {
+        await ensureAuthAndQuotaReady(db);
+        const body = await request.json().catch(() => ({}));
+        const email = String(body.email || '').trim().toLowerCase();
+        const password = String(body.password || '');
+        if (!isValidEmail(email)) return jsonResp({ error: 'Please enter a valid email address.', code: 'INVALID_EMAIL' }, 400);
+        const row = await db.prepare('SELECT id, provider, status FROM users WHERE LOWER(email) = ? ORDER BY CASE WHEN provider = \'email\' THEN 0 ELSE 1 END LIMIT 1').bind(email).first();
+        if (!row) {
+          return jsonResp({ error: 'No account found with this email. Please sign up first.', code: 'USER_NOT_FOUND' }, 404);
+        }
+        const cred = await db.prepare('SELECT password_hash FROM auth_credentials WHERE user_id = ?').bind(row.id).first();
+        if (!cred) {
+          return jsonResp({
+            error: `This email uses ${row.provider === 'google' ? 'Google' : 'GitHub'} sign-in. Please click that button.`,
+            code: 'USE_OAUTH',
+            provider: row.provider
+          }, 409);
+        }
+        if (row.status === 'blocked') {
+          return jsonResp({ error: 'Your Talently AI account has been paused by the administrator.', code: 'BLOCKED' }, 403);
+        }
+        const ok = await verifyPassword(password, cred.password_hash);
+        if (!ok) {
+          return jsonResp({ error: 'Incorrect password. Please try again.', code: 'INVALID_PASSWORD' }, 401);
+        }
+        const now = new Date().toISOString();
+        await db.prepare('UPDATE users SET last_login_at = ?, login_count = login_count + 1 WHERE id = ?').bind(now, row.id).run();
+        const user = await getUserById(db, row.id, adminEmails);
+        const token = await createJwt({ sub: user.id, email: user.email, provider: user.provider }, secret);
+        const isAdm = adminEmails.has(email);
+        const flow = body.flow === 'desktop' ? 'desktop' : 'web';
+        const portRaw = parseInt(body.desktop_port || '', 10);
+        if (flow === 'desktop' && Number.isInteger(portRaw) && portRaw >= 1024 && portRaw <= 65535) {
+          const cb = new URL(`http://127.0.0.1:${portRaw}/callback`);
+          cb.searchParams.set('token', token);
+          cb.searchParams.set('state', String(body.desktop_state || '').slice(0, 128));
+          cb.searchParams.set('email', user.email);
+          cb.searchParams.set('name', user.name);
+          cb.searchParams.set('provider', user.provider);
+          cb.searchParams.set('avatar', user.avatarUrl || '');
+          cb.searchParams.set('is_admin', String(isAdm));
+          return jsonResp({ ok: true, user, redirectUrl: cb.toString() }, 200);
+        }
+        return jsonResp({ ok: true, user, quota: await getUserQuota(db, user.id, isAdm) }, 200, {
+          'Set-Cookie': buildCookie(USER_COOKIE, token, { secure: isHttps })
+        });
+      }
+
       if (method === 'POST' && pathname === '/auth/logout') {
         return jsonResp({ ok: true }, 200, {
           'Set-Cookie': [
@@ -754,7 +962,8 @@ export function createWorkerHandler(deps = {}) {
         const user = await getAuthUser();
         if (!user) return jsonResp({ error: 'Not signed in' }, 401);
         if (user.status === 'blocked') return jsonResp({ error: 'Account blocked by administrator' }, 403);
-        return jsonResp({ user, updateInfo: await buildUpdateInfo() });
+        const admin = await checkIsAdmin(user);
+        return jsonResp({ user, quota: await getUserQuota(db, user.id, admin.ok), updateInfo: await buildUpdateInfo() });
       }
 
       // Tracked Downloads
@@ -801,10 +1010,29 @@ export function createWorkerHandler(deps = {}) {
           ok: true,
           user: await getUserById(db, user.id, adminEmailSet),
           updateInfo: await buildUpdateInfo(body.appVersion || '0.0.0'),
+          quota: await getUserQuota(db, user.id, admin.ok),
           // Admin-curated LLM catalog: admins get every entry with toggle state,
           // users get only the enabled models (server-side filtered).
           llmModels: await buildLlmCatalogPayload(db, { adminView: admin.ok })
         });
+      }
+
+      // Daily 10-minute free quota (admins bypass with unlimited: true)
+      if (method === 'GET' && pathname === '/api/desktop/quota') {
+        const user = await getAuthUser();
+        if (!user) return jsonResp({ error: 'Invalid or expired session token' }, 401);
+        if (user.status === 'blocked') return jsonResp({ error: 'Account blocked by administrator' }, 403);
+        const admin = await checkIsAdmin(user);
+        return jsonResp({ quota: await getUserQuota(db, user.id, admin.ok) });
+      }
+
+      if (method === 'POST' && pathname === '/api/desktop/usage') {
+        const user = await getAuthUser();
+        if (!user) return jsonResp({ error: 'Invalid or expired session token' }, 401);
+        if (user.status === 'blocked') return jsonResp({ error: 'Account blocked by administrator' }, 403);
+        const body = await request.json().catch(() => ({}));
+        const admin = await checkIsAdmin(user);
+        return jsonResp({ quota: await addUserUsageSeconds(db, user.id, admin.ok, body.seconds) });
       }
 
       // Desktop LLM catalog fetch — same shape as the heartbeat piggyback so the
@@ -868,6 +1096,7 @@ export function createWorkerHandler(deps = {}) {
           const totalUsers = await scalarCount(`SELECT COUNT(*) AS c FROM users${whereEx}`, ex.binds);
           const googleUsers = await scalarCount(`SELECT COUNT(*) AS c FROM users WHERE provider = 'google'${andEx}`, ex.binds);
           const githubUsers = await scalarCount(`SELECT COUNT(*) AS c FROM users WHERE provider = 'github'${andEx}`, ex.binds);
+          const emailUsers = await scalarCount(`SELECT COUNT(*) AS c FROM users WHERE provider = 'email'${andEx}`, ex.binds);
           const blockedUsers = await scalarCount(`SELECT COUNT(*) AS c FROM users WHERE status = 'blocked'${andEx}`, ex.binds);
           const adminUsersCount = adminEmailList.length
             ? await scalarCount(`SELECT COUNT(*) AS c FROM users WHERE LOWER(email) IN (${adminEmailList.map(() => '?').join(',')})`, adminEmailList)
@@ -897,6 +1126,7 @@ export function createWorkerHandler(deps = {}) {
             totalUsers,
             googleUsers,
             githubUsers,
+            emailUsers,
             blockedUsers,
             adminUsersCount,
             activeDesktopNow,
@@ -918,7 +1148,7 @@ export function createWorkerHandler(deps = {}) {
           const prov = url.searchParams.get('provider') || '';
           const status = url.searchParams.get('status') || '';
           const q = (url.searchParams.get('search') || '').trim().toLowerCase();
-          if (prov === 'google' || prov === 'github') { clauses.push('u.provider = ?'); binds.push(prov); }
+          if (prov === 'google' || prov === 'github' || prov === 'email') { clauses.push('u.provider = ?'); binds.push(prov); }
           if (status === 'active' || status === 'blocked') { clauses.push('u.status = ?'); binds.push(status); }
           if (q) { clauses.push('(LOWER(u.email) LIKE ? OR LOWER(u.name) LIKE ?)'); binds.push(`%${q}%`, `%${q}%`); }
           const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';

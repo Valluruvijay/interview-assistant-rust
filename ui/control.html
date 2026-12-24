@@ -663,6 +663,7 @@
     <div class="ready-pills">
       <span class="r-pill" id="pillVoiceReady" onclick="jumpToSetup('voice')">🟢 Voice Ready</span>
       <span class="r-pill" id="pillAiReady" onclick="jumpToSetup('ai')">🟢 AI Ready</span>
+      <span class="r-pill" id="pillDailyQuota" title="Daily 10-minute free live interview limit (unlimited for admins)">⏱ 10m free/day</span>
     </div>
     <span class="status-line" id="statusText">Ready to begin</span>
   </div>
@@ -677,8 +678,11 @@
   <div id="authLockOverlay" style="display:none; position:fixed; inset:48px 0 0 0; z-index:950; background:rgba(8,12,19,0.98); padding:24px; flex-direction:column; align-items:center; justify-content:center; gap:14px; text-align:center;">
     <img src="./talently-logo.png" alt="Talently AI" style="width:58px; height:58px; border-radius:50%; border:2px solid rgba(255,255,255,0.22); background:#000;">
     <div style="font-size:19px; font-weight:800;">Sign in to Talently AI</div>
-    <div style="font-size:12.5px; color:var(--text3); max-width:320px;">Use your Gmail or GitHub account to unlock Real Interview, Practice Studio, and Analytics.</div>
+    <div style="font-size:12.5px; color:var(--text3); max-width:320px;">10 free minutes every day. Log in with your registered account, or sign up in seconds.</div>
     <div style="display:flex; flex-direction:column; gap:9px; width:100%; max-width:290px;">
+      <button type="button" class="btn btn-primary" style="justify-content:center; padding:10px;" onclick="startDesktopOAuth('email-login')">Log In with Email</button>
+      <button type="button" class="btn" style="justify-content:center; padding:10px;" onclick="startDesktopOAuth('email-signup')">Sign Up Free (Email)</button>
+      <div style="font-size:10.5px; color:var(--text3); text-transform:uppercase; letter-spacing:0.06em; margin:2px 0;">or continue with</div>
       <button type="button" class="btn" style="background:#fff; color:#0f172a; border-color:#e2e8f0; justify-content:center; padding:10px;" onclick="startDesktopOAuth('google')">Continue with Google (Gmail)</button>
       <button type="button" class="btn" style="background:#111827; color:#f8fafc; border-color:#334155; justify-content:center; padding:10px;" onclick="startDesktopOAuth('github')">Continue with GitHub</button>
     </div>
@@ -3039,7 +3043,13 @@ function syncAuthGateUi(s) {
 }
 
 async function startDesktopOAuth(provider) {
-  if ($('authLockStatus')) $('authLockStatus').textContent = `Opening browser for ${provider === 'google' ? 'Google (Gmail)' : 'GitHub'} sign-in…`;
+  const lblMap = {
+    google: 'Google (Gmail)',
+    github: 'GitHub',
+    'email-login': 'Email Log In',
+    'email-signup': 'Email Sign Up'
+  };
+  if ($('authLockStatus')) $('authLockStatus').textContent = `Opening browser for ${lblMap[provider] || provider}…`;
   try {
     await invoke('start_desktop_oauth_login', { provider });
     if ($('authLockStatus')) $('authLockStatus').textContent = '';
@@ -3047,6 +3057,26 @@ async function startDesktopOAuth(provider) {
     checkDesktopHeartbeat();
   } catch (e) {
     if ($('authLockStatus')) $('authLockStatus').textContent = '⚠ ' + e;
+  }
+}
+
+function updateDailyQuotaPill(q) {
+  const pill = $('pillDailyQuota');
+  if (!pill || !q || typeof q !== 'object') return;
+  if (q.unlimited) {
+    pill.textContent = '∞ Admin';
+    pill.style.color = '#6ee7b7';
+    return;
+  }
+  const rem = Math.max(0, Number(q.remainingSeconds ?? 600));
+  const m = Math.floor(rem / 60);
+  const s = rem % 60;
+  if (q.exhausted || rem <= 0) {
+    pill.textContent = '⛔ 0m left today';
+    pill.style.color = '#fca5a5';
+  } else {
+    pill.textContent = `⏱ ${m}m ${String(s).padStart(2, '0')}s left`;
+    pill.style.color = rem <= 120 ? '#fcd34d' : '';
   }
 }
 
@@ -3133,6 +3163,7 @@ async function checkDesktopHeartbeat() {
       if ($('authLockStatus') && res.error) $('authLockStatus').textContent = res.error;
       return;
     }
+    if (res && res.quota) updateDailyQuotaPill(res.quota);
     if (updaterPhase === 'downloading' || updaterPhase === 'ready' || updaterPhase === 'installing') {
       return;
     }
@@ -3365,6 +3396,12 @@ async function initControl() {
     autoUpdateTimer = setInterval(() => checkAndDownloadUpdate(), 1800000);
   }
   await listen('settings-updated', (e) => syncUiFromSettings(e.payload));
+  await listen('quota-updated', (e) => updateDailyQuotaPill(e.payload));
+  await listen('quota-exhausted', (e) => {
+    const msg = (e.payload && e.payload.message) || 'Daily 10-minute free limit reached for today.';
+    setStatus('⛔ ' + msg);
+    updateDailyQuotaPill({ unlimited: false, exhausted: true, remainingSeconds: 0 });
+  });
   await listen('auth-state-changed', (e) => {
     const d = e.payload || {};
     if (d.error && $('authLockStatus')) $('authLockStatus').textContent = d.error;

@@ -242,6 +242,64 @@ test('Portal OAuth callbacks, downloads, heartbeat, blocking, admin auth & CSV e
   }
 });
 
+test('Portal email signup/login, password check & 10-min/day quota enforcement', async () => {
+  const portal = createPortalServer({
+    dbPath: ':memory:',
+    baseUrl: 'http://127.0.0.1:0',
+    sessionSecret: 'portal-email-quota-secret',
+    adminEmails: 'owner@gmail.com'
+  });
+  await new Promise((resolve) => portal.server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${portal.server.address().port}`;
+  try {
+    assert.equal((await fetch(`${base}/signup`)).status, 200);
+    const missing = await fetch(`${base}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'u@example.com', password: 'Password123!' })
+    });
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.json()).code, 'USER_NOT_FOUND');
+
+    const su = await fetch(`${base}/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Test User', email: 'u@example.com', password: 'Password123!' })
+    });
+    assert.equal(su.status, 201);
+    const cookie = su.headers.get('set-cookie').split(';')[0];
+    assert.equal((await su.json()).quota.remainingSeconds, 600);
+
+    const bad = await fetch(`${base}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'u@example.com', password: 'WrongPassword' })
+    });
+    assert.equal(bad.status, 401);
+
+    const ok = await fetch(`${base}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'u@example.com', password: 'Password123!' })
+    });
+    assert.equal(ok.status, 200);
+
+    let last = null;
+    for (let i = 0; i < 6; i++) {
+      const r = await fetch(`${base}/api/desktop/usage`, {
+        method: 'POST',
+        headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ seconds: 120 })
+      });
+      last = (await r.json()).quota;
+    }
+    assert.equal(last.exhausted, true);
+    assert.equal(last.remainingSeconds, 0);
+  } finally {
+    await portal.close();
+  }
+});
+
 test('Admin-curated LLM model catalog: seeding, toggles, discovery policy & user filtering', async () => {
   const portal = createPortalServer({
     dbPath: ':memory:',

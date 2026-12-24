@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Talently AI — Sign In &amp; Download</title>
+<title>Talently AI — Log In &amp; Sign Up</title>
 <style>
   :root {
     --bg: #070a10;
@@ -16,6 +16,8 @@
     --accent-dim: rgba(16, 185, 129, 0.14);
     --warn: #f59e0b;
     --warn-dim: rgba(245, 158, 11, 0.14);
+    --danger: #ef4444;
+    --danger-dim: rgba(239, 68, 68, 0.14);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -38,22 +40,22 @@
     background: rgba(17, 25, 39, 0.94);
     border: 1px solid var(--border);
     border-radius: 20px;
-    padding: 32px 28px;
+    padding: 30px 26px;
     box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 18px;
   }
   .brand {
     display: flex;
     flex-direction: column;
     align-items: center;
     text-align: center;
-    gap: 10px;
+    gap: 8px;
   }
   .logo-ring {
-    width: 68px;
-    height: 68px;
+    width: 64px;
+    height: 64px;
     border-radius: 50%;
     overflow: hidden;
     background: #000;
@@ -61,43 +63,131 @@
     box-shadow: 0 8px 28px rgba(56, 189, 248, 0.22);
   }
   .logo-ring img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
-  .subtitle { color: var(--muted); font-size: 13.5px; line-height: 1.5; max-width: 340px; }
+  h1 { font-size: 23px; font-weight: 800; letter-spacing: -0.02em; }
+  .subtitle { color: var(--muted); font-size: 13px; line-height: 1.45; max-width: 350px; }
 
-  .oauth-stack { display: flex; flex-direction: column; gap: 11px; }
+  .auth-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 4px;
+    gap: 4px;
+  }
+  .auth-tab {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-weight: 700;
+    font-size: 13.5px;
+    padding: 9px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .auth-tab.active {
+    background: var(--card);
+    color: var(--text);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  }
+
+  .form { display: flex; flex-direction: column; gap: 11px; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 12px; font-weight: 600; color: #cbd5e1; }
+  .field input {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
+    font-size: 13.5px;
+    padding: 10px 12px;
+    outline: none;
+    transition: border-color 0.14s ease;
+  }
+  .field input:focus { border-color: var(--accent); }
+
+  .submit-btn {
+    width: 100%;
+    padding: 11px 16px;
+    border: none;
+    border-radius: 11px;
+    background: var(--accent);
+    color: #052e16;
+    font-weight: 800;
+    font-size: 14px;
+    cursor: pointer;
+    transition: filter 0.14s ease, transform 0.12s ease;
+  }
+  .submit-btn:hover { filter: brightness(1.06); transform: translateY(-1px); }
+  .submit-btn:disabled { opacity: 0.6; cursor: wait; transform: none; }
+
+  .msg-box {
+    display: none;
+    font-size: 12.5px;
+    line-height: 1.5;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+  }
+  .msg-box.err { display: block; background: var(--danger-dim); border-color: rgba(239,68,68,0.45); color: #fecaca; }
+  .msg-box.warn { display: block; background: var(--warn-dim); border-color: rgba(245,158,11,0.45); color: #fde68a; }
+  .msg-box button {
+    display: inline-block;
+    margin-top: 6px;
+    background: transparent;
+    border: 1px solid currentColor;
+    color: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted);
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .divider::before, .divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .oauth-stack { display: flex; flex-direction: column; gap: 9px; }
   .oauth-btn {
     width: 100%;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 10px;
-    padding: 12px 16px;
-    border-radius: 12px;
-    font-size: 14px;
+    padding: 11px 16px;
+    border-radius: 11px;
+    font-size: 13.5px;
     font-weight: 700;
     text-decoration: none;
     cursor: pointer;
     border: 1px solid transparent;
-    transition: transform 0.12s ease, opacity 0.15s ease, border-color 0.15s ease;
+    transition: transform 0.12s ease, opacity 0.15s ease;
   }
   .oauth-btn:hover { transform: translateY(-1px); }
-  .oauth-google {
-    background: #ffffff;
-    color: #0f172a;
-    border-color: #e2e8f0;
-  }
-  .oauth-github {
-    background: #0f172a;
-    color: #f8fafc;
-    border-color: #334155;
-  }
-  .oauth-btn.disabled { opacity: 0.62; }
+  .oauth-google { background: #ffffff; color: #0f172a; border-color: #e2e8f0; }
+  .oauth-github { background: #0f172a; color: #f8fafc; border-color: #334155; }
+  .oauth-btn.disabled { opacity: 0.6; }
+
   .setup-banner {
     background: var(--warn-dim);
     border: 1px solid rgba(245, 158, 11, 0.4);
     color: #fde68a;
     border-radius: 12px;
-    padding: 11px 13px;
+    padding: 10px 12px;
     font-size: 12px;
     line-height: 1.5;
     display: none;
@@ -141,6 +231,16 @@
     background: var(--accent-dim);
     color: #6ee7b7;
   }
+  .quota-pill {
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #bae6fd;
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    text-align: center;
+  }
   .signout-btn {
     background: transparent;
     border: 1px solid var(--border);
@@ -156,7 +256,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding-top: 6px;
+    padding-top: 8px;
     border-top: 1px solid var(--border);
   }
   .dl-head {
@@ -196,6 +296,9 @@
   .dl-sub { font-size: 11px; font-weight: 500; opacity: 0.78; }
 
   .tip { font-size: 11.5px; color: var(--muted); line-height: 1.5; text-align: center; }
+  .switch-link { text-align: center; font-size: 12px; color: var(--muted); }
+  .switch-link a { color: #6ee7b7; text-decoration: none; font-weight: 700; cursor: pointer; }
+  .switch-link a:hover { text-decoration: underline; }
   .footer {
     display: flex;
     justify-content: space-between;
@@ -214,43 +317,91 @@
     <div class="brand">
       <div class="logo-ring"><img src="/assets/talently-logo.png" alt="Talently AI"></div>
       <h1>Talently AI</h1>
-      <p class="subtitle">Real-time Interview Copilot, Practice Studio &amp; RAG Coach. Sign in with Gmail or GitHub to download &amp; unlock the desktop app.</p>
+      <p class="subtitle">10 free minutes every day. Log in if you already have an account, or sign up in seconds.</p>
     </div>
 
     <div id="setupBanner" class="setup-banner"></div>
 
     <!-- Logged Out View -->
-    <div id="loginSection" class="oauth-stack">
-      <a class="oauth-btn oauth-google" id="googleBtn" href="/auth/google?flow=web&amp;next=/">
-        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-          <path fill="#4285F4" d="M23.49 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.82z"/>
-          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.13 0-5.78-2.11-6.73-4.96H1.27v3.11A12 12 0 0 0 12 24z"/>
-          <path fill="#FBBC05" d="M5.27 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.37-2.28V6.61H1.27A12 12 0 0 0 0 12c0 1.94.46 3.77 1.27 5.39l4-3.11z"/>
-          <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.61l4 3.11C6.22 6.87 8.87 4.76 12 4.76z"/>
-        </svg>
-        Continue with Google (Gmail)
-      </a>
-      <a class="oauth-btn oauth-github" id="githubBtn" href="/auth/github?flow=web&amp;next=/">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/>
-        </svg>
-        Continue with GitHub
-      </a>
+    <div id="authArea" style="display:flex; flex-direction:column; gap:14px;">
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" id="tabLogin" onclick="setAuthMode('login')">Log In</button>
+        <button type="button" class="auth-tab" id="tabSignup" onclick="setAuthMode('signup')">Sign Up</button>
+      </div>
+
+      <div id="authMsg" class="msg-box"></div>
+
+      <!-- Log In Form -->
+      <form id="loginForm" class="form" onsubmit="submitLogin(event)">
+        <div class="field">
+          <label for="loginEmail">Email</label>
+          <input type="email" id="loginEmail" required autocomplete="email" placeholder="you@example.com">
+        </div>
+        <div class="field">
+          <label for="loginPassword">Password</label>
+          <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="Enter your password">
+        </div>
+        <button type="submit" class="submit-btn" id="loginSubmitBtn">Log In</button>
+        <div class="switch-link">New here? <a onclick="setAuthMode('signup', document.getElementById('loginEmail').value)">Create an account (Sign Up)</a></div>
+      </form>
+
+      <!-- Sign Up Form -->
+      <form id="signupForm" class="form" style="display:none;" onsubmit="submitSignup(event)">
+        <div class="field">
+          <label for="signupName">Full Name</label>
+          <input type="text" id="signupName" autocomplete="name" placeholder="Your name">
+        </div>
+        <div class="field">
+          <label for="signupEmail">Email</label>
+          <input type="email" id="signupEmail" required autocomplete="email" placeholder="you@example.com">
+        </div>
+        <div class="field">
+          <label for="signupPassword">Password</label>
+          <input type="password" id="signupPassword" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
+        </div>
+        <div class="field">
+          <label for="signupConfirm">Confirm Password</label>
+          <input type="password" id="signupConfirm" required minlength="8" autocomplete="new-password" placeholder="Re-enter password">
+        </div>
+        <button type="submit" class="submit-btn" id="signupSubmitBtn">Create Free Account</button>
+        <div class="switch-link">Already registered? <a onclick="setAuthMode('login', document.getElementById('signupEmail').value)">Log In instead</a></div>
+      </form>
+
+      <div class="divider">or continue with</div>
+
+      <div class="oauth-stack">
+        <a class="oauth-btn oauth-google" id="googleBtn" href="/auth/google?flow=web&amp;next=/">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.49 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.82z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.13 0-5.78-2.11-6.73-4.96H1.27v3.11A12 12 0 0 0 12 24z"/>
+            <path fill="#FBBC05" d="M5.27 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.37-2.28V6.61H1.27A12 12 0 0 0 0 12c0 1.94.46 3.77 1.27 5.39l4-3.11z"/>
+            <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.61l4 3.11C6.22 6.87 8.87 4.76 12 4.76z"/>
+          </svg>
+          Continue with Google (Gmail)
+        </a>
+        <a class="oauth-btn oauth-github" id="githubBtn" href="/auth/github?flow=web&amp;next=/">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/>
+          </svg>
+          Continue with GitHub
+        </a>
+      </div>
     </div>
 
     <!-- Logged In View -->
-    <div id="userSection" style="display:none; flex-direction:column; gap:14px;">
+    <div id="userSection" style="display:none; flex-direction:column; gap:12px;">
       <div class="user-card">
         <div class="user-info">
           <div id="userAvatarWrap" class="avatar">U</div>
           <div style="min-width:0;">
             <div class="user-name" id="userName">Customer</div>
             <div class="user-email" id="userEmail">user@example.com</div>
-            <span class="prov-pill" id="userProvider">Google</span>
+            <span class="prov-pill" id="userProvider">Email</span>
           </div>
         </div>
         <button class="signout-btn" id="signOutBtn">Sign Out</button>
       </div>
+      <div class="quota-pill" id="quotaPill">⏱ 10 free minutes every day</div>
     </div>
 
     <!-- Download Section (tracked in Admin Dashboard) -->
@@ -271,13 +422,159 @@
     </div>
 
     <div class="footer">
-      <span>Protected OAuth 2.0 Login</span>
+      <span>10 min/day free · resets daily</span>
       <a href="/admin">Admin Dashboard →</a>
     </div>
   </div>
 
 <script>
+const qs = new URLSearchParams(window.location.search);
+const isDesktopFlow = qs.get('flow') === 'desktop' && Boolean(qs.get('desktop_port'));
+const desktopPort = qs.get('desktop_port') || '';
+const desktopState = qs.get('desktop_state') || '';
+
+function setMsg(type, html) {
+  const box = document.getElementById('authMsg');
+  box.className = 'msg-box' + (type ? ' ' + type : '');
+  box.innerHTML = html || '';
+}
+
+function setAuthMode(mode, prefillEmail) {
+  const isSignup = mode === 'signup';
+  document.getElementById('tabLogin').classList.toggle('active', !isSignup);
+  document.getElementById('tabSignup').classList.toggle('active', isSignup);
+  document.getElementById('loginForm').style.display = isSignup ? 'none' : 'flex';
+  document.getElementById('signupForm').style.display = isSignup ? 'flex' : 'none';
+  setMsg('', '');
+  if (prefillEmail) {
+    document.getElementById(isSignup ? 'signupEmail' : 'loginEmail').value = prefillEmail;
+  }
+  const targetPath = isSignup ? '/signup' : '/login';
+  if (window.location.pathname !== targetPath && window.history && window.history.replaceState) {
+    window.history.replaceState(null, '', targetPath + window.location.search);
+  }
+}
+
+function formatQuota(q) {
+  if (!q) return '⏱ 10 free minutes every day';
+  if (q.unlimited) return '∞ Unlimited (Admin Account)';
+  const rem = Math.max(0, Number(q.remainingSeconds || 0));
+  const limMin = Math.round(Number(q.limitSeconds || 600) / 60);
+  const m = Math.floor(rem / 60);
+  const s = rem % 60;
+  return rem <= 0
+    ? `⏱ Daily free limit reached (0/${limMin} min left today — resets 00:00 UTC)`
+    : `⏱ ${m}m ${String(s).padStart(2, '0')}s left today (${limMin} min free daily)`;
+}
+
+async function submitLogin(e) {
+  e.preventDefault();
+  const btn = document.getElementById('loginSubmitBtn');
+  const email = document.getElementById('loginEmail').value.trim();
+  const password = document.getElementById('loginPassword').value;
+  btn.disabled = true;
+  btn.textContent = 'Logging in…';
+  setMsg('', '');
+  try {
+    const res = await fetch('/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email,
+        password,
+        flow: isDesktopFlow ? 'desktop' : 'web',
+        desktop_port: desktopPort,
+        desktop_state: desktopState
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (data.code === 'USER_NOT_FOUND') {
+        setMsg('warn', `${escHtml(data.error)}<br><button type="button" onclick="setAuthMode('signup', '${escAttr(email)}')">Sign Up with this email →</button>`);
+      } else {
+        setMsg('err', escHtml(data.error || 'Login failed. Please try again.'));
+      }
+      return;
+    }
+    if (data.redirectUrl) {
+      window.location.href = data.redirectUrl;
+      return;
+    }
+    window.location.reload();
+  } catch {
+    setMsg('err', 'Network error. Please try again.');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Log In';
+  }
+}
+
+async function submitSignup(e) {
+  e.preventDefault();
+  const btn = document.getElementById('signupSubmitBtn');
+  const name = document.getElementById('signupName').value.trim();
+  const email = document.getElementById('signupEmail').value.trim();
+  const password = document.getElementById('signupPassword').value;
+  const confirm = document.getElementById('signupConfirm').value;
+  if (password !== confirm) {
+    setMsg('err', 'Passwords do not match.');
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = 'Creating account…';
+  setMsg('', '');
+  try {
+    const res = await fetch('/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name,
+        email,
+        password,
+        flow: isDesktopFlow ? 'desktop' : 'web',
+        desktop_port: desktopPort,
+        desktop_state: desktopState
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (data.code === 'EMAIL_EXISTS') {
+        setMsg('warn', `${escHtml(data.error)}<br><button type="button" onclick="setAuthMode('login', '${escAttr(email)}')">Log In with this email →</button>`);
+      } else {
+        setMsg('err', escHtml(data.error || 'Sign up failed. Please try again.'));
+      }
+      return;
+    }
+    if (data.redirectUrl) {
+      window.location.href = data.redirectUrl;
+      return;
+    }
+    window.location.reload();
+  } catch {
+    setMsg('err', 'Network error. Please try again.');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Create Free Account';
+  }
+}
+
+function escHtml(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function escAttr(s) {
+  return String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
 async function loadStatus() {
+  if (isDesktopFlow) {
+    const suffix = `?flow=desktop&desktop_port=${encodeURIComponent(desktopPort)}&desktop_state=${encodeURIComponent(desktopState)}`;
+    document.getElementById('googleBtn').href = '/auth/google' + suffix;
+    document.getElementById('githubBtn').href = '/auth/github' + suffix;
+  }
+  if (window.location.pathname === '/signup') {
+    setAuthMode('signup');
+  }
+
   try {
     const res = await fetch('/auth/status');
     const st = await res.json();
@@ -287,17 +584,17 @@ async function loadStatus() {
 
     const missing = [];
     if (!st.googleConfigured) {
-      missing.push('Google (<code>GOOGLE_CLIENT_ID</code> / <code>GOOGLE_CLIENT_SECRET</code>)');
+      missing.push('Google');
       document.getElementById('googleBtn').classList.add('disabled');
     }
     if (!st.githubConfigured) {
-      missing.push('GitHub (<code>GITHUB_CLIENT_ID</code> / <code>GITHUB_CLIENT_SECRET</code>)');
+      missing.push('GitHub');
       document.getElementById('githubBtn').classList.add('disabled');
     }
     if (missing.length && !st.user) {
       const b = document.getElementById('setupBanner');
       b.style.display = 'block';
-      b.innerHTML = 'OAuth setup needed for: ' + missing.join(' &amp; ') + '. Add secrets in Cloudflare Worker Settings (or <code>portal/.env</code> for local dev).';
+      b.innerHTML = 'OAuth not configured for: ' + missing.join(' &amp; ') + '. Use Email / Password above or add OAuth secrets.';
     }
 
     if (st.installers) {
@@ -309,19 +606,20 @@ async function loadStatus() {
       }
     }
 
-    if (st.user) {
-      document.getElementById('loginSection').style.display = 'none';
+    if (st.user && !isDesktopFlow) {
+      document.getElementById('authArea').style.display = 'none';
       document.getElementById('userSection').style.display = 'flex';
       document.getElementById('userName').textContent = st.user.name || 'Customer';
       document.getElementById('userEmail').textContent = st.user.email || '';
-      document.getElementById('userProvider').textContent = st.user.provider === 'google' ? 'Gmail / Google' : 'GitHub';
+      document.getElementById('userProvider').textContent =
+        st.user.provider === 'google' ? 'Gmail / Google' : (st.user.provider === 'email' ? 'Email / Password' : 'GitHub');
+      document.getElementById('quotaPill').textContent = formatQuota(st.quota);
       if (st.user.avatarUrl) {
         const img = document.createElement('img');
         img.src = st.user.avatarUrl;
         img.className = 'avatar';
         img.alt = '';
-        const wrap = document.getElementById('userAvatarWrap');
-        wrap.replaceWith(img);
+        document.getElementById('userAvatarWrap').replaceWith(img);
       } else {
         document.getElementById('userAvatarWrap').textContent = (st.user.name || st.user.email || 'U')[0].toUpperCase();
       }

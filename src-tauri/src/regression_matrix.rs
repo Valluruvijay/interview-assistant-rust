@@ -1780,6 +1780,11 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("adminPushModelCatalog"));
     assert!(ctrl_html.contains("Update All Users"));
     assert!(ov_html.contains("visibleOverlayModels"));
+    assert!(ctrl_html.contains("id=\"pillDailyQuota\""));
+    assert!(ctrl_html.contains("email-login"));
+    assert!(ctrl_html.contains("email-signup"));
+    assert!(lib_rs.contains("fn get_daily_quota("));
+    assert!(lib_rs.contains("spawn_daily_quota_ticker"));
     assert!(admin_html.contains("id=\"cfgWinX64Sig\""));
 
     let (dx1, dy1, dw1, dh1) = crate::compute_webcam_dot_bounds(0, 0, 1920, 1.0);

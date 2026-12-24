@@ -73,6 +73,91 @@ pub struct AppState {
     pub overlay_follow_up: AtomicBool,
     pub preferred_ip: Mutex<Option<String>>,
     pub active_practice_question: Mutex<(String, Vec<String>)>,
+    pub quota_remaining_secs: Mutex<Option<u64>>,
+    pub quota_unlimited: AtomicBool,
+    pub quota_exhausted: AtomicBool,
+    pub quota_ticker_active: AtomicBool,
+}
+
+fn apply_quota_state(app: &AppHandle, state: &AppState, quota: &Value) {
+    if !quota.is_object() {
+        return;
+    }
+    let unlimited = quota.get("unlimited").and_then(|v| v.as_bool()).unwrap_or(false);
+    let exhausted = if unlimited {
+        false
+    } else {
+        quota.get("exhausted").and_then(|v| v.as_bool()).unwrap_or(false)
+    };
+    let remaining = if unlimited {
+        None
+    } else {
+        quota.get("remainingSeconds").and_then(|v| v.as_u64())
+    };
+    state.quota_unlimited.store(unlimited, Ordering::Relaxed);
+    state.quota_exhausted.store(exhausted, Ordering::Relaxed);
+    if let Ok(mut g) = state.quota_remaining_secs.lock() {
+        *g = remaining;
+    }
+    let _ = app.emit("quota-updated", quota);
+}
+
+fn spawn_daily_quota_ticker(app: AppHandle) {
+    let st = app.state::<AppState>();
+    if st
+        .quota_ticker_active
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+            let state = app.state::<AppState>();
+            if !state.audio.is_listening() {
+                state.quota_ticker_active.store(false, Ordering::SeqCst);
+                break;
+            }
+            let s = state.storage.get_settings();
+            if s.is_admin || s.auth_session_token.trim().is_empty() {
+                state.quota_ticker_active.store(false, Ordering::SeqCst);
+                break;
+            }
+            let portal = s.auth_portal_url.trim().trim_end_matches('/').to_string();
+            let url = format!("{portal}/api/desktop/usage");
+            let resp = state
+                .ai
+                .http
+                .post(&url)
+                .bearer_auth(s.auth_session_token.trim())
+                .json(&json!({ "seconds": 15 }))
+                .timeout(std::time::Duration::from_secs(6))
+                .send()
+                .await;
+            let mut exhausted = false;
+            if let Ok(r) = resp {
+                if r.status().is_success() {
+                    if let Ok(body) = r.json::<Value>().await {
+                        if let Some(q) = body.get("quota") {
+                            apply_quota_state(&app, &state, q);
+                            exhausted = q.get("exhausted").and_then(|v| v.as_bool()).unwrap_or(false)
+                                && !q.get("unlimited").and_then(|v| v.as_bool()).unwrap_or(false);
+                        }
+                    }
+                }
+            }
+            if exhausted {
+                let _ = app.emit(
+                    "quota-exhausted",
+                    json!({ "message": "Daily 10-minute free limit reached for today. Resets at 00:00 UTC." }),
+                );
+                finish_interview_session(&app, &state).await;
+                state.quota_ticker_active.store(false, Ordering::SeqCst);
+                break;
+            }
+        }
+    });
 }
 
 pub(crate) fn compute_next_session_id(prev_id: u64, now_ms: i64) -> u64 {
@@ -866,8 +951,8 @@ async fn start_desktop_oauth_login(
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let prov = provider.trim().to_lowercase();
-    if prov != "google" && prov != "github" {
-        return Err("Provider must be 'google' or 'github'.".to_string());
+    if prov != "google" && prov != "github" && prov != "email-login" && prov != "email-signup" {
+        return Err("Provider must be 'google', 'github', 'email-login', or 'email-signup'.".to_string());
     }
     let portal = state
         .storage
@@ -892,9 +977,11 @@ async fn start_desktop_oauth_login(
     rand::thread_rng().fill_bytes(&mut nonce_bytes);
     let nonce: String = nonce_bytes.iter().map(|b| format!("{b:02x}")).collect();
 
-    let auth_url = format!(
-        "{portal}/auth/{prov}?flow=desktop&desktop_port={port}&desktop_state={nonce}"
-    );
+    let auth_url = match prov.as_str() {
+        "email-login" => format!("{portal}/login?flow=desktop&desktop_port={port}&desktop_state={nonce}"),
+        "email-signup" => format!("{portal}/signup?flow=desktop&desktop_port={port}&desktop_state={nonce}"),
+        _ => format!("{portal}/auth/{prov}?flow=desktop&desktop_port={port}&desktop_state={nonce}"),
+    };
     open_url_in_system_browser(&auth_url);
 
     let accept_res = tokio::time::timeout(std::time::Duration::from_secs(180), listener.accept())
@@ -999,6 +1086,9 @@ async fn check_desktop_auth_heartbeat(
             let body: Value = r.json().await.unwrap_or_else(|_| json!({}));
             let user_val = body.get("user").cloned().unwrap_or(Value::Null);
             let is_admin = user_val.get("isAdmin").and_then(|v| v.as_bool()).unwrap_or(false);
+            if let Some(q) = body.get("quota") {
+                apply_quota_state(&app, &state, q);
+            }
             let mut patch = json!({ "is_admin": is_admin });
             // Piggybacked admin-curated LLM catalog: cache it locally so the
             // model dropdowns and answer-time enforcement stay fresh whenever
@@ -1019,6 +1109,7 @@ async fn check_desktop_auth_heartbeat(
                 "authenticated": true,
                 "user": user_val,
                 "updateInfo": body.get("updateInfo").cloned().unwrap_or(Value::Null),
+                "quota": body.get("quota").cloned().unwrap_or(Value::Null),
                 "llmModels": body.get("llmModels").cloned().unwrap_or(Value::Null)
             }))
         }
@@ -1539,8 +1630,77 @@ async fn finish_interview_session(app: &AppHandle, state: &AppState) {
 }
 
 #[tauri::command]
-fn start_listening(app: AppHandle, state: State<AppState>) -> Result<(), String> {
+async fn get_daily_quota(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
     let s = state.storage.get_settings();
+    if s.is_admin {
+        let q = json!({ "limitSeconds": 600, "usedSeconds": 0, "remainingSeconds": Value::Null, "unlimited": true, "exhausted": false });
+        apply_quota_state(&app, &state, &q);
+        return Ok(q);
+    }
+    if s.auth_session_token.trim().is_empty() {
+        return Ok(json!({ "limitSeconds": 600, "usedSeconds": 0, "remainingSeconds": 600, "unlimited": false, "exhausted": false }));
+    }
+    let portal = s.auth_portal_url.trim().trim_end_matches('/');
+    let url = format!("{portal}/api/desktop/quota");
+    match state
+        .ai
+        .http
+        .get(&url)
+        .bearer_auth(s.auth_session_token.trim())
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => {
+            let body: Value = r.json().await.unwrap_or_else(|_| json!({}));
+            if let Some(q) = body.get("quota").cloned() {
+                apply_quota_state(&app, &state, &q);
+                return Ok(q);
+            }
+            Ok(json!({ "limitSeconds": 600, "usedSeconds": 0, "remainingSeconds": 600, "unlimited": false, "exhausted": false }))
+        }
+        _ => {
+            let exhausted = state.quota_exhausted.load(Ordering::Relaxed);
+            let rem = state.quota_remaining_secs.lock().ok().and_then(|g| *g);
+            Ok(json!({ "limitSeconds": 600, "remainingSeconds": rem, "unlimited": false, "exhausted": exhausted, "offline": true }))
+        }
+    }
+}
+
+#[tauri::command]
+async fn start_listening(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let s = state.storage.get_settings();
+    if !s.is_admin && !s.auth_session_token.trim().is_empty() {
+        let portal = s.auth_portal_url.trim().trim_end_matches('/');
+        let url = format!("{portal}/api/desktop/quota");
+        if let Ok(r) = state
+            .ai
+            .http
+            .get(&url)
+            .bearer_auth(s.auth_session_token.trim())
+            .timeout(std::time::Duration::from_secs(4))
+            .send()
+            .await
+        {
+            if r.status().is_success() {
+                if let Ok(body) = r.json::<Value>().await {
+                    if let Some(q) = body.get("quota") {
+                        apply_quota_state(&app, &state, q);
+                    }
+                }
+            }
+        }
+        if !state.quota_unlimited.load(Ordering::Relaxed)
+            && state.quota_exhausted.load(Ordering::Relaxed)
+        {
+            let _ = app.emit(
+                "quota-exhausted",
+                json!({ "message": "Daily 10-minute free limit reached for today. Resets at 00:00 UTC." }),
+            );
+            return Err("Daily 10-minute free limit reached for today. Resets at 00:00 UTC.".to_string());
+        }
+    }
+
     state.ai.warm_provider(&s.provider);
     if s.rag_enabled {
         let refs = state.storage.get_reference_docs_arc();
@@ -1553,6 +1713,9 @@ fn start_listening(app: AppHandle, state: State<AppState>) -> Result<(), String>
         .audio
         .start_listening(app.clone(), Arc::clone(&state.storage), Arc::clone(&state.mobile))?;
     state.refresh_session_start_if_empty();
+    if !s.is_admin && !s.auth_session_token.trim().is_empty() {
+        spawn_daily_quota_ticker(app.clone());
+    }
     hide_control_window(&app);
     let _ = set_overlay_dot_mode(&app, &state, false);
     toggle_overlay_visibility_impl(&app, &state, Some(true));
@@ -2944,6 +3107,10 @@ pub fn run() {
                 overlay_follow_up: AtomicBool::new(false),
                 preferred_ip: Mutex::new(None),
                 active_practice_question: Mutex::new((String::new(), Vec::new())),
+                quota_remaining_secs: Mutex::new(None),
+                quota_unlimited: AtomicBool::new(false),
+                quota_exhausted: AtomicBool::new(false),
+                quota_ticker_active: AtomicBool::new(false),
             };
             sync_mobile_settings(&state, &settings);
 
@@ -3085,6 +3252,7 @@ pub fn run() {
             open_external_url,
             start_desktop_oauth_login,
             check_desktop_auth_heartbeat,
+            get_daily_quota,
             check_and_download_update,
             install_downloaded_update,
             logout_desktop_account,

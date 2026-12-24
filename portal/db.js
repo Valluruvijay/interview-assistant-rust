@@ -99,6 +99,24 @@ function createPortalDb(dbPath, defaults = {}) {
       updated_at TEXT NOT NULL,
       UNIQUE(provider, model_id)
     );
+
+    CREATE TABLE IF NOT EXISTS auth_credentials (
+      user_id TEXT PRIMARY KEY,
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS daily_usage (
+      user_id TEXT NOT NULL,
+      day TEXT NOT NULL,
+      used_seconds INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, day),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
   `);
 
   const seedConfig = db.prepare('INSERT OR IGNORE INTO app_config (key, value) VALUES (?, ?)');
@@ -117,6 +135,7 @@ function createPortalDb(dbPath, defaults = {}) {
   seedConfig.run('mac_x64_sig', defaults.macX64Sig || '');
   seedConfig.run('llm_auto_enable_new', 'true');
   seedConfig.run('llm_catalog_updated_at', '');
+  seedConfig.run('free_daily_seconds', String(defaults.freeDailySeconds || 600));
 
   // ── Admin-curated LLM model catalog ─────────────────────────────────────
   function ensureLlmModelsSeeded() {
@@ -328,6 +347,84 @@ function createPortalDb(dbPath, defaults = {}) {
     return getConfig();
   }
 
+  function utcToday() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function getFreeDailyLimitSeconds() {
+    const row = db.prepare("SELECT value FROM app_config WHERE key = 'free_daily_seconds'").get();
+    const n = parseInt(row?.value || '', 10);
+    return Number.isFinite(n) && n >= 60 ? n : 600;
+  }
+
+  function getUserQuota(userId, isAdmin) {
+    const limitSeconds = getFreeDailyLimitSeconds();
+    const day = utcToday();
+    if (isAdmin) {
+      return { day, limitSeconds, usedSeconds: 0, remainingSeconds: null, unlimited: true, exhausted: false };
+    }
+    const row = db.prepare('SELECT used_seconds FROM daily_usage WHERE user_id = ? AND day = ?').get(String(userId), day);
+    const usedSeconds = Math.max(0, Number(row?.used_seconds || 0));
+    const remainingSeconds = Math.max(0, limitSeconds - usedSeconds);
+    return { day, limitSeconds, usedSeconds, remainingSeconds, unlimited: false, exhausted: remainingSeconds <= 0 };
+  }
+
+  function addUserUsageSeconds(userId, isAdmin, rawSeconds) {
+    if (isAdmin) return getUserQuota(userId, true);
+    const limitSeconds = getFreeDailyLimitSeconds();
+    const add = Math.max(0, Math.min(120, Math.round(Number(rawSeconds) || 0)));
+    const day = utcToday();
+    if (add > 0) {
+      const now = new Date().toISOString();
+      db.prepare(`
+        INSERT INTO daily_usage (user_id, day, used_seconds, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(user_id, day) DO UPDATE SET
+          used_seconds = MIN(?, daily_usage.used_seconds + excluded.used_seconds),
+          updated_at = excluded.updated_at
+      `).run(String(userId), day, Math.min(limitSeconds, add), now, limitSeconds);
+    }
+    return getUserQuota(userId, false);
+  }
+
+  function findUserByEmail(email) {
+    const clean = String(email || '').trim().toLowerCase();
+    if (!clean) return null;
+    return db.prepare(`
+      SELECT u.*, (SELECT COUNT(*) FROM downloads d WHERE d.user_id = u.id) AS download_count
+      FROM users u
+      WHERE LOWER(u.email) = ?
+      ORDER BY CASE WHEN u.provider = 'email' THEN 0 ELSE 1 END
+      LIMIT 1
+    `).get(clean) || null;
+  }
+
+  function createEmailUser({ email, name, passwordHash }) {
+    const now = new Date().toISOString();
+    const clean = String(email || '').trim().toLowerCase();
+    const id = crypto.randomUUID();
+    db.prepare(`
+      INSERT INTO users (id, provider, provider_user_id, email, name, avatar_url, status, first_login_at, last_login_at, login_count)
+      VALUES (?, 'email', ?, ?, ?, '', 'active', ?, ?, 1)
+    `).run(id, clean, clean, String(name || '').trim() || clean.split('@')[0], now, now);
+    db.prepare(`
+      INSERT INTO auth_credentials (user_id, email, password_hash, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(id, clean, passwordHash, now, now);
+    return getUserById(id);
+  }
+
+  function getPasswordHash(userId) {
+    const row = db.prepare('SELECT password_hash FROM auth_credentials WHERE user_id = ?').get(String(userId));
+    return row ? row.password_hash : null;
+  }
+
+  function recordUserLogin(userId) {
+    const now = new Date().toISOString();
+    db.prepare('UPDATE users SET last_login_at = ?, login_count = login_count + 1 WHERE id = ?').run(now, String(userId));
+    return getUserById(userId);
+  }
+
   function upsertOAuthUser({ provider, providerUserId, email, name, avatarUrl }) {
     const now = new Date().toISOString();
     const existing = db
@@ -488,7 +585,7 @@ function createPortalDb(dbPath, defaults = {}) {
       clauses.push(`LOWER(u.email) NOT IN (${adminList.map(() => '?').join(',')})`);
       params.push(...adminList);
     }
-    if (provider === 'google' || provider === 'github') {
+    if (provider === 'google' || provider === 'github' || provider === 'email') {
       clauses.push('u.provider = ?');
       params.push(provider);
     }
@@ -551,6 +648,7 @@ function createPortalDb(dbPath, defaults = {}) {
     const totalUsers = Number(db.prepare(`SELECT COUNT(*) AS c FROM users${whereEx}`).get(...adminList).c || 0);
     const googleUsers = Number(db.prepare(`SELECT COUNT(*) AS c FROM users WHERE provider = 'google'${andEx}`).get(...adminList).c || 0);
     const githubUsers = Number(db.prepare(`SELECT COUNT(*) AS c FROM users WHERE provider = 'github'${andEx}`).get(...adminList).c || 0);
+    const emailUsers = Number(db.prepare(`SELECT COUNT(*) AS c FROM users WHERE provider = 'email'${andEx}`).get(...adminList).c || 0);
     const blockedUsers = Number(db.prepare(`SELECT COUNT(*) AS c FROM users WHERE status = 'blocked'${andEx}`).get(...adminList).c || 0);
     const adminUsersCount = adminList.length
       ? Number(db.prepare(`SELECT COUNT(*) AS c FROM users WHERE LOWER(email) IN (${adminList.map(() => '?').join(',')})`).get(...adminList).c || 0)
@@ -593,6 +691,7 @@ function createPortalDb(dbPath, defaults = {}) {
       totalUsers,
       googleUsers,
       githubUsers,
+      emailUsers,
       blockedUsers,
       adminUsersCount,
       activeDesktopNow,
@@ -612,6 +711,12 @@ function createPortalDb(dbPath, defaults = {}) {
     getConfig,
     updateConfig,
     upsertOAuthUser,
+    findUserByEmail,
+    createEmailUser,
+    getPasswordHash,
+    recordUserLogin,
+    getUserQuota,
+    addUserUsageSeconds,
     getUserById,
     setUserStatus,
     recordDesktopHeartbeat,

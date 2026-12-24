@@ -14,6 +14,9 @@ const {
   compareSemver,
   csvCell,
   hashIp,
+  hashPassword,
+  verifyPassword,
+  isValidEmail,
   exchangeGoogleCode,
   exchangeGitHubCode
 } = require('./auth');
@@ -374,7 +377,7 @@ function createPortalServer(options = {}) {
       const method = (req.method || 'GET').toUpperCase();
 
       // Static pages & brand logo
-      if (method === 'GET' && (pathname === '/' || pathname === '/login')) {
+      if (method === 'GET' && (pathname === '/' || pathname === '/login' || pathname === '/signup')) {
         return serveStatic(res, path.join(PUBLIC_DIR, 'index.html'), 'text/html; charset=utf-8');
       }
       if (method === 'GET' && pathname === '/admin') {
@@ -394,6 +397,7 @@ function createPortalServer(options = {}) {
           adminKeyConfigured: Boolean(adminAccessKey),
           devSimulationEnabled: allowDevSimulation,
           user: user && user.status === 'active' ? user : null,
+          quota: user && user.status === 'active' ? db.getUserQuota(user.id, admin.ok) : null,
           isAdmin: admin.ok,
           adminVia: admin.via,
           installers: {
@@ -411,6 +415,92 @@ function createPortalServer(options = {}) {
       if (method === 'GET' && pathname === '/auth/github') return handleOAuthStart(req, res, urlObj, 'github');
       if (method === 'GET' && pathname === '/auth/google/callback') return handleOAuthCallback(req, res, urlObj, 'google');
       if (method === 'GET' && pathname === '/auth/github/callback') return handleOAuthCallback(req, res, urlObj, 'github');
+      // Email + Password Sign Up
+      if (method === 'POST' && pathname === '/auth/signup') {
+        const body = await readJsonBody(req);
+        const email = String(body.email || '').trim().toLowerCase();
+        const password = String(body.password || '');
+        const name = String(body.name || '').trim().slice(0, 80) || email.split('@')[0];
+        if (!isValidEmail(email)) return sendJson(res, 400, { error: 'Please enter a valid email address.', code: 'INVALID_EMAIL' });
+        if (password.length < 8) return sendJson(res, 400, { error: 'Password must be at least 8 characters.', code: 'WEAK_PASSWORD' });
+        if (adminEmails.has(email)) {
+          return sendJson(res, 403, { error: 'Administrator accounts must sign in with Google or GitHub.', code: 'ADMIN_OAUTH_ONLY' });
+        }
+        const existing = db.findUserByEmail(email);
+        if (existing) {
+          if (existing.provider !== 'email') {
+            return sendJson(res, 409, {
+              error: `This email is already registered with ${existing.provider === 'google' ? 'Google' : 'GitHub'}. Please sign in with that button.`,
+              code: 'OAUTH_ACCOUNT_EXISTS',
+              provider: existing.provider
+            });
+          }
+          return sendJson(res, 409, { error: 'An account with this email already exists. Please log in instead.', code: 'EMAIL_EXISTS' });
+        }
+        const user = db.createEmailUser({ email, name, passwordHash: hashPassword(password) });
+        const token = createJwt({ sub: user.id, email: user.email, provider: 'email' }, sessionSecret);
+        const isAdm = adminEmails.has(email);
+        const portRaw = parseInt(body.desktop_port || '', 10);
+        if (body.flow === 'desktop' && Number.isInteger(portRaw) && portRaw >= 1024 && portRaw <= 65535) {
+          const cb = new URL(`http://127.0.0.1:${portRaw}/callback`);
+          cb.searchParams.set('token', token);
+          cb.searchParams.set('state', String(body.desktop_state || '').slice(0, 128));
+          cb.searchParams.set('email', user.email);
+          cb.searchParams.set('name', user.name);
+          cb.searchParams.set('provider', 'email');
+          cb.searchParams.set('avatar', '');
+          cb.searchParams.set('is_admin', String(isAdm));
+          return sendJson(res, 201, { ok: true, user, redirectUrl: cb.toString() });
+        }
+        return sendJson(res, 201, { ok: true, user, quota: db.getUserQuota(user.id, isAdm) }, {
+          'Set-Cookie': buildCookie(USER_COOKIE, token, { secure: isHttps })
+        });
+      }
+
+      // Email + Password Login
+      if (method === 'POST' && pathname === '/auth/login') {
+        const body = await readJsonBody(req);
+        const email = String(body.email || '').trim().toLowerCase();
+        const password = String(body.password || '');
+        if (!isValidEmail(email)) return sendJson(res, 400, { error: 'Please enter a valid email address.', code: 'INVALID_EMAIL' });
+        const existing = db.findUserByEmail(email);
+        if (!existing) {
+          return sendJson(res, 404, { error: 'No account found with this email. Please sign up first.', code: 'USER_NOT_FOUND' });
+        }
+        const pwHash = db.getPasswordHash(existing.id);
+        if (!pwHash) {
+          return sendJson(res, 409, {
+            error: `This email uses ${existing.provider === 'google' ? 'Google' : 'GitHub'} sign-in. Please click that button.`,
+            code: 'USE_OAUTH',
+            provider: existing.provider
+          });
+        }
+        if (existing.status === 'blocked') {
+          return sendJson(res, 403, { error: 'Your Talently AI account has been paused by the administrator.', code: 'BLOCKED' });
+        }
+        if (!verifyPassword(password, pwHash)) {
+          return sendJson(res, 401, { error: 'Incorrect password. Please try again.', code: 'INVALID_PASSWORD' });
+        }
+        const user = db.recordUserLogin(existing.id);
+        const token = createJwt({ sub: user.id, email: user.email, provider: user.provider }, sessionSecret);
+        const isAdm = adminEmails.has(email);
+        const portRaw = parseInt(body.desktop_port || '', 10);
+        if (body.flow === 'desktop' && Number.isInteger(portRaw) && portRaw >= 1024 && portRaw <= 65535) {
+          const cb = new URL(`http://127.0.0.1:${portRaw}/callback`);
+          cb.searchParams.set('token', token);
+          cb.searchParams.set('state', String(body.desktop_state || '').slice(0, 128));
+          cb.searchParams.set('email', user.email);
+          cb.searchParams.set('name', user.name);
+          cb.searchParams.set('provider', user.provider);
+          cb.searchParams.set('avatar', user.avatarUrl || '');
+          cb.searchParams.set('is_admin', String(isAdm));
+          return sendJson(res, 200, { ok: true, user, redirectUrl: cb.toString() });
+        }
+        return sendJson(res, 200, { ok: true, user, quota: db.getUserQuota(user.id, isAdm) }, {
+          'Set-Cookie': buildCookie(USER_COOKIE, token, { secure: isHttps })
+        });
+      }
+
       if (method === 'POST' && pathname === '/auth/logout') {
         return sendJson(res, 200, { ok: true }, {
           'Set-Cookie': [
@@ -425,7 +515,8 @@ function createPortalServer(options = {}) {
         const user = getAuthUser(req);
         if (!user) return sendJson(res, 401, { error: 'Not signed in' });
         if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator' });
-        return sendJson(res, 200, { user, updateInfo: buildUpdateInfo() });
+        const admin = checkIsAdmin(req, user);
+        return sendJson(res, 200, { user, quota: db.getUserQuota(user.id, admin.ok), updateInfo: buildUpdateInfo() });
       }
 
       // Tracked downloads
@@ -486,10 +577,29 @@ function createPortalServer(options = {}) {
           ok: true,
           user: updated,
           updateInfo: buildUpdateInfo(body.appVersion || '0.0.0'),
+          quota: db.getUserQuota(user.id, admin.ok),
           // Admin-curated LLM catalog: admins get every entry with toggle state,
           // users get only the enabled models (server-side filtered).
           llmModels: db.buildLlmCatalogPayload({ adminView: admin.ok })
         });
+      }
+
+      // Daily 10-minute free quota (admins bypass with unlimited: true)
+      if (method === 'GET' && pathname === '/api/desktop/quota') {
+        const user = getAuthUser(req);
+        if (!user) return sendJson(res, 401, { error: 'Invalid or expired session token' });
+        if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator' });
+        const admin = checkIsAdmin(req, user);
+        return sendJson(res, 200, { quota: db.getUserQuota(user.id, admin.ok) });
+      }
+
+      if (method === 'POST' && pathname === '/api/desktop/usage') {
+        const user = getAuthUser(req);
+        if (!user) return sendJson(res, 401, { error: 'Invalid or expired session token' });
+        if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator' });
+        const body = await readJsonBody(req);
+        const admin = checkIsAdmin(req, user);
+        return sendJson(res, 200, { quota: db.addUserUsageSeconds(user.id, admin.ok, body.seconds) });
       }
 
       // Desktop LLM catalog fetch — same shape as the heartbeat piggyback so the

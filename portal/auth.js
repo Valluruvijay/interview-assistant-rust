@@ -115,6 +115,29 @@ function hashIp(ip, salt) {
   return crypto.createHash('sha256').update(`${salt}:${ip}`).digest('hex').slice(0, 16);
 }
 
+const PBKDF2_ITERS = 100000;
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const derived = crypto.pbkdf2Sync(String(password), salt, PBKDF2_ITERS, 32, 'sha256');
+  return `pbkdf2$${PBKDF2_ITERS}$${salt.toString('hex')}$${derived.toString('hex')}`;
+}
+
+function verifyPassword(password, stored) {
+  const parts = String(stored || '').split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false;
+  const iters = parseInt(parts[1], 10);
+  if (!Number.isInteger(iters) || iters < 1000 || iters > 200000) return false;
+  const salt = Buffer.from(parts[2], 'hex');
+  if (salt.length < 8) return false;
+  const derived = crypto.pbkdf2Sync(String(password), salt, iters, 32, 'sha256').toString('hex');
+  return safeEqual(derived, parts[3]);
+}
+
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
+}
+
 async function exchangeGoogleCode({ code, clientId, clientSecret, redirectUri }) {
   const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -213,6 +236,9 @@ module.exports = {
   compareSemver,
   csvCell,
   hashIp,
+  hashPassword,
+  verifyPassword,
+  isValidEmail,
   exchangeGoogleCode,
   exchangeGitHubCode
 };

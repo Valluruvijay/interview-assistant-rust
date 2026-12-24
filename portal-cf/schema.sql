@@ -62,6 +62,24 @@ CREATE TABLE IF NOT EXISTS llm_models (
 
 CREATE INDEX IF NOT EXISTS idx_llm_models_provider ON llm_models(provider, enabled);
 
+CREATE TABLE IF NOT EXISTS auth_credentials (
+  user_id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS daily_usage (
+  user_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  used_seconds INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, day),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 INSERT OR IGNORE INTO app_config (key, value) VALUES
   ('latest_version', '2.0.0'),
   ('min_required_version', '2.0.0'),
@@ -77,4 +95,5 @@ INSERT OR IGNORE INTO app_config (key, value) VALUES
   ('mac_arm64_sig', ''),
   ('mac_x64_sig', ''),
   ('llm_auto_enable_new', 'true'),
-  ('llm_catalog_updated_at', '');
+  ('llm_catalog_updated_at', ''),
+  ('free_daily_seconds', '600');
