@@ -200,18 +200,27 @@ impl AiOrchestrator {
             return;
         }
 
+        // Run the resume-context build + SQLite FTS5 keyword query on the blocking
+        // pool so the disk/SQLite work never stalls the async runtime worker.
         let (resume_ctx, ref_docs_arc, fts5_scores) = {
-            let res_guard = storage.resume_docs.lock().ok();
-            let rc = res_guard
-                .map(|d| build_resume_context(&d, &question))
-                .unwrap_or_default();
-            let refs = storage.get_reference_docs_arc();
-            let fts5 = if settings.rag_enabled && !refs.is_empty() {
-                Some(storage.search_fts5_scores(&question, 40))
-            } else {
-                None
-            };
-            (rc, refs, fts5)
+            let storage_kb = Arc::clone(&storage);
+            let question_kb = question.clone();
+            let rag_enabled = settings.rag_enabled;
+            tokio::task::spawn_blocking(move || {
+                let res_guard = storage_kb.resume_docs.lock().ok();
+                let rc = res_guard
+                    .map(|d| build_resume_context(&d, &question_kb))
+                    .unwrap_or_default();
+                let refs = storage_kb.get_reference_docs_arc();
+                let fts5 = if rag_enabled && !refs.is_empty() {
+                    Some(storage_kb.search_fts5_scores(&question_kb, 40))
+                } else {
+                    None
+                };
+                (rc, refs, fts5)
+            })
+            .await
+            .unwrap_or_else(|_| (String::new(), Vec::new(), None))
         };
         let ref_docs: Vec<&crate::models::ParsedReferenceDoc> =
             ref_docs_arc.iter().map(|d| d.as_ref()).collect();
@@ -655,7 +664,7 @@ impl AiOrchestrator {
         let mut raw_reasoning = String::new();
         let mut streamed_len = 0usize;
         let mut is_reasoning_active = false;
-        let mut think_state = 0u8; // 0 = before/none, 1 = inside <think>, 2 = past </think>
+        let mut think_state = 0u8; // 0 = before/none, 
         let mut think_search_from = 0usize;
         let mut visible_start = 0usize;
 
