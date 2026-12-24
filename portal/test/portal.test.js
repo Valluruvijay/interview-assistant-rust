@@ -241,3 +241,159 @@ test('Portal OAuth callbacks, downloads, heartbeat, blocking, admin auth & CSV e
     await portal.close();
   }
 });
+
+test('Admin-curated LLM model catalog: seeding, toggles, discovery policy & user filtering', async () => {
+  const portal = createPortalServer({
+    dbPath: ':memory:',
+    baseUrl: 'http://127.0.0.1:0',
+    sessionSecret: 'catalog-test-secret-1',
+    adminEmails: 'boss@gmail.com',
+    env: {
+      GOOGLE_CLIENT_ID: 'gid',
+      GOOGLE_CLIENT_SECRET: 'gsec'
+    },
+    exchangeGoogle: async ({ code }) => ({
+      provider: 'google',
+      providerUserId: `g-${code}`,
+      email: code === 'admin' ? 'boss@gmail.com' : 'user@gmail.com',
+      name: code === 'admin' ? 'Boss' : 'User',
+      avatarUrl: ''
+    })
+  });
+
+  await new Promise((resolve) => portal.server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${portal.server.address().port}`;
+
+  const loginDesktop = async (code, port) => {
+    const start = await fetch(`${base}/auth/google?flow=desktop&desktop_port=${port}&desktop_state=s${port}`, { redirect: 'manual' });
+    const state = new URL(start.headers.get('location')).searchParams.get('state');
+    const cb = await fetch(`${base}/auth/google/callback?code=${code}&state=${encodeURIComponent(state)}`, { redirect: 'manual' });
+    return new URL(cb.headers.get('location')).searchParams.get('token');
+  };
+
+  try {
+    const userToken = await loginDesktop('user', 55901);
+    const adminToken = await loginDesktop('admin', 55902);
+
+    // 1. Fresh database seeds the builtin catalog; user heartbeat gets only enabled models
+    const userHb = await (await fetch(`${base}/api/desktop/heartbeat`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appVersion: '2.0.0', os: 'windows' })
+    })).json();
+    assert.equal(userHb.llmModels.adminView, false);
+    assert.ok(userHb.llmModels.models.length >= 20, 'builtin catalog must be seeded');
+    assert.ok(userHb.llmModels.models.every((m) => m.enabled === true));
+    assert.ok(userHb.llmModels.models.some((m) => m.provider === 'deepseek' && m.id === 'deepseek-flash'));
+    assert.ok(userHb.llmModels.updatedAt, 'catalog updatedAt must be set after seeding');
+
+    // 2. Admin heartbeat sees the full admin view
+    const adminHb = await (await fetch(`${base}/api/desktop/heartbeat`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appVersion: '2.0.0', os: 'windows' })
+    })).json();
+    assert.equal(adminHb.llmModels.adminView, true);
+    assert.equal(adminHb.llmModels.autoEnableNew, true);
+
+    // 3. Non-admin is locked out of the admin catalog API
+    assert.equal((await fetch(`${base}/api/admin/llm-models`, { headers: { Authorization: `Bearer ${userToken}` } })).status, 403);
+    assert.equal((await fetch(`${base}/api/admin/llm-models`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${userToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ models: [] })
+    })).status, 403);
+
+    // 4. Admin disables deepseek-flash and adds a custom model
+    const putRes = await fetch(`${base}/api/admin/llm-models`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        models: [
+          { provider: 'deepseek', id: 'deepseek-flash', enabled: false },
+          { provider: 'groq', id: 'llama-x-99b', label: 'Llama X 99B (Custom)', enabled: true }
+        ]
+      })
+    });
+    assert.equal(putRes.status, 200);
+    const putJson = await putRes.json();
+    assert.equal(putJson.llmModels.adminView, true);
+    const dsFlash = putJson.llmModels.models.find((m) => m.provider === 'deepseek' && m.id === 'deepseek-flash');
+    assert.equal(dsFlash.enabled, false);
+
+    // 5. User catalog no longer contains the disabled model; custom model visible
+    const userCat = await (await fetch(`${base}/api/desktop/llm-models`, { headers: { Authorization: `Bearer ${userToken}` } })).json();
+    assert.ok(!userCat.llmModels.models.some((m) => m.id === 'deepseek-flash'));
+    assert.ok(userCat.llmModels.models.some((m) => m.id === 'llama-x-99b' && m.enabled === true));
+    assert.ok(!userCat.llmModels.models.some((m) => m.enabled === false));
+
+    // 6. Discovered models: deduped against catalog, new ones auto-enabled
+    const discRes = await (await fetch(`${base}/api/admin/llm-models/discovered`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        models: [
+          { provider: 'deepseek', id: 'deepseek-flash' },
+          { provider: 'groq', id: 'llama-4-maverick' },
+          { provider: 'chatgpt', id: 'gpt-7-sprint' }
+        ]
+      })
+    })).json();
+    assert.equal(discRes.added, 2, 'existing deepseek-flash must be deduped');
+    assert.ok(discRes.llmModels.models.some((m) => m.id === 'llama-4-maverick' && m.enabled === true && m.source === 'discovered'));
+    // Disabled builtin stays disabled after discovery
+    assert.equal(discRes.llmModels.models.find((m) => m.id === 'deepseek-flash').enabled, false);
+
+    // 7. autoEnableNew=false -> newly discovered models start hidden from users
+    await fetch(`${base}/api/admin/llm-models`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ autoEnableNew: false })
+    });
+    const disc2 = await (await fetch(`${base}/api/admin/llm-models/discovered`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ models: [{ provider: 'cerebras', id: 'qwen-4-72b' }] })
+    })).json();
+    assert.equal(disc2.added, 1);
+    assert.equal(disc2.llmModels.models.find((m) => m.id === 'qwen-4-72b').enabled, false);
+    const userCat2 = await (await fetch(`${base}/api/desktop/llm-models`, { headers: { Authorization: `Bearer ${userToken}` } })).json();
+    assert.ok(!userCat2.llmModels.models.some((m) => m.id === 'qwen-4-72b'));
+
+    // 8. Admin re-enables it later; user sees it on the next sync
+    await fetch(`${base}/api/admin/llm-models`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ models: [{ provider: 'cerebras', id: 'qwen-4-72b', enabled: true }] })
+    });
+    const userCat3 = await (await fetch(`${base}/api/desktop/llm-models`, { headers: { Authorization: `Bearer ${userToken}` } })).json();
+    assert.ok(userCat3.llmModels.models.some((m) => m.id === 'qwen-4-72b'));
+
+    // 9. Explicit removal deletes a non-builtin entry (builtin can only be disabled)
+    const rmRes = await fetch(`${base}/api/admin/llm-models`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ remove: [{ provider: 'groq', id: 'llama-x-99b' }] })
+    });
+    assert.equal(rmRes.status, 200);
+    const adminCatFinal = (await rmRes.json()).llmModels;
+    assert.ok(!adminCatFinal.models.some((m) => m.id === 'llama-x-99b'));
+
+    // 10. Invalid payloads rejected cleanly
+    assert.equal((await fetch(`${base}/api/admin/llm-models`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    })).status, 400);
+    assert.equal((await fetch(`${base}/api/admin/llm-models/discovered`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ models: [] })
+    })).status, 400);
+
+    // 11. Unauthenticated desktop catalog fetch rejected
+    assert.equal((await fetch(`${base}/api/desktop/llm-models`)).status, 401);
+  } finally {
+    await portal.close();
+  }
+});

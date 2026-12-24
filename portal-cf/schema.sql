@@ -46,6 +46,22 @@ CREATE TABLE IF NOT EXISTS app_config (
   value TEXT NOT NULL
 );
 
+-- Admin-curated LLM model catalog. Admins toggle which models regular users
+-- can see in the desktop app; the worker seeds the builtin list on first use.
+CREATE TABLE IF NOT EXISTS llm_models (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  provider TEXT NOT NULL,
+  model_id TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  source TEXT NOT NULL DEFAULT 'builtin',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(provider, model_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_llm_models_provider ON llm_models(provider, enabled);
+
 INSERT OR IGNORE INTO app_config (key, value) VALUES
   ('latest_version', '2.0.0'),
   ('min_required_version', '2.0.0'),
@@ -59,4 +75,6 @@ INSERT OR IGNORE INTO app_config (key, value) VALUES
   ('win_x64_sig', ''),
   ('win_arm64_sig', ''),
   ('mac_arm64_sig', ''),
-  ('mac_x64_sig', '');
+  ('mac_x64_sig', ''),
+  ('llm_auto_enable_new', 'true'),
+  ('llm_catalog_updated_at', '');

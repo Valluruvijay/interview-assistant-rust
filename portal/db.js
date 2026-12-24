@@ -5,6 +5,33 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 
+// Built-in LLM catalog — mirrors the desktop app's PROVIDERS list so every fresh
+// database starts with all known models enabled. Admins curate from here.
+const BUILTIN_LLM_MODELS = [
+  { provider: 'chatgpt', id: 'gpt-6-luna', label: 'GPT-6 Luna (Fast Tier · service_tier: fast)' },
+  { provider: 'gemini', id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (Default)' },
+  { provider: 'gemini', id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' },
+  { provider: 'gemini2', id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Default)' },
+  { provider: 'gemini2', id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash' },
+  { provider: 'gemini2', id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
+  { provider: 'gemini2', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+  { provider: 'gemini2', id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite' },
+  { provider: 'gemini2', id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' },
+  { provider: 'deepseek', id: 'deepseek-flash', label: 'DeepSeek V4.1 Flash 1214' },
+  { provider: 'deepseek', id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
+  { provider: 'deepseek', id: 'deepseek-reasoner', label: 'DeepSeek Reasoner' },
+  { provider: 'sarvam', id: 'deepseekv4.1-flash-1017-interactive', label: 'DeepSeek V4.1 Flash 1017 (200+ tps)' },
+  { provider: 'sarvam', id: 'deepseekv4.1-flash-1017', label: 'DeepSeek V4.1 Flash 1017 (Standard)' },
+  { provider: 'sarvam', id: 'sarvam-105b', label: 'Sarvam 105B (Reasoning & Code)' },
+  { provider: 'sarvam', id: 'glm5.3-flash', label: 'Sarvam GLM 5.3 Flash' },
+  { provider: 'sarvam', id: 'gemma4', label: 'Sarvam Gemma 4' },
+  { provider: 'cerebras', id: 'qwen-3.8-27b', label: 'Qwen 3.8 27B (Fast Thinking)' },
+  { provider: 'cerebras', id: 'gpt-oss-120b', label: 'GPT-OSS 120B (Deep Reasoning)' },
+  { provider: 'groq', id: 'qwen/qwen3.8-27b', label: 'Qwen 3.8 27B (Vision & Code)' },
+  { provider: 'groq', id: 'openai/gpt-oss-120b', label: 'OpenAI GPT OSS 120B' },
+  { provider: 'groq', id: 'openai/gpt-oss-20b', label: 'OpenAI GPT OSS 20B (Ultra-Fast)' }
+];
+
 function createPortalDb(dbPath, defaults = {}) {
   if (dbPath !== ':memory:') {
     fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
@@ -60,6 +87,18 @@ function createPortalDb(dbPath, defaults = {}) {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS llm_models (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      provider TEXT NOT NULL,
+      model_id TEXT NOT NULL,
+      label TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      source TEXT NOT NULL DEFAULT 'builtin',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(provider, model_id)
+    );
   `);
 
   const seedConfig = db.prepare('INSERT OR IGNORE INTO app_config (key, value) VALUES (?, ?)');
@@ -76,6 +115,164 @@ function createPortalDb(dbPath, defaults = {}) {
   seedConfig.run('win_arm64_sig', defaults.winArm64Sig || '');
   seedConfig.run('mac_arm64_sig', defaults.macArm64Sig || '');
   seedConfig.run('mac_x64_sig', defaults.macX64Sig || '');
+  seedConfig.run('llm_auto_enable_new', 'true');
+  seedConfig.run('llm_catalog_updated_at', '');
+
+  // ── Admin-curated LLM model catalog ─────────────────────────────────────
+  function ensureLlmModelsSeeded() {
+    const count = Number(db.prepare('SELECT COUNT(*) AS c FROM llm_models').get().c || 0);
+    if (count > 0) return;
+    const now = new Date().toISOString();
+    const ins = db.prepare(`
+      INSERT OR IGNORE INTO llm_models (provider, model_id, label, enabled, source, created_at, updated_at)
+      VALUES (?, ?, ?, 1, 'builtin', ?, ?)
+    `);
+    for (const m of BUILTIN_LLM_MODELS) {
+      ins.run(m.provider, m.id, m.label, now, now);
+    }
+    db.prepare("INSERT INTO app_config (key, value) VALUES ('llm_catalog_updated_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(new Date().toISOString());
+  }
+  ensureLlmModelsSeeded();
+
+  function mapLlmModelRow(r) {
+    return {
+      id: Number(r.id),
+      provider: r.provider,
+      modelId: r.model_id,
+      label: r.label || r.model_id,
+      enabled: Number(r.enabled) === 1,
+      source: r.source || 'builtin',
+      updatedAt: r.updated_at
+    };
+  }
+
+  function listLlmModels() {
+    ensureLlmModelsSeeded();
+    const rows = db.prepare('SELECT * FROM llm_models ORDER BY provider ASC, id ASC').all();
+    return rows.map(mapLlmModelRow);
+  }
+
+  function getLlmCatalogConfig() {
+    const rows = db.prepare("SELECT key, value FROM app_config WHERE key IN ('llm_auto_enable_new', 'llm_catalog_updated_at')").all();
+    const map = Object.fromEntries(rows.map((r) => [r.key === 'llm_auto_enable_new' ? 'auto' : 'updated', r.value]));
+    return {
+      autoEnableNew: (map.auto ?? 'true') === 'true',
+      updatedAt: map.updated || ''
+    };
+  }
+
+  function touchLlmCatalogUpdatedAt() {
+    db.prepare("INSERT INTO app_config (key, value) VALUES ('llm_catalog_updated_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(new Date().toISOString());
+  }
+
+  /**
+   * Upsert the given entries, remove the explicitly listed ones, optionally
+   * flip the auto-enable-new policy. Never silently deletes rows: removal is
+   * explicit via `remove: [{ provider, id }]` so concurrent discoveries from
+   * other machines are never lost.
+   */
+  function saveLlmCatalog({ models = [], remove = [], autoEnableNew = null } = {}) {
+    ensureLlmModelsSeeded();
+    const now = new Date().toISOString();
+    const upsert = db.prepare(`
+      INSERT INTO llm_models (provider, model_id, label, enabled, source, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'custom', ?, ?)
+      ON CONFLICT(provider, model_id) DO UPDATE SET
+        label = CASE WHEN excluded.label != '' THEN excluded.label ELSE llm_models.label END,
+        enabled = excluded.enabled,
+        source = CASE WHEN llm_models.source = 'builtin' THEN llm_models.source ELSE excluded.source END,
+        updated_at = excluded.updated_at
+    `);
+    let changed = 0;
+    for (const m of models) {
+      const provider = String(m.provider || '').trim().toLowerCase().slice(0, 40);
+      const modelId = String(m.id || m.modelId || '').trim().slice(0, 120);
+      if (!provider || !modelId) continue;
+      const info = upsert.run(
+        provider,
+        modelId,
+        String(m.label || '').trim().slice(0, 160),
+        m.enabled === false ? 0 : 1,
+        now,
+        now
+      );
+      changed += Number(info.changes || 0);
+    }
+    if (Array.isArray(remove) && remove.length) {
+      const del = db.prepare('DELETE FROM llm_models WHERE provider = ? AND model_id = ?');
+      for (const r of remove) {
+        const provider = String(r.provider || '').trim().toLowerCase();
+        const modelId = String(r.id || r.modelId || '').trim();
+        if (!provider || !modelId) continue;
+        const info = del.run(provider, modelId);
+        changed += Number(info.changes || 0);
+      }
+    }
+    if (autoEnableNew === true || autoEnableNew === false) {
+      db.prepare("INSERT INTO app_config (key, value) VALUES ('llm_auto_enable_new', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .run(autoEnableNew ? 'true' : 'false');
+      changed += 1;
+    }
+    if (changed > 0) touchLlmCatalogUpdatedAt();
+    return buildLlmCatalogPayload({ adminView: true });
+  }
+
+  /**
+   * Register models discovered live from provider APIs. Existing rows keep
+   * their admin-curated state; brand new rows follow the auto-enable policy.
+   */
+  function addDiscoveredLlmModels(models = []) {
+    ensureLlmModelsSeeded();
+    const { autoEnableNew } = getLlmCatalogConfig();
+    const now = new Date().toISOString();
+    const ins = db.prepare(`
+      INSERT OR IGNORE INTO llm_models (provider, model_id, label, enabled, source, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'discovered', ?, ?)
+    `);
+    let added = 0;
+    for (const m of models) {
+      const provider = String(m.provider || '').trim().toLowerCase().slice(0, 40);
+      const modelId = String(m.id || m.modelId || '').trim().slice(0, 120);
+      if (!provider || !modelId) continue;
+      const info = ins.run(
+        provider,
+        modelId,
+        String(m.label || modelId).trim().slice(0, 160),
+        autoEnableNew ? 1 : 0,
+        now,
+        now
+      );
+      added += Number(info.changes || 0);
+    }
+    if (added > 0) touchLlmCatalogUpdatedAt();
+    const payload = buildLlmCatalogPayload({ adminView: true });
+    return { added, ...payload };
+  }
+
+  /**
+   * Catalog payload consumed by desktop apps. Admins receive every entry with
+   * its toggle state; regular users receive ONLY the enabled entries, so a
+   * disabled model never even reaches a user's machine.
+   */
+  function buildLlmCatalogPayload({ adminView } = {}) {
+    const all = listLlmModels();
+    const cfg = getLlmCatalogConfig();
+    const models = adminView ? all : all.filter((m) => m.enabled);
+    return {
+      adminView: Boolean(adminView),
+      autoEnableNew: cfg.autoEnableNew,
+      updatedAt: cfg.updatedAt,
+      models: models.map((m) => ({
+        provider: m.provider,
+        id: m.modelId,
+        label: m.label,
+        enabled: adminView ? m.enabled : true,
+        source: m.source
+      }))
+    };
+  }
 
   function getConfig() {
     const rows = db.prepare('SELECT key, value FROM app_config').all();
@@ -424,6 +621,11 @@ function createPortalDb(dbPath, defaults = {}) {
     listUsers,
     listDownloads,
     getOverview,
+    listLlmModels,
+    getLlmCatalogConfig,
+    saveLlmCatalog,
+    addDiscoveredLlmModels,
+    buildLlmCatalogPayload,
     close: () => db.close()
   };
 }

@@ -122,6 +122,19 @@ impl AiOrchestrator {
         } else {
             settings.provider.clone()
         };
+        // Admin-curated model catalog: silently route non-admin users away from
+        // models the administrator disabled (their cache holds only enabled
+        // entries, so the fallback picks an approved model of the same provider
+        // — or any enabled provider if that one was fully turned off).
+        let (provider, catalog_forced_model) =
+            match crate::model_catalog::enforce_catalog(
+                &settings,
+                &provider,
+                req.models_to_try.first().map(|s| s.as_str()),
+            ) {
+                Some((p, m)) => (p, Some(m)),
+                None => (provider, None),
+            };
 
         let mut question = clean_question_prefix(&req.question);
         let safe_shots: Vec<String> = req
@@ -303,7 +316,9 @@ impl AiOrchestrator {
         }
         user_text.push_str(&question);
 
-        let models = if req.models_to_try.is_empty() {
+        let models = if let Some(forced) = &catalog_forced_model {
+            vec![forced.clone()]
+        } else if req.models_to_try.is_empty() {
             vec![default_model_for(&settings, &provider)]
         } else {
             req.models_to_try.clone()
@@ -865,6 +880,14 @@ impl AiOrchestrator {
         } else {
             s.provider.clone()
         };
+        let model = default_model_for(&s, &provider);
+        // Admin-curated catalog enforcement for non-admin users (analytics and
+        // other background completions follow the same visibility rules).
+        let (provider, model) =
+            match crate::model_catalog::enforce_catalog(&s, &provider, Some(model.as_str())) {
+                Some((p, m)) => (p, m),
+                None => (provider, model),
+            };
         let api_key = resolve_provider_key(&s, &provider);
         if api_key.trim().is_empty() {
             return Err(format!(
@@ -872,7 +895,6 @@ impl AiOrchestrator {
                 provider.to_uppercase()
             ));
         }
-        let model = default_model_for(&s, &provider);
         let (mut endpoint, mut body, gemini_auth) =
             build_request_spec(&s, &provider, &model, sys_prompt, &[], user_prompt, &[]);
         if gemini_auth {
