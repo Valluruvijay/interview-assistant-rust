@@ -858,18 +858,36 @@ function applySettingsToUi(s) {
 
   const prov = s.provider === 'zai' ? 'cerebras' : (s.provider || 'chatgpt');
   const modelId = s[prov + 'Model'] || '';
-  const match = OVERLAY_MODELS.find(m => m.value === `${prov}:${modelId}`)
-    || OVERLAY_MODELS.find(m => m.value.startsWith(prov + ':'));
+  const visible = visibleOverlayModels(s);
+  const match = visible.find(m => m.value === `${prov}:${modelId}`)
+    || visible.find(m => m.value.startsWith(prov + ':'))
+    || visible[0]
+    || null;
   if (match) {
     $('overlayModelSelect').textContent = match.label;
     buildModelMenu(match.value);
+  } else {
+    $('overlayModelSelect').textContent = 'No models enabled';
+    buildModelMenu('');
   }
+}
+
+function visibleOverlayModels(s) {
+  const cat = s && Array.isArray(s.llm_catalog) && s.llm_catalog.length ? s.llm_catalog : null;
+  if (!cat) return OVERLAY_MODELS;
+  const isAdmin = !!(s && s.is_admin);
+  const labelMap = new Map(OVERLAY_MODELS.map(m => [m.value, m.label]));
+  const rows = isAdmin ? cat : cat.filter(e => e.enabled !== false);
+  return rows.map(e => {
+    const val = `${e.provider}:${e.id}`;
+    return { value: val, label: labelMap.get(val) || e.label || e.id };
+  });
 }
 
 function buildModelMenu(activeVal) {
   const menu = $('modelMenu');
   menu.innerHTML = '';
-  OVERLAY_MODELS.forEach(m => {
+  visibleOverlayModels(settings).forEach(m => {
     const item = document.createElement('div');
     item.className = 'model-item' + (m.value === activeVal ? ' active' : '');
     item.textContent = m.label;

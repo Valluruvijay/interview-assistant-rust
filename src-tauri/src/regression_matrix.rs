@@ -1775,6 +1775,10 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("check_and_download_update"));
     assert!(ctrl_html.contains("install_downloaded_update"));
     assert!(ctrl_html.contains("Restart to Update"));
+    assert!(ctrl_html.contains("id=\"adminModelUpdateBtn\""));
+    assert!(ctrl_html.contains("adminPushModelCatalog"));
+    assert!(ctrl_html.contains("Update All Users"));
+    assert!(ov_html.contains("visibleOverlayModels"));
     assert!(admin_html.contains("id=\"cfgWinX64Sig\""));
 
     let (dx1, dy1, dw1, dh1) = crate::compute_webcam_dot_bounds(0, 0, 1920, 1.0);
