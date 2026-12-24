@@ -56,7 +56,6 @@ function sendJson(res, status, data, extraHeaders = {}) {
 function sendHtml(res, status, html, extraHeaders = {}) {
   res.writeHead(status, {
     'Content-Type': 'text/html; charset=utf-8',
-    'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     ...extraHeaders
@@ -481,11 +480,25 @@ function createPortalServer(options = {}) {
         if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator' });
         const body = await readJsonBody(req);
         const updated = db.recordDesktopHeartbeat(user.id, body.appVersion || '', body.os || '');
+        const admin = checkIsAdmin(req, updated);
         return sendJson(res, 200, {
           ok: true,
           user: updated,
-          updateInfo: buildUpdateInfo(body.appVersion || '0.0.0')
+          updateInfo: buildUpdateInfo(body.appVersion || '0.0.0'),
+          // Admin-curated LLM catalog: admins get every entry with toggle state,
+          // users get only the enabled models (server-side filtered).
+          llmModels: db.buildLlmCatalogPayload({ adminView: admin.ok })
         });
+      }
+
+      // Desktop LLM catalog fetch — same shape as the heartbeat piggyback so the
+      // Rust client uses one parser for both. Users receive enabled models only.
+      if (method === 'GET' && pathname === '/api/desktop/llm-models') {
+        const user = getAuthUser(req);
+        if (!user) return sendJson(res, 401, { error: 'Invalid or expired session token' });
+        if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator' });
+        const admin = checkIsAdmin(req, user);
+        return sendJson(res, 200, { llmModels: db.buildLlmCatalogPayload({ adminView: admin.ok }) });
       }
 
       if (method === 'GET' && pathname === '/api/desktop/updates') {
@@ -563,6 +576,35 @@ function createPortalServer(options = {}) {
         if (method === 'GET' && pathname === '/api/admin/downloads') {
           const limit = urlObj.searchParams.get('limit') || 150;
           return sendJson(res, 200, { downloads: db.listDownloads(limit) });
+        }
+
+        // ── Admin-curated LLM model catalog ────────────────────────────────
+        if (method === 'GET' && pathname === '/api/admin/llm-models') {
+          return sendJson(res, 200, { llmModels: db.buildLlmCatalogPayload({ adminView: true }) });
+        }
+        if (method === 'PUT' && pathname === '/api/admin/llm-models') {
+          const body = await readJsonBody(req, 128 * 1024);
+          const hasModels = Array.isArray(body.models);
+          const hasRemove = Array.isArray(body.remove);
+          const hasPolicy = typeof body.autoEnableNew === 'boolean';
+          if (!hasModels && !hasRemove && !hasPolicy) {
+            return sendJson(res, 400, { error: 'Provide "models" array, "remove" array, and/or "autoEnableNew" boolean.' });
+          }
+          const llmModels = db.saveLlmCatalog({
+            models: hasModels ? body.models.slice(0, 400) : [],
+            remove: hasRemove ? body.remove.slice(0, 400) : [],
+            autoEnableNew: hasPolicy ? body.autoEnableNew : null
+          });
+          return sendJson(res, 200, { llmModels });
+        }
+        if (method === 'POST' && pathname === '/api/admin/llm-models/discovered') {
+          const body = await readJsonBody(req, 128 * 1024);
+          if (!Array.isArray(body.models) || body.models.length === 0) {
+            return sendJson(res, 400, { error: 'Provide a non-empty "models" array.' });
+          }
+          const result = db.addDiscoveredLlmModels(body.models.slice(0, 400));
+          const { added, adminView, autoEnableNew, updatedAt, models } = result;
+          return sendJson(res, 200, { added, llmModels: { adminView, autoEnableNew, updatedAt, models } });
         }
         if (method === 'PUT' && pathname === '/api/admin/config') {
           const body = await readJsonBody(req);
