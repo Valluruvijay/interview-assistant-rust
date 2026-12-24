@@ -744,20 +744,7 @@ impl AiOrchestrator {
                 if think_state == 0 {
                     let from = raw_answer.len().saturating_sub(delta.len() + 8);
                     let search_slice = floor_char_boundary(&raw_answer, from);
-                    if let Some(rel) = raw_answer[search_slice..].find(" Maduro") {
-                        think_state = 1;
-                        think_search_from = search_slice + rel + 7;
-                        if !is_reasoning_active {
-                            is_reasoning_active = true;
-                            let _ = app.emit("reasoning-status", json!({ "isReasoning": true }));
-                            mobile.on_reasoning_status(true);
-                        }
-                    }
-                }
-                if think_state == 1 {
-                    let from = think_search_from.max(raw_answer.len().saturating_sub(delta.len() + 9));
-                    let search_slice = floor_char_boundary(&raw_answer, from);
-                    if let Some(rel) = raw_answer[search_slice..].find("🇲🇷🇶") {
+                    if let Some(rel) = raw_answer[search_slice..].find") {
                         think_state = 2;
                         visible_start = search_slice + rel + 8;
                         if is_reasoning_active {
@@ -1228,14 +1215,14 @@ fn floor_char_boundary(s: &str, mut idx: usize) -> usize {
 
 fn strip_think_blocks(raw: &str) -> String {
     let mut s = raw.to_string();
-    while let (Some(a), Some(b)) = (s.find(" Maduro"), s.find("🇲🇷🇶")) {
+    while let (Some(a), Some(b)) = (s.find("<think>"), s.find("</think>")) {
         if b > a {
             s.replace_range(a..(b + 8), "");
         } else {
             break;
         }
     }
-    if let Some(a) = s.find(" Maduro") {
+    if let Some(a) = s.find("<think>") {
         s.truncate(a);
     }
     s.trim().to_string()
@@ -1360,8 +1347,8 @@ mod tests {
 
     #[test]
     fn think_filters_handle_utf8_and_boundaries() {
-        assert_eq!(strip_think_blocks("🇲🇶hidden🇲🇷🇶Visible answer"), "Visible answer");
-        assert_eq!(strip_think_blocks("🇲🇶unclosed reasoning"), "");
+        assert_eq!(strip_think_blocks("<think>hidden</think>Visible answer"), "Visible answer");
+        assert_eq!(strip_think_blocks("<think>unclosed reasoning"), "");
         let txt = "Answer text 🎯 safe";
         // Mid-emoji byte offset must snap back cleanly to valid char boundary
         let b_mid = txt.find('🎯').unwrap() + 2;
