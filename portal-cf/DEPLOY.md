@@ -20,6 +20,11 @@ database_id = "YOUR_COPIED_UUID"
 npx wrangler d1 execute talently-ai-db --remote --file=./schema.sql
 ```
 
+> **Already deployed?** Nothing to redo for the LLM model catalog: the worker lazily creates the
+> `llm_models` table (and seeds the builtin model list) on the first catalog request, so existing
+> databases pick the feature up automatically. Running the updated `schema.sql` again is also safe
+> (`CREATE TABLE IF NOT EXISTS` + `INSERT OR IGNORE`).
+
 ## Step 3 — Add Your Secrets (Never Stored in Git)
 ```powershell
 # Generate a strong random secret:
