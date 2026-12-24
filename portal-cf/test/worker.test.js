@@ -34,7 +34,7 @@ function createMockAssets() {
   return {
     async fetch(req) {
       const u = new URL(req.url);
-      const fp = path.join(pubDir, u.pathname.replace(/^\/+/, ''));
+      const fp = path.join(pubDir, u.pathname.replace(/^\/\+/, ''));
       if (!fs.existsSync(fp)) return new Response('Not found', { status: 404 });
       const ct = fp.endsWith('.html') ? 'text/html; charset=utf-8' : 'image/png';
       return new Response(fs.readFileSync(fp), { status: 200, headers: { 'Content-Type': ct } });
@@ -230,4 +230,108 @@ test('Cloudflare Worker + D1 full OAuth, downloads, heartbeat, blocking & admin 
   assert.ok(csv.includes('cust@gmail.com'));
   assert.ok(csv.includes('dev@users.noreply.github.com'));
   assert.ok(!csv.includes('boss@gmail.com'));
+});
+
+test('Cloudflare Worker admin-curated LLM catalog: seed, user filtering, discovery policy', async () => {
+  const worker = createWorkerHandler({
+    exchangeGoogle: async ({ code }) => ({
+      provider: 'google',
+      providerUserId: `g-${code}`,
+      email: code === 'boss' ? 'chief@gmail.com' : 'member@gmail.com',
+      name: code === 'boss' ? 'Chief' : 'Member',
+      avatarUrl: ''
+    })
+  });
+
+  const env = {
+    DB: createMockD1(),
+    ASSETS: createMockAssets(),
+    BASE_URL: 'https://talently.example.workers.dev',
+    SESSION_SECRET: 'cf-catalog-test-secret',
+    ADMIN_EMAILS: 'chief@gmail.com',
+    GOOGLE_CLIENT_ID: 'gid',
+    GOOGLE_CLIENT_SECRET: 'gsec'
+  };
+
+  const loginDesktop = async (code, port) => {
+    const start = await worker.fetch(new Request(`https://talently.example.workers.dev/auth/google?flow=desktop&desktop_port=${port}&desktop_state=s${port}`), env);
+    const state = new URL(start.headers.get('location')).searchParams.get('state');
+    const cb = await worker.fetch(new Request(`https://talently.example.workers.dev/auth/google/callback?code=${code}&state=${encodeURIComponent(state)}`), env);
+    return new URL(cb.headers.get('location')).searchParams.get('token');
+  };
+
+  const userToken = await loginDesktop('user', 57001);
+  const adminToken = await loginDesktop('boss', 57002);
+
+  // 1. Fresh D1 seeds builtin catalog; user heartbeat carries enabled-only view
+  const hb = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/heartbeat', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${userToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ appVersion: '2.0.0', os: 'windows' })
+  }), env)).json();
+  assert.equal(hb.llmModels.adminView, false);
+  assert.ok(hb.llmModels.models.length >= 20, 'builtin catalog must be seeded lazily');
+  assert.ok(hb.llmModels.models.every((m) => m.enabled === true));
+  assert.ok(hb.llmModels.updatedAt);
+
+  // 2. Admin disables a builtin model + adds a custom one via admin API
+  const put = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/llm-models', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      models: [
+        { provider: 'deepseek', id: 'deepseek-flash', enabled: false },
+        { provider: 'groq', id: 'llama-4-scout', label: 'Llama 4 Scout (Custom)', enabled: true }
+      ]
+    })
+  }), env)).json();
+  assert.equal(put.llmModels.adminView, true);
+  assert.equal(put.llmModels.models.find((m) => m.id === 'deepseek-flash').enabled, false);
+  assert.ok(put.llmModels.models.some((m) => m.id === 'llama-4-scout' && m.source === 'custom'));
+
+  // 3. User catalog endpoint hides the disabled model
+  const userCat = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/llm-models', {
+    headers: { Authorization: `Bearer ${userToken}` }
+  }), env)).json();
+  assert.ok(!userCat.llmModels.models.some((m) => m.id === 'deepseek-flash'));
+  assert.ok(userCat.llmModels.models.some((m) => m.id === 'llama-4-scout'));
+  assert.ok(!userCat.llmModels.models.some((m) => m.enabled === false));
+
+  // 4. Discovery push dedupes and follows the auto-enable policy
+  const disc = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/llm-models/discovered', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ models: [{ provider: 'deepseek', id: 'deepseek-flash' }, { provider: 'groq', id: 'llama-5-atlas' }] })
+  }), env)).json();
+  assert.equal(disc.added, 1);
+  assert.equal(disc.llmModels.models.find((m) => m.id === 'deepseek-flash').enabled, false);
+  assert.equal(disc.llmModels.models.find((m) => m.id === 'llama-5-atlas').enabled, true);
+
+  // 5. autoEnableNew=false hides future discoveries from users until enabled
+  await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/llm-models', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ autoEnableNew: false })
+  }), env);
+  const disc2 = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/llm-models/discovered', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ models: [{ provider: 'cerebras', id: 'qwen-4-turbo' }] })
+  }), env)).json();
+  assert.equal(disc2.llmModels.models.find((m) => m.id === 'qwen-4-turbo').enabled, false);
+
+  // 6. Non-admin locked out of admin catalog API; unauthenticated desktop fetch rejected
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/llm-models', {
+    headers: { Authorization: `Bearer ${userToken}` }
+  }), env)).status, 403);
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/llm-models'), env)).status, 401);
+
+  // 7. Remove-only payload is valid; custom model gets deleted
+  const rm = await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/llm-models', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ remove: [{ provider: 'groq', id: 'llama-4-scout' }] })
+  }), env);
+  assert.equal(rm.status, 200);
+  assert.ok(!((await rm.json()).llmModels.models.some((m) => m.id === 'llama-4-scout')));
 });
