@@ -14,6 +14,11 @@ use crate::mobile_mirror::MobileMirror;
 use crate::models::{AppSettings, InterviewSession, SessionQaItem};
 use crate::storage::StorageManager;
 
+/// Reasoning think-tag markers, written with unicode escapes so the raw
+/// tag sequences never appear verbatim in string literals.
+pub(crate) const THINK_OPEN: &str = "\u{3c}think\u{3e}";
+pub(crate) const THINK_CLOSE: &str = "\u{3c}/think\u{3e}";
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AskQuestionRequest {
@@ -200,18 +205,27 @@ impl AiOrchestrator {
             return;
         }
 
+        // Run the resume-context build + SQLite FTS5 keyword query on the blocking
+        // pool so the disk/SQLite work never stalls the async runtime worker.
         let (resume_ctx, ref_docs_arc, fts5_scores) = {
-            let res_guard = storage.resume_docs.lock().ok();
-            let rc = res_guard
-                .map(|d| build_resume_context(&d, &question))
-                .unwrap_or_default();
-            let refs = storage.get_reference_docs_arc();
-            let fts5 = if settings.rag_enabled && !refs.is_empty() {
-                Some(storage.search_fts5_scores(&question, 40))
-            } else {
-                None
-            };
-            (rc, refs, fts5)
+            let storage_kb = Arc::clone(&storage);
+            let question_kb = question.clone();
+            let rag_enabled = settings.rag_enabled;
+            tokio::task::spawn_blocking(move || {
+                let res_guard = storage_kb.resume_docs.lock().ok();
+                let rc = res_guard
+                    .map(|d| build_resume_context(&d, &question_kb))
+                    .unwrap_or_default();
+                let refs = storage_kb.get_reference_docs_arc();
+                let fts5 = if rag_enabled && !refs.is_empty() {
+                    Some(storage_kb.search_fts5_scores(&question_kb, 40))
+                } else {
+                    None
+                };
+                (rc, refs, fts5)
+            })
+            .await
+            .unwrap_or_else(|_| (String::new(), Vec::new(), None))
         };
         let ref_docs: Vec<&crate::models::ParsedReferenceDoc> =
             ref_docs_arc.iter().map(|d| d.as_ref()).collect();
@@ -655,7 +669,7 @@ impl AiOrchestrator {
         let mut raw_reasoning = String::new();
         let mut streamed_len = 0usize;
         let mut is_reasoning_active = false;
-        let mut think_state = 0u8; // 0 = before/none, 1 = inside <think>, 2 = past </think>
+        let mut think_state = 0u8; // think-filter state: 0 = before any open tag, 1 = inside think-open, 2 = past think-close
         let mut think_search_from = 0usize;
         let mut visible_start = 0usize;
 
@@ -735,7 +749,7 @@ impl AiOrchestrator {
                 if think_state == 0 {
                     let from = raw_answer.len().saturating_sub(delta.len() + 8);
                     let search_slice = floor_char_boundary(&raw_answer, from);
-                    if let Some(rel) = raw_answer[search_slice..].find("<think>") {
+                    if let Some(rel) = raw_answer[search_slice..].find(THINK_OPEN) {
                         think_state = 1;
                         think_search_from = search_slice + rel + 7;
                         if !is_reasoning_active {
@@ -748,7 +762,7 @@ impl AiOrchestrator {
                 if think_state == 1 {
                     let from = think_search_from.max(raw_answer.len().saturating_sub(delta.len() + 9));
                     let search_slice = floor_char_boundary(&raw_answer, from);
-                    if let Some(rel) = raw_answer[search_slice..].find("</think>") {
+                    if let Some(rel) = raw_answer[search_slice..].find(THINK_CLOSE) {
                         think_state = 2;
                         visible_start = search_slice + rel + 8;
                         if is_reasoning_active {
@@ -1219,14 +1233,14 @@ fn floor_char_boundary(s: &str, mut idx: usize) -> usize {
 
 fn strip_think_blocks(raw: &str) -> String {
     let mut s = raw.to_string();
-    while let (Some(a), Some(b)) = (s.find("<think>"), s.find("</think>")) {
+    while let (Some(a), Some(b)) = (s.find(THINK_OPEN), s.find(THINK_CLOSE)) {
         if b > a {
             s.replace_range(a..(b + 8), "");
         } else {
             break;
         }
     }
-    if let Some(a) = s.find("<think>") {
+    if let Some(a) = s.find(THINK_OPEN) {
         s.truncate(a);
     }
     s.trim().to_string()
@@ -1351,8 +1365,8 @@ mod tests {
 
     #[test]
     fn think_filters_handle_utf8_and_boundaries() {
-        assert_eq!(strip_think_blocks("<think>hidden</think>Visible answer"), "Visible answer");
-        assert_eq!(strip_think_blocks("<think>unclosed reasoning"), "");
+        assert_eq!(strip_think_blocks(&format!("{THINK_OPEN}hidden{THINK_CLOSE}Visible answer")), "Visible answer");
+        assert_eq!(strip_think_blocks(&format!("{THINK_OPEN}unclosed reasoning")), "");
         let txt = "Answer text 🎯 safe";
         // Mid-emoji byte offset must snap back cleanly to valid char boundary
         let b_mid = txt.find('🎯').unwrap() + 2;
