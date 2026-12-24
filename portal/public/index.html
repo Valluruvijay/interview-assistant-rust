@@ -260,12 +260,8 @@
         <span class="ver-badge" id="verBadge">v2.0.0</span>
       </div>
       <a class="dl-btn primary" id="dlWinExe" href="/api/download/windows-exe">
-        <span>🪟 Windows Installer (.exe)</span>
-        <span class="dl-sub">Win 7–11 · 64-bit</span>
-      </a>
-      <a class="dl-btn" id="dlWinMsi" href="/api/download/windows-msi">
-        <span>📦 Windows MSI Package (.msi)</span>
-        <span class="dl-sub">Enterprise / IT</span>
+        <span>🪟 Windows Installation</span>
+        <span class="dl-sub">64-bit (.exe)</span>
       </a>
       <a class="dl-btn" id="dlMacDmg" href="/api/download/mac-dmg">
         <span>🍎 macOS Universal (.dmg)</span>
@@ -306,7 +302,6 @@ async function loadStatus() {
 
     if (st.installers) {
       if (!st.installers.windowsExeAvailable) document.getElementById('dlWinExe').classList.add('unavail');
-      if (!st.installers.windowsMsiAvailable) document.getElementById('dlWinMsi').classList.add('unavail');
       if (!st.installers.macDmgAvailable) {
         const el = document.getElementById('dlMacDmg');
         el.classList.add('unavail');
