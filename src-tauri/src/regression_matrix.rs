@@ -1729,7 +1729,8 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ov_html.contains("on_logo_clicked"));
     assert!(ov_html.contains("get_overlay_collapsed_state"));
     assert!(ov_html.contains("expand_overlay_from_dot"));
-    assert!(ov_html.contains("closeAppFromOverlay"));
+    assert!(!ov_html.contains("closeAppFromOverlay"));
+    assert!(!ctrl_html.contains("Hidden on Screen Share"));
 
     // Verify Customer OAuth Login Gate, Heartbeat & Portal Files
     assert!(ctrl_html.contains("id=\"authLockOverlay\""));

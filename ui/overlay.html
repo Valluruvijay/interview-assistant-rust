@@ -616,7 +616,6 @@
     <div class="bar-right">
       <span class="status-pill" id="st">Screen-Share Safe</span>
       <button class="icon-btn" onclick="toggleCollapse()" id="collapseBtn" title="Minimize to logo (Alt+D)">↑</button>
-      <button class="icon-btn close-red" onclick="closeAppFromOverlay()" title="Close App">✕</button>
     </div>
   </div>
 
@@ -935,10 +934,6 @@ function toggleCollapse() {
   invoke('toggle_overlay_collapse').then((collapsed) => {
     syncCollapseStateUi(collapsed);
   }).catch(() => {});
-}
-
-function closeAppFromOverlay() {
-  invoke('close_app').catch(() => {});
 }
 
 function hideOverlayWindow() {
