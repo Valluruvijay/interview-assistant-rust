@@ -712,7 +712,7 @@
     <div class="top-actions">
       <button class="top-btn" onclick="openAccountModal()" title="Your account & password">👤 Account</button>
       <button class="top-btn" onclick="openMobileModal()" title="View live answers on your phone">📱 Phone</button>
-      <button class="top-btn" onclick="invoke('minimize_to_logo')" title="Minimize to logo (Alt+D)">↑</button>
+      <button class="top-btn" onclick="invoke('minimize_to_logo')" title="Hide to logo (Alt+D)">Hide</button>
       <button class="top-btn close-red" onclick="invoke('close_app')" title="Close App">✕</button>
     </div>
   </div>
@@ -860,7 +860,7 @@
     <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live', this)">▶ Interview</button>
     <button class="tab-btn" id="tabBtnPractice" onclick="switchTab('practice', this)">🎯 Practice Studio</button>
     <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)" style="display:none;">🤖 AI Models &amp; STT</button>
-    <button class="tab-btn" id="tabBtnLook" onclick="switchTab('look', this)">📚 History &amp; Phone</button>
+    <button class="tab-btn" id="tabBtnLook" onclick="switchTab('look', this)">📚 History</button>
     <button class="tab-btn" id="tabBtnAnalytics" onclick="switchTab('analytics', this)">📊 Analytics</button>
   </div>
 
@@ -1404,22 +1404,14 @@
     </div>
 
     <!-- ══════════════════════════════════════════════════════════════════ -->
-    <!-- TAB 3: 📚 HISTORY & PHONE (Second Screen + Sessions + Shortcuts)   -->
+    <!-- TAB 3: 📚 HISTORY (Past Interviews & Keyboard Shortcuts)           -->
     <!-- ══════════════════════════════════════════════════════════════════ -->
     <div class="tab-pane" id="tab-look">
       <div class="card">
         <div class="card-title">
-          <span>📱 Second Screen (Phone) &amp; Past Interviews</span>
+          <span>📚 Saved Sessions</span>
           <div class="row" style="gap:6px;">
             <span class="badge" id="mobileHeaderBadge">0 phones</span>
-            <button class="btn btn-primary btn-sm" onclick="openMobileModal()">📱 Phone QR</button>
-          </div>
-        </div>
-
-        <div class="row" style="justify-content:space-between; border-top:1px solid var(--border); padding-top:8px;">
-          <span style="font-weight:700; font-size:12px;">📚 Saved Sessions</span>
-          <div class="row" style="gap:6px;">
-            <button class="btn btn-sm" onclick="startFreshSession()">+ New Session</button>
             <button class="btn btn-sm" onclick="loadSessions()">↻ Refresh</button>
           </div>
         </div>

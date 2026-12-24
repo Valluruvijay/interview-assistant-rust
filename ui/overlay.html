@@ -642,7 +642,7 @@
     <div class="bar-right">
       <span class="ov-quota-pill" id="overlayQuotaPill" style="display:none;" title="Active plan and remaining time"></span>
       <span class="status-pill" id="st">Screen-Share Safe</span>
-      <button class="icon-btn" onclick="toggleCollapse()" id="collapseBtn" title="Minimize to logo (Alt+D)">↑</button>
+      <button class="icon-btn" onclick="toggleCollapse()" id="collapseBtn" title="Hide to logo (Alt+D)">Hide</button>
     </div>
   </div>
 
@@ -954,7 +954,7 @@ function changeOverlayOpacity(val) {
 function syncCollapseStateUi(collapsed) {
   const isDot = !!collapsed;
   document.body.classList.toggle('collapsed', isDot);
-  $('collapseBtn').textContent = '↑';
+  $('collapseBtn').textContent = 'Hide';
 }
 
 function toggleCollapse() {

@@ -1737,6 +1737,10 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("id=\"answerWindowPreview\""));
     assert!(ctrl_html.contains("body.theme-light"));
     assert!(ctrl_html.contains("body.theme-midnight"));
+    assert!(!ctrl_html.contains("📱 Phone QR"));
+    assert!(!ctrl_html.contains("+ New Session"));
+    assert!(ctrl_html.contains(">Hide</button>"));
+    assert!(ov_html.contains(">Hide</button>"));
 
     // Verify Customer OAuth Login Gate, Heartbeat & Portal Files
     assert!(ctrl_html.contains("id=\"authLockOverlay\""));
