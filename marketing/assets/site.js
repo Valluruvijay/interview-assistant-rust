@@ -18,31 +18,17 @@
   }
 
   /* ================= region-based pricing (IP location) =================
-     Priority: 1. manual override saved on this device
-               2. cached IP lookup (< 24h old)
-               3. live IP lookup via ipwho.is  (free, no key, CORS-enabled)
-               4. time-zone fallback
-     India -> INR plans; everywhere else -> international USD plans.      */
-  var btnIn = document.getElementById("btn-in"),
-      btnIntl = document.getElementById("btn-intl"),
-      gridIn = document.getElementById("pricing-in"),
-      gridIntl = document.getElementById("pricing-intl"),
-      note = document.getElementById("detect-note");
+     Priority: 1. cached IP lookup (< 24h old)
+               2. live IP lookup via ipwho.is  (free, no key, CORS-enabled)
+               3. time-zone fallback
+     India -> INR plans ONLY; everywhere else -> USD plans ONLY.          */
+  var gridIn = document.getElementById("pricing-in"),
+      gridIntl = document.getElementById("pricing-intl");
 
-  function setMode(mode, source){
+  function setMode(mode){
     var india = mode === "in";
-    btnIn.setAttribute("aria-pressed", india ? "true" : "false");
-    btnIntl.setAttribute("aria-pressed", india ? "false" : "true");
-    gridIn.classList.toggle("hidden", !india);
-    gridIntl.classList.toggle("hidden", india);
-    if (note){
-      if (source === "manual")   note.textContent = "Prices switched manually — saved for your next visit.";
-      else if (source === "manual-first") note.textContent = "Showing " + (india ? "India (₹)" : "international ($)") + " pricing — your saved choice.";
-      else if (source && source.indexOf("location") === 0)
-        note.textContent = "Showing " + (india ? "India (₹)" : "international ($)") + " pricing — set from your location" + source.slice(8) + ".";
-      else if (source && source.indexOf("timezone") === 0)
-        note.textContent = "Showing " + (india ? "India (₹)" : "international ($)") + " pricing — set from your time zone" + source.slice(8) + ".";
-    }
+    if (gridIn) gridIn.classList.toggle("hidden", !india);
+    if (gridIntl) gridIntl.classList.toggle("hidden", india);
   }
 
   function modeFromCC(cc){ return cc === "IN" ? "in" : "intl"; }
@@ -57,37 +43,32 @@
         if (done) return; done = true; if (timer) clearTimeout(timer);
         var cc = (d && d.success !== false && d.country_code) || "";
         save("mr_geo", JSON.stringify({cc: cc, country: (d && d.country) || cc, t: Date.now()}));
-        cb(modeFromCC(cc), "location (" + ((d && d.country) || "unknown") + ")");
+        cb(modeFromCC(cc));
       })
       .catch(function(){
         if (done) return; done = true; if (timer) clearTimeout(timer);
         var tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch(e){}
-        cb(/Kolkata|Calcutta/i.test(tz) ? "in" : "intl", "timezone (" + tz + ")");
+        cb(/Kolkata|Calcutta/i.test(tz) ? "in" : "intl");
       });
   }
 
   function resolveRegion(){
-    var saved = load("mr_region");
-    if (saved === "in" || saved === "intl"){ setMode(saved, "manual-first"); return; }
     try {
       var g = JSON.parse(load("mr_geo") || "null");
       if (g && Date.now() - g.t < 864e5){
-        setMode(modeFromCC(g.cc), "location (" + (g.country || "unknown") + ")");
+        setMode(modeFromCC(g.cc));
         lookupIP(function(){}); /* refresh cache quietly */
         return;
       }
     } catch(e){}
     /* instant guess from time zone so there is no flash, then refine by IP */
     var tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch(e){}
-    setMode(/Kolkata|Calcutta/i.test(tz) ? "in" : "intl", "timezone (" + tz + ")");
-    lookupIP(function(mode, source){
-      if (load("mr_region")) return; /* user chose manually meanwhile */
-      setMode(mode, source);
+    setMode(/Kolkata|Calcutta/i.test(tz) ? "in" : "intl");
+    lookupIP(function(mode){
+      setMode(mode);
     });
   }
 
-  btnIn.addEventListener("click", function(){ save("mr_region","in"); setMode("in", "manual"); });
-  btnIntl.addEventListener("click", function(){ save("mr_region","intl"); setMode("intl", "manual"); });
   resolveRegion();
 
   /* ================= mobile menu ================= */
