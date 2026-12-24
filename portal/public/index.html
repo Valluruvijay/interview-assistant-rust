@@ -232,15 +232,42 @@
     color: #6ee7b7;
   }
   .quota-pill {
-    background: rgba(56, 189, 248, 0.12);
-    border: 1px solid rgba(56, 189, 248, 0.35);
-    color: #bae6fd;
-    border-radius: 10px;
-    padding: 9px 12px;
+    background: rgba(56, 189, 248, 0.10);
+    border: 1px solid rgba(56, 189, 248, 0.30);
+    color: #e2e8f0;
+    border-radius: 12px;
+    padding: 12px 14px;
     font-size: 12.5px;
-    font-weight: 600;
-    text-align: center;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
   }
+  .quota-pill.paid {
+    background: rgba(16, 185, 129, 0.12);
+    border-color: rgba(16, 185, 129, 0.40);
+  }
+  .quota-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .plan-tag {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.18);
+    color: #7dd3fc;
+  }
+  .quota-pill.paid .plan-tag {
+    background: rgba(16, 185, 129, 0.22);
+    color: #6ee7b7;
+  }
+  .quota-rem { font-size: 14px; font-weight: 800; color: #f8fafc; font-variant-numeric: tabular-nums; }
+  .quota-meta { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
   .signout-btn {
     background: transparent;
     border: 1px solid var(--border);
@@ -401,7 +428,13 @@
         </div>
         <button class="signout-btn" id="signOutBtn">Sign Out</button>
       </div>
-      <div class="quota-pill" id="quotaPill">⏱ 10 free minutes every day</div>
+      <div class="quota-pill" id="quotaPill">
+        <div class="quota-top">
+          <span class="plan-tag" id="planTag">Free Plan</span>
+          <span class="quota-rem" id="planRem">10:00 left today</span>
+        </div>
+        <div class="quota-meta" id="planMeta">10 free minutes every day · resets 00:00 UTC</div>
+      </div>
     </div>
 
     <!-- Download Section (tracked in Admin Dashboard) -->
@@ -455,16 +488,60 @@ function setAuthMode(mode, prefillEmail) {
   }
 }
 
-function formatQuota(q) {
-  if (!q) return '⏱ 10 free minutes every day';
-  if (q.unlimited) return '∞ Unlimited (Admin Account)';
-  const rem = Math.max(0, Number(q.remainingSeconds || 0));
+function fmtClock(totalSecs) {
+  const sec = Math.max(0, Math.floor(Number(totalSecs) || 0));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function fmtDurationLong(totalSecs) {
+  const sec = Math.max(0, Math.round(Number(totalSecs) || 0));
+  const h = Math.floor(sec / 3600);
+  const m = Math.round((sec % 3600) / 60);
+  if (h > 0 && m > 0) return `${h}h ${m}m`;
+  if (h > 0) return `${h}h`;
+  return `${m}m`;
+}
+
+function renderPlanCard(q) {
+  const card = document.getElementById('quotaPill');
+  const tag = document.getElementById('planTag');
+  const remEl = document.getElementById('planRem');
+  const metaEl = document.getElementById('planMeta');
+  if (!card || !tag || !remEl || !metaEl) return;
+  if (!q) {
+    card.classList.remove('paid');
+    tag.textContent = 'Free Plan';
+    remEl.textContent = '10:00 left today';
+    metaEl.textContent = '10 free minutes every day · resets 00:00 UTC';
+    return;
+  }
+  if (q.unlimited || q.planId === 'admin') {
+    card.classList.add('paid');
+    tag.textContent = 'Admin Plan';
+    remEl.textContent = '∞ Unlimited';
+    metaEl.textContent = 'Full access · no countdown limit';
+    return;
+  }
+  const rem = Math.max(0, Number(q.remainingSeconds ?? q.limitSeconds ?? 600));
+  const used = Math.max(0, Number(q.usedSeconds || 0));
+  if (q.isPaid) {
+    const purchased = Number(q.purchasedSeconds || q.limitSeconds || 0);
+    const boughtDate = q.purchasedAt ? new Date(q.purchasedAt).toLocaleDateString() : '';
+    card.classList.add('paid');
+    tag.textContent = `${q.planName || 'Paid'} Plan`;
+    remEl.textContent = rem <= 0 ? '00:00 left' : `${fmtClock(rem)} left`;
+    metaEl.textContent = `${fmtDurationLong(purchased)} purchased · ${fmtClock(used)} used · never expires${boughtDate ? ' · Purchased ' + boughtDate : ''}`;
+    return;
+  }
   const limMin = Math.round(Number(q.limitSeconds || 600) / 60);
-  const m = Math.floor(rem / 60);
-  const s = rem % 60;
-  return rem <= 0
-    ? `⏱ Daily free limit reached (0/${limMin} min left today — resets 00:00 UTC)`
-    : `⏱ ${m}m ${String(s).padStart(2, '0')}s left today (${limMin} min free daily)`;
+  card.classList.remove('paid');
+  tag.textContent = 'Free Plan';
+  remEl.textContent = rem <= 0 ? `00:00 left today` : `${fmtClock(rem)} left today`;
+  metaEl.textContent = `${limMin} free min/day · ${fmtClock(used)} used today · resets 00:00 UTC`;
 }
 
 async function submitLogin(e) {
@@ -613,7 +690,7 @@ async function loadStatus() {
       document.getElementById('userEmail').textContent = st.user.email || '';
       document.getElementById('userProvider').textContent =
         st.user.provider === 'google' ? 'Gmail / Google' : (st.user.provider === 'email' ? 'Email / Password' : 'GitHub');
-      document.getElementById('quotaPill').textContent = formatQuota(st.quota);
+      renderPlanCard(st.quota);
       if (st.user.avatarUrl) {
         const img = document.createElement('img');
         img.src = st.user.avatarUrl;

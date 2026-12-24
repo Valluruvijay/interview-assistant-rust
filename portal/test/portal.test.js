@@ -295,6 +295,38 @@ test('Portal email signup/login, password check & 10-min/day quota enforcement',
     }
     assert.equal(last.exhausted, true);
     assert.equal(last.remainingSeconds, 0);
+    assert.equal(last.planId, 'free');
+
+    // Admin assigns Standard (3h = 10800s) -> usage deducts from purchased balance
+    const admKeyRes = await fetch(`${base}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accessKey: '' })
+    });
+    assert.equal(admKeyRes.status, 400);
+    const listDirect = portal.db.listUsers({ includeAdmins: true });
+    const uRow = listDirect.find((x) => x.email === 'u@example.com');
+    const std = portal.db.setUserPlan(uRow.id, { planId: 'standard', mode: 'set' });
+    assert.equal(std.planId, 'standard');
+    assert.equal(std.isPaid, true);
+    assert.equal(std.purchasedSeconds, 10800);
+    assert.equal(std.remainingSeconds, 10800);
+    const afterUse = (await (await fetch(`${base}/api/desktop/usage`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seconds: 180 })
+    })).json()).quota;
+    assert.equal(afterUse.planId, 'standard');
+    assert.equal(afterUse.usedSeconds, 180);
+    assert.equal(afterUse.remainingSeconds, 10620);
+    assert.equal(afterUse.exhausted, false);
+
+    // Top-up Pro (+7h = +25200s) keeps usedSeconds and adds balance
+    const topped = portal.db.setUserPlan(uRow.id, { planId: 'pro', mode: 'add' });
+    assert.equal(topped.planId, 'pro');
+    assert.equal(topped.purchasedSeconds, 36000);
+    assert.equal(topped.usedSeconds, 180);
+    assert.equal(topped.remainingSeconds, 35820);
   } finally {
     await portal.close();
   }

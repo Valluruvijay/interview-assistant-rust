@@ -671,6 +671,26 @@ function createPortalServer(options = {}) {
           });
           return sendJson(res, 200, { users });
         }
+        const planMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/plan$/);
+        if (method === 'PUT' && planMatch) {
+          const body = await readJsonBody(req);
+          const id = decodeURIComponent(planMatch[1]);
+          const target = db.getUserById(id);
+          if (!target) return sendJson(res, 404, { error: 'User not found' });
+          if (adminEmails.has(String(target.email || '').toLowerCase())) {
+            return sendJson(res, 400, { error: 'Administrator accounts already have unlimited access.' });
+          }
+          try {
+            const quota = db.setUserPlan(id, {
+              planId: body.planId,
+              mode: body.mode === 'add' ? 'add' : 'set',
+              customHours: body.customHours
+            });
+            return sendJson(res, 200, { ok: true, user: { ...target, quota }, quota });
+          } catch (e) {
+            return sendJson(res, 400, { error: e.message || 'Invalid plan' });
+          }
+        }
         const patchMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
         if (method === 'PATCH' && patchMatch) {
           const body = await readJsonBody(req);

@@ -80,6 +80,16 @@ CREATE TABLE IF NOT EXISTS daily_usage (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS user_plans (
+  user_id TEXT PRIMARY KEY,
+  plan_id TEXT NOT NULL DEFAULT 'free',
+  purchased_seconds INTEGER NOT NULL DEFAULT 0,
+  used_seconds INTEGER NOT NULL DEFAULT 0,
+  purchased_at TEXT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 INSERT OR IGNORE INTO app_config (key, value) VALUES
   ('latest_version', '2.0.0'),
   ('min_required_version', '2.0.0'),

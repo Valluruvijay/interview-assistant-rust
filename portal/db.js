@@ -117,6 +117,16 @@ function createPortalDb(dbPath, defaults = {}) {
       PRIMARY KEY (user_id, day),
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS user_plans (
+      user_id TEXT PRIMARY KEY,
+      plan_id TEXT NOT NULL DEFAULT 'free',
+      purchased_seconds INTEGER NOT NULL DEFAULT 0,
+      used_seconds INTEGER NOT NULL DEFAULT 0,
+      purchased_at TEXT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
   `);
 
   const seedConfig = db.prepare('INSERT OR IGNORE INTO app_config (key, value) VALUES (?, ?)');
@@ -357,32 +367,150 @@ function createPortalDb(dbPath, defaults = {}) {
     return Number.isFinite(n) && n >= 60 ? n : 600;
   }
 
+  const PLAN_CATALOG = {
+    free: { id: 'free', label: 'Free', hours: 0, seconds: 600, neverExpires: false },
+    standard: { id: 'standard', label: 'Standard', hours: 3, seconds: 10800, neverExpires: true },
+    pro: { id: 'pro', label: 'Pro', hours: 7, seconds: 25200, neverExpires: true },
+    pro_max: { id: 'pro_max', label: 'Pro Max', hours: 12, seconds: 43200, neverExpires: true }
+  };
+
   function getUserQuota(userId, isAdmin) {
     const limitSeconds = getFreeDailyLimitSeconds();
     const day = utcToday();
     if (isAdmin) {
-      return { day, limitSeconds, usedSeconds: 0, remainingSeconds: null, unlimited: true, exhausted: false };
+      return {
+        planId: 'admin',
+        planName: 'Admin',
+        isPaid: false,
+        neverExpires: true,
+        day,
+        limitSeconds,
+        purchasedSeconds: 0,
+        usedSeconds: 0,
+        remainingSeconds: null,
+        purchasedAt: null,
+        unlimited: true,
+        exhausted: false
+      };
+    }
+    const planRow = db.prepare('SELECT plan_id, purchased_seconds, used_seconds, purchased_at FROM user_plans WHERE user_id = ?').get(String(userId));
+    const rawPlanId = String(planRow?.plan_id || 'free');
+    const purchasedSeconds = Math.max(0, Number(planRow?.purchased_seconds || 0));
+    if (planRow && rawPlanId !== 'free' && purchasedSeconds > 0 && PLAN_CATALOG[rawPlanId]) {
+      const meta = PLAN_CATALOG[rawPlanId];
+      const usedSeconds = Math.max(0, Math.min(purchasedSeconds, Number(planRow.used_seconds || 0)));
+      const remainingSeconds = Math.max(0, purchasedSeconds - usedSeconds);
+      return {
+        planId: meta.id,
+        planName: meta.label,
+        isPaid: true,
+        neverExpires: true,
+        day,
+        limitSeconds: purchasedSeconds,
+        purchasedSeconds,
+        usedSeconds,
+        remainingSeconds,
+        purchasedAt: planRow.purchased_at || null,
+        unlimited: false,
+        exhausted: remainingSeconds <= 0
+      };
     }
     const row = db.prepare('SELECT used_seconds FROM daily_usage WHERE user_id = ? AND day = ?').get(String(userId), day);
     const usedSeconds = Math.max(0, Number(row?.used_seconds || 0));
     const remainingSeconds = Math.max(0, limitSeconds - usedSeconds);
-    return { day, limitSeconds, usedSeconds, remainingSeconds, unlimited: false, exhausted: remainingSeconds <= 0 };
+    return {
+      planId: 'free',
+      planName: 'Free',
+      isPaid: false,
+      neverExpires: false,
+      day,
+      limitSeconds,
+      purchasedSeconds: 0,
+      usedSeconds,
+      remainingSeconds,
+      purchasedAt: null,
+      unlimited: false,
+      exhausted: remainingSeconds <= 0
+    };
+  }
+
+  function setUserPlan(userId, { planId = 'free', mode = 'set', customHours = null } = {}) {
+    const id = String(planId || 'free').trim().toLowerCase();
+    if (!PLAN_CATALOG[id]) throw new Error('Invalid planId');
+    const now = new Date().toISOString();
+    if (id === 'free' && mode !== 'add') {
+      db.prepare(`
+        INSERT INTO user_plans (user_id, plan_id, purchased_seconds, used_seconds, purchased_at, updated_at)
+        VALUES (?, 'free', 0, 0, NULL, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          plan_id = 'free',
+          purchased_seconds = 0,
+          used_seconds = 0,
+          purchased_at = NULL,
+          updated_at = excluded.updated_at
+      `).run(String(userId), now);
+      return getUserQuota(userId, false);
+    }
+    const meta = PLAN_CATALOG[id];
+    const parsedCustom = customHours !== null && customHours !== undefined && customHours !== '' ? Number(customHours) : NaN;
+    const grantSeconds = Number.isFinite(parsedCustom) && parsedCustom > 0
+      ? Math.max(60, Math.min(360000, Math.round(parsedCustom * 3600)))
+      : meta.seconds;
+    if (mode === 'add') {
+      const existing = db.prepare('SELECT plan_id, purchased_seconds, used_seconds, purchased_at FROM user_plans WHERE user_id = ?').get(String(userId));
+      const prevPlan = existing && existing.plan_id !== 'free' ? existing.plan_id : id;
+      const prevPurchased = existing && existing.plan_id !== 'free' ? Math.max(0, Number(existing.purchased_seconds || 0)) : 0;
+      const prevUsed = existing && existing.plan_id !== 'free' ? Math.max(0, Number(existing.used_seconds || 0)) : 0;
+      const nextPlan = id !== 'free' ? id : prevPlan;
+      const purchasedAt = (existing && existing.purchased_at) || now;
+      db.prepare(`
+        INSERT INTO user_plans (user_id, plan_id, purchased_seconds, used_seconds, purchased_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          plan_id = excluded.plan_id,
+          purchased_seconds = excluded.purchased_seconds,
+          used_seconds = excluded.used_seconds,
+          purchased_at = excluded.purchased_at,
+          updated_at = excluded.updated_at
+      `).run(String(userId), nextPlan, prevPurchased + grantSeconds, prevUsed, purchasedAt, now);
+      return getUserQuota(userId, false);
+    }
+    db.prepare(`
+      INSERT INTO user_plans (user_id, plan_id, purchased_seconds, used_seconds, purchased_at, updated_at)
+      VALUES (?, ?, ?, 0, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        plan_id = excluded.plan_id,
+        purchased_seconds = excluded.purchased_seconds,
+        used_seconds = 0,
+        purchased_at = excluded.purchased_at,
+        updated_at = excluded.updated_at
+    `).run(String(userId), id, grantSeconds, now, now);
+    return getUserQuota(userId, false);
   }
 
   function addUserUsageSeconds(userId, isAdmin, rawSeconds) {
     if (isAdmin) return getUserQuota(userId, true);
-    const limitSeconds = getFreeDailyLimitSeconds();
-    const add = Math.max(0, Math.min(120, Math.round(Number(rawSeconds) || 0)));
-    const day = utcToday();
+    const current = getUserQuota(userId, false);
+    const add = Math.max(0, Math.min(300, Math.round(Number(rawSeconds) || 0)));
     if (add > 0) {
       const now = new Date().toISOString();
-      db.prepare(`
-        INSERT INTO daily_usage (user_id, day, used_seconds, updated_at)
-        VALUES (?, ?, ?, ?)
-        ON CONFLICT(user_id, day) DO UPDATE SET
-          used_seconds = MIN(?, daily_usage.used_seconds + excluded.used_seconds),
-          updated_at = excluded.updated_at
-      `).run(String(userId), day, Math.min(limitSeconds, add), now, limitSeconds);
+      if (current.isPaid) {
+        db.prepare(`
+          UPDATE user_plans
+          SET used_seconds = MIN(purchased_seconds, used_seconds + ?), updated_at = ?
+          WHERE user_id = ?
+        `).run(add, now, String(userId));
+      } else {
+        const limitSeconds = current.limitSeconds;
+        const day = utcToday();
+        db.prepare(`
+          INSERT INTO daily_usage (user_id, day, used_seconds, updated_at)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(user_id, day) DO UPDATE SET
+            used_seconds = MIN(?, daily_usage.used_seconds + excluded.used_seconds),
+            updated_at = excluded.updated_at
+        `).run(String(userId), day, Math.min(limitSeconds, add), now, limitSeconds);
+      }
     }
     return getUserQuota(userId, false);
   }
@@ -606,7 +734,10 @@ function createPortalDb(dbPath, defaults = {}) {
       ORDER BY u.last_login_at DESC
       LIMIT 500
     `).all(...params);
-    return rows.map((r) => mapUser(r, adminEmails));
+    return rows.map((r) => {
+      const u = mapUser(r, adminEmails);
+      return { ...u, quota: getUserQuota(u.id, u.isAdmin) };
+    });
   }
 
   function listDownloads(limit = 150) {
@@ -716,6 +847,7 @@ function createPortalDb(dbPath, defaults = {}) {
     getPasswordHash,
     recordUserLogin,
     getUserQuota,
+    setUserPlan,
     addUserUsageSeconds,
     getUserById,
     setUserStatus,

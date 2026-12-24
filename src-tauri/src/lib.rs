@@ -77,6 +77,18 @@ pub struct AppState {
     pub quota_unlimited: AtomicBool,
     pub quota_exhausted: AtomicBool,
     pub quota_ticker_active: AtomicBool,
+    pub quota_last_sync_at: Mutex<Option<std::time::Instant>>,
+    pub quota_snapshot: Mutex<Value>,
+}
+
+fn quota_exhausted_message(quota: &Value) -> String {
+    let is_paid = quota.get("isPaid").and_then(|v| v.as_bool()).unwrap_or(false);
+    let plan_name = quota.get("planName").and_then(|v| v.as_str()).unwrap_or("Free");
+    if is_paid {
+        format!("Your {} plan balance is used up (0:00 remaining). Purchase more hours or contact support.", plan_name)
+    } else {
+        "Daily 10-minute free limit reached for today. Resets at 00:00 UTC.".to_string()
+    }
 }
 
 fn apply_quota_state(app: &AppHandle, state: &AppState, quota: &Value) {
@@ -99,11 +111,120 @@ fn apply_quota_state(app: &AppHandle, state: &AppState, quota: &Value) {
     if let Ok(mut g) = state.quota_remaining_secs.lock() {
         *g = remaining;
     }
+    if let Ok(mut snap) = state.quota_snapshot.lock() {
+        *snap = quota.clone();
+    }
     let _ = app.emit("quota-updated", quota);
+}
+
+fn build_quota_tick_payload(state: &AppState, remaining: Option<u64>, running: bool, elapsed: u64) -> Value {
+    let mut snap = state
+        .quota_snapshot
+        .lock()
+        .ok()
+        .map(|g| g.clone())
+        .filter(|v| v.is_object())
+        .unwrap_or_else(|| json!({
+            "planId": "free",
+            "planName": "Free",
+            "isPaid": false,
+            "neverExpires": false,
+            "limitSeconds": 600,
+            "purchasedSeconds": 0,
+            "usedSeconds": 0,
+            "remainingSeconds": remaining.unwrap_or(600),
+            "unlimited": state.quota_unlimited.load(Ordering::Relaxed),
+            "exhausted": state.quota_exhausted.load(Ordering::Relaxed)
+        }));
+    if let Some(obj) = snap.as_object_mut() {
+        if let Some(rem) = remaining {
+            obj.insert("remainingSeconds".to_string(), json!(rem));
+            obj.insert("exhausted".to_string(), json!(rem == 0));
+        }
+        if running && elapsed > 0 {
+            let base_used = obj.get("usedSeconds").and_then(|v| v.as_u64()).unwrap_or(0);
+            let lim = obj.get("limitSeconds").and_then(|v| v.as_u64()).unwrap_or(u64::MAX);
+            obj.insert("usedSeconds".to_string(), json!(base_used.saturating_add(elapsed).min(lim)));
+        }
+        obj.insert("running".to_string(), json!(running));
+    }
+    snap
+}
+
+async fn flush_quota_usage(app: &AppHandle, state: &AppState, stopping: bool) -> bool {
+    let elapsed_secs = state
+        .quota_last_sync_at
+        .lock()
+        .ok()
+        .and_then(|mut g| {
+            let started = *g;
+            if stopping {
+                *g = None;
+            } else if started.is_some() {
+                *g = Some(std::time::Instant::now());
+            }
+            started.map(|t| t.elapsed().as_secs())
+        })
+        .unwrap_or(0);
+
+    let s = state.storage.get_settings();
+    if s.is_admin || s.auth_session_token.trim().is_empty() || elapsed_secs == 0 {
+        if stopping {
+            let rem = state.quota_remaining_secs.lock().ok().and_then(|g| *g);
+            let _ = app.emit("quota-tick", build_quota_tick_payload(state, rem, false, 0));
+        }
+        return false;
+    }
+
+    let portal = s.auth_portal_url.trim().trim_end_matches('/').to_string();
+    let url = format!("{portal}/api/desktop/usage");
+    let send_secs = elapsed_secs.min(300);
+    let mut exhausted = false;
+    if let Ok(r) = state
+        .ai
+        .http
+        .post(&url)
+        .bearer_auth(s.auth_session_token.trim())
+        .json(&json!({ "seconds": send_secs }))
+        .timeout(std::time::Duration::from_secs(6))
+        .send()
+        .await
+    {
+        if r.status().is_success() {
+            if let Ok(body) = r.json::<Value>().await {
+                if let Some(q) = body.get("quota") {
+                    apply_quota_state(app, state, q);
+                    exhausted = q.get("exhausted").and_then(|v| v.as_bool()).unwrap_or(false)
+                        && !q.get("unlimited").and_then(|v| v.as_bool()).unwrap_or(false);
+                }
+            }
+        }
+    } else {
+        // Optimistically update local remaining time if momentarily offline
+        if let Ok(mut g) = state.quota_remaining_secs.lock() {
+            if let Some(rem) = *g {
+                let next = rem.saturating_sub(send_secs);
+                *g = Some(next);
+                if next == 0 {
+                    exhausted = true;
+                    state.quota_exhausted.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+    }
+
+    if stopping {
+        let rem = state.quota_remaining_secs.lock().ok().and_then(|g| *g);
+        let _ = app.emit("quota-tick", build_quota_tick_payload(state, rem, false, 0));
+    }
+    exhausted
 }
 
 fn spawn_daily_quota_ticker(app: AppHandle) {
     let st = app.state::<AppState>();
+    if let Ok(mut g) = st.quota_last_sync_at.lock() {
+        *g = Some(std::time::Instant::now());
+    }
     if st
         .quota_ticker_active
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -112,49 +233,53 @@ fn spawn_daily_quota_ticker(app: AppHandle) {
         return;
     }
     tauri::async_runtime::spawn(async move {
+        // Emit immediate running tick so countdown starts visibly right away
+        {
+            let state = app.state::<AppState>();
+            let rem = state.quota_remaining_secs.lock().ok().and_then(|g| *g);
+            let _ = app.emit("quota-tick", build_quota_tick_payload(&state, rem, true, 0));
+        }
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             let state = app.state::<AppState>();
             if !state.audio.is_listening() {
+                let _ = flush_quota_usage(&app, &state, true).await;
                 state.quota_ticker_active.store(false, Ordering::SeqCst);
                 break;
             }
             let s = state.storage.get_settings();
             if s.is_admin || s.auth_session_token.trim().is_empty() {
-                state.quota_ticker_active.store(false, Ordering::SeqCst);
-                break;
-            }
-            let portal = s.auth_portal_url.trim().trim_end_matches('/').to_string();
-            let url = format!("{portal}/api/desktop/usage");
-            let resp = state
-                .ai
-                .http
-                .post(&url)
-                .bearer_auth(s.auth_session_token.trim())
-                .json(&json!({ "seconds": 15 }))
-                .timeout(std::time::Duration::from_secs(6))
-                .send()
-                .await;
-            let mut exhausted = false;
-            if let Ok(r) = resp {
-                if r.status().is_success() {
-                    if let Ok(body) = r.json::<Value>().await {
-                        if let Some(q) = body.get("quota") {
-                            apply_quota_state(&app, &state, q);
-                            exhausted = q.get("exhausted").and_then(|v| v.as_bool()).unwrap_or(false)
-                                && !q.get("unlimited").and_then(|v| v.as_bool()).unwrap_or(false);
-                        }
-                    }
+                if let Ok(mut g) = state.quota_last_sync_at.lock() {
+                    *g = None;
                 }
-            }
-            if exhausted {
-                let _ = app.emit(
-                    "quota-exhausted",
-                    json!({ "message": "Daily 10-minute free limit reached for today. Resets at 00:00 UTC." }),
-                );
-                finish_interview_session(&app, &state).await;
                 state.quota_ticker_active.store(false, Ordering::SeqCst);
                 break;
+            }
+            let elapsed = state
+                .quota_last_sync_at
+                .lock()
+                .ok()
+                .and_then(|g| g.map(|t| t.elapsed().as_secs()))
+                .unwrap_or(0);
+            let base_rem = state.quota_remaining_secs.lock().ok().and_then(|g| *g);
+            let local_rem = base_rem.map(|r| r.saturating_sub(elapsed));
+            let _ = app.emit("quota-tick", build_quota_tick_payload(&state, local_rem, true, elapsed));
+
+            let should_sync = elapsed >= 15 || local_rem == Some(0);
+            if should_sync {
+                let exhausted = flush_quota_usage(&app, &state, false).await;
+                if exhausted {
+                    let msg = state
+                        .quota_snapshot
+                        .lock()
+                        .ok()
+                        .map(|snap| quota_exhausted_message(&snap))
+                        .unwrap_or_else(|| "Daily 10-minute free limit reached for today. Resets at 00:00 UTC.".to_string());
+                    let _ = app.emit("quota-exhausted", json!({ "message": msg }));
+                    finish_interview_session(&app, &state).await;
+                    state.quota_ticker_active.store(false, Ordering::SeqCst);
+                    break;
+                }
             }
         }
     });
@@ -1476,6 +1601,9 @@ async fn finish_interview_session(app: &AppHandle, state: &AppState) {
     // Stop frontend webcam capture immediately so LED turns off before any network/AI cleanup.
     let _ = app.emit("force-stop-practice-camera", json!({}));
 
+    // Flush exact elapsed interview seconds immediately so paid/free balance pauses accurately.
+    let _ = flush_quota_usage(app, state, true).await;
+
     let was_mock = state.audio.is_mock_mode();
     let video_summary = harvest_and_unload_vision(&state.analytics);
     let (sid, sdate) = state.current_session_meta();
@@ -1633,12 +1761,36 @@ async fn finish_interview_session(app: &AppHandle, state: &AppState) {
 async fn get_daily_quota(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
     let s = state.storage.get_settings();
     if s.is_admin {
-        let q = json!({ "limitSeconds": 600, "usedSeconds": 0, "remainingSeconds": Value::Null, "unlimited": true, "exhausted": false });
+        let q = json!({
+            "planId": "admin",
+            "planName": "Admin",
+            "isPaid": false,
+            "neverExpires": true,
+            "limitSeconds": 600,
+            "purchasedSeconds": 0,
+            "usedSeconds": 0,
+            "remainingSeconds": Value::Null,
+            "purchasedAt": Value::Null,
+            "unlimited": true,
+            "exhausted": false
+        });
         apply_quota_state(&app, &state, &q);
         return Ok(q);
     }
     if s.auth_session_token.trim().is_empty() {
-        return Ok(json!({ "limitSeconds": 600, "usedSeconds": 0, "remainingSeconds": 600, "unlimited": false, "exhausted": false }));
+        return Ok(json!({
+            "planId": "free",
+            "planName": "Free",
+            "isPaid": false,
+            "neverExpires": false,
+            "limitSeconds": 600,
+            "purchasedSeconds": 0,
+            "usedSeconds": 0,
+            "remainingSeconds": 600,
+            "purchasedAt": Value::Null,
+            "unlimited": false,
+            "exhausted": false
+        }));
     }
     let portal = s.auth_portal_url.trim().trim_end_matches('/');
     let url = format!("{portal}/api/desktop/quota");
@@ -1657,12 +1809,25 @@ async fn get_daily_quota(app: AppHandle, state: State<'_, AppState>) -> Result<V
                 apply_quota_state(&app, &state, &q);
                 return Ok(q);
             }
-            Ok(json!({ "limitSeconds": 600, "usedSeconds": 0, "remainingSeconds": 600, "unlimited": false, "exhausted": false }))
+            Ok(json!({
+                "planId": "free",
+                "planName": "Free",
+                "isPaid": false,
+                "limitSeconds": 600,
+                "purchasedSeconds": 0,
+                "usedSeconds": 0,
+                "remainingSeconds": 600,
+                "unlimited": false,
+                "exhausted": false
+            }))
         }
         _ => {
-            let exhausted = state.quota_exhausted.load(Ordering::Relaxed);
             let rem = state.quota_remaining_secs.lock().ok().and_then(|g| *g);
-            Ok(json!({ "limitSeconds": 600, "remainingSeconds": rem, "unlimited": false, "exhausted": exhausted, "offline": true }))
+            let mut snap = build_quota_tick_payload(&state, rem, state.audio.is_listening(), 0);
+            if let Some(obj) = snap.as_object_mut() {
+                obj.insert("offline".to_string(), json!(true));
+            }
+            Ok(snap)
         }
     }
 }
@@ -1693,11 +1858,14 @@ async fn start_listening(app: AppHandle, state: State<'_, AppState>) -> Result<(
         if !state.quota_unlimited.load(Ordering::Relaxed)
             && state.quota_exhausted.load(Ordering::Relaxed)
         {
-            let _ = app.emit(
-                "quota-exhausted",
-                json!({ "message": "Daily 10-minute free limit reached for today. Resets at 00:00 UTC." }),
-            );
-            return Err("Daily 10-minute free limit reached for today. Resets at 00:00 UTC.".to_string());
+            let msg = state
+                .quota_snapshot
+                .lock()
+                .ok()
+                .map(|snap| quota_exhausted_message(&snap))
+                .unwrap_or_else(|| "Daily 10-minute free limit reached for today. Resets at 00:00 UTC.".to_string());
+            let _ = app.emit("quota-exhausted", json!({ "message": msg }));
+            return Err(msg);
         }
     }
 
@@ -3111,6 +3279,8 @@ pub fn run() {
                 quota_unlimited: AtomicBool::new(false),
                 quota_exhausted: AtomicBool::new(false),
                 quota_ticker_active: AtomicBool::new(false),
+                quota_last_sync_at: Mutex::new(None),
+                quota_snapshot: Mutex::new(Value::Null),
             };
             sync_mobile_settings(&state, &settings);
 

@@ -323,6 +323,63 @@ test('Cloudflare Worker email signup/login, admin hijack guard & 10-min/day quot
   }), env)).json();
   assert.equal(aq.quota.unlimited, true);
   assert.equal(aq.quota.exhausted, false);
+  assert.equal(aq.quota.planId, 'admin');
+
+  // Admin assigns Standard (3h = 10800s) via PUT /api/admin/users/:id/plan
+  const admKeyRes = await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ accessKey: 'cf-admin-key' })
+  }), env);
+  assert.equal(admKeyRes.status, 200);
+  const admCookie = admKeyRes.headers.get('set-cookie').split(';')[0];
+  const userId = suJson.user.id;
+
+  const setPlan = await worker.fetch(new Request(`https://talently.example.workers.dev/api/admin/users/${userId}/plan`, {
+    method: 'PUT',
+    headers: { Cookie: admCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ planId: 'standard', mode: 'set' })
+  }), env);
+  assert.equal(setPlan.status, 200);
+  const spJson = await setPlan.json();
+  assert.equal(spJson.quota.planId, 'standard');
+  assert.equal(spJson.quota.isPaid, true);
+  assert.equal(spJson.quota.purchasedSeconds, 10800);
+  assert.equal(spJson.quota.remainingSeconds, 10800);
+  assert.ok(spJson.quota.purchasedAt);
+
+  // Interview usage deducts from purchased balance without resetting daily
+  const useRes = await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/usage', {
+    method: 'POST',
+    headers: { Cookie: suCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ seconds: 240 })
+  }), env);
+  assert.equal(useRes.status, 200);
+  const afterPaidUse = (await useRes.json()).quota;
+  assert.equal(afterPaidUse.planId, 'standard');
+  assert.equal(afterPaidUse.usedSeconds, 240);
+  assert.equal(afterPaidUse.remainingSeconds, 10560);
+  assert.equal(afterPaidUse.exhausted, false);
+
+  // Admin top-up adds Pro (7h = +25200s) and preserves usedSeconds
+  const addPlan = await worker.fetch(new Request(`https://talently.example.workers.dev/api/admin/users/${userId}/plan`, {
+    method: 'PUT',
+    headers: { Cookie: admCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ planId: 'pro', mode: 'add' })
+  }), env);
+  assert.equal(addPlan.status, 200);
+  const apJson = await addPlan.json();
+  assert.equal(apJson.quota.planId, 'pro');
+  assert.equal(apJson.quota.purchasedSeconds, 36000);
+  assert.equal(apJson.quota.usedSeconds, 240);
+  assert.equal(apJson.quota.remainingSeconds, 35760);
+
+  // Admin list returns user quota alongside user row
+  const usersList = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/users', {
+    headers: { Cookie: admCookie }
+  }), env)).json();
+  const listedUser = usersList.users.find((u) => u.id === userId);
+  assert.ok(listedUser && listedUser.quota && listedUser.quota.planId === 'pro');
 });
 
 test('Cloudflare Worker admin-curated LLM catalog: seed, user filtering, discovery policy', async () => {

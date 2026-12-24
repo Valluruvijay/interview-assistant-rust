@@ -6,6 +6,12 @@ const ADMIN_COOKIE = 'talently_admin';
 const ONLINE_WINDOW_MS = 10 * 60 * 1000;
 const FREE_DAILY_SECONDS_DEFAULT = 600;
 const PBKDF2_ITERS = 100000;
+const PLAN_CATALOG = {
+  free: { id: 'free', label: 'Free', hours: 0, seconds: 600, neverExpires: false },
+  standard: { id: 'standard', label: 'Standard', hours: 3, seconds: 10800, neverExpires: true },
+  pro: { id: 'pro', label: 'Pro', hours: 7, seconds: 25200, neverExpires: true },
+  pro_max: { id: 'pro_max', label: 'Pro Max', hours: 12, seconds: 43200, neverExpires: true }
+};
 
 function bytesToHex(bytes) {
   return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -68,6 +74,17 @@ async function ensureAuthAndQuotaReady(db) {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     )
   `).run();
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS user_plans (
+      user_id TEXT PRIMARY KEY,
+      plan_id TEXT NOT NULL DEFAULT 'free',
+      purchased_seconds INTEGER NOT NULL DEFAULT 0,
+      used_seconds INTEGER NOT NULL DEFAULT 0,
+      purchased_at TEXT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+  `).run();
   await db.prepare("INSERT OR IGNORE INTO app_config (key, value) VALUES ('free_daily_seconds', '600')").run();
 }
 
@@ -82,28 +99,140 @@ async function getUserQuota(db, userId, isAdmin) {
   const limitSeconds = await getFreeDailyLimitSeconds(db);
   const day = utcToday();
   if (isAdmin) {
-    return { day, limitSeconds, usedSeconds: 0, remainingSeconds: null, unlimited: true, exhausted: false };
+    return {
+      planId: 'admin',
+      planName: 'Admin',
+      isPaid: false,
+      neverExpires: true,
+      day,
+      limitSeconds,
+      purchasedSeconds: 0,
+      usedSeconds: 0,
+      remainingSeconds: null,
+      purchasedAt: null,
+      unlimited: true,
+      exhausted: false
+    };
+  }
+  const planRow = await db.prepare('SELECT plan_id, purchased_seconds, used_seconds, purchased_at FROM user_plans WHERE user_id = ?').bind(String(userId)).first();
+  const rawPlanId = String(planRow?.plan_id || 'free');
+  const purchasedSeconds = Math.max(0, Number(planRow?.purchased_seconds || 0));
+  if (planRow && rawPlanId !== 'free' && purchasedSeconds > 0 && PLAN_CATALOG[rawPlanId]) {
+    const meta = PLAN_CATALOG[rawPlanId];
+    const usedSeconds = Math.max(0, Math.min(purchasedSeconds, Number(planRow.used_seconds || 0)));
+    const remainingSeconds = Math.max(0, purchasedSeconds - usedSeconds);
+    return {
+      planId: meta.id,
+      planName: meta.label,
+      isPaid: true,
+      neverExpires: true,
+      day,
+      limitSeconds: purchasedSeconds,
+      purchasedSeconds,
+      usedSeconds,
+      remainingSeconds,
+      purchasedAt: planRow.purchased_at || null,
+      unlimited: false,
+      exhausted: remainingSeconds <= 0
+    };
   }
   const row = await db.prepare('SELECT used_seconds FROM daily_usage WHERE user_id = ? AND day = ?').bind(String(userId), day).first();
   const usedSeconds = Math.max(0, Number(row?.used_seconds || 0));
   const remainingSeconds = Math.max(0, limitSeconds - usedSeconds);
-  return { day, limitSeconds, usedSeconds, remainingSeconds, unlimited: false, exhausted: remainingSeconds <= 0 };
+  return {
+    planId: 'free',
+    planName: 'Free',
+    isPaid: false,
+    neverExpires: false,
+    day,
+    limitSeconds,
+    purchasedSeconds: 0,
+    usedSeconds,
+    remainingSeconds,
+    purchasedAt: null,
+    unlimited: false,
+    exhausted: remainingSeconds <= 0
+  };
+}
+
+async function setUserPlan(db, userId, { planId = 'free', mode = 'set', customHours = null } = {}) {
+  await ensureAuthAndQuotaReady(db);
+  const id = String(planId || 'free').trim().toLowerCase();
+  if (!PLAN_CATALOG[id]) throw new Error('Invalid planId');
+  const now = new Date().toISOString();
+  if (id === 'free' && mode !== 'add') {
+    await db.prepare(`
+      INSERT INTO user_plans (user_id, plan_id, purchased_seconds, used_seconds, purchased_at, updated_at)
+      VALUES (?, 'free', 0, 0, NULL, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        plan_id = 'free',
+        purchased_seconds = 0,
+        used_seconds = 0,
+        purchased_at = NULL,
+        updated_at = excluded.updated_at
+    `).bind(String(userId), now).run();
+    return getUserQuota(db, userId, false);
+  }
+  const meta = PLAN_CATALOG[id];
+  const parsedCustom = customHours !== null && customHours !== undefined && customHours !== '' ? Number(customHours) : NaN;
+  const grantSeconds = Number.isFinite(parsedCustom) && parsedCustom > 0
+    ? Math.max(60, Math.min(360000, Math.round(parsedCustom * 3600)))
+    : meta.seconds;
+  if (mode === 'add') {
+    const existing = await db.prepare('SELECT plan_id, purchased_seconds, used_seconds, purchased_at FROM user_plans WHERE user_id = ?').bind(String(userId)).first();
+    const prevPlan = existing && existing.plan_id !== 'free' ? existing.plan_id : id;
+    const prevPurchased = existing && existing.plan_id !== 'free' ? Math.max(0, Number(existing.purchased_seconds || 0)) : 0;
+    const prevUsed = existing && existing.plan_id !== 'free' ? Math.max(0, Number(existing.used_seconds || 0)) : 0;
+    const nextPlan = id !== 'free' ? id : prevPlan;
+    const purchasedAt = (existing && existing.purchased_at) || now;
+    await db.prepare(`
+      INSERT INTO user_plans (user_id, plan_id, purchased_seconds, used_seconds, purchased_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        plan_id = excluded.plan_id,
+        purchased_seconds = excluded.purchased_seconds,
+        used_seconds = excluded.used_seconds,
+        purchased_at = excluded.purchased_at,
+        updated_at = excluded.updated_at
+    `).bind(String(userId), nextPlan, prevPurchased + grantSeconds, prevUsed, purchasedAt, now).run();
+    return getUserQuota(db, userId, false);
+  }
+  await db.prepare(`
+    INSERT INTO user_plans (user_id, plan_id, purchased_seconds, used_seconds, purchased_at, updated_at)
+    VALUES (?, ?, ?, 0, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET
+      plan_id = excluded.plan_id,
+      purchased_seconds = excluded.purchased_seconds,
+      used_seconds = 0,
+      purchased_at = excluded.purchased_at,
+      updated_at = excluded.updated_at
+  `).bind(String(userId), id, grantSeconds, now, now).run();
+  return getUserQuota(db, userId, false);
 }
 
 async function addUserUsageSeconds(db, userId, isAdmin, rawSeconds) {
   if (isAdmin) return getUserQuota(db, userId, true);
-  const limitSeconds = await getFreeDailyLimitSeconds(db);
-  const add = Math.max(0, Math.min(120, Math.round(Number(rawSeconds) || 0)));
-  const day = utcToday();
+  const current = await getUserQuota(db, userId, false);
+  const add = Math.max(0, Math.min(300, Math.round(Number(rawSeconds) || 0)));
   if (add > 0) {
     const now = new Date().toISOString();
-    await db.prepare(`
-      INSERT INTO daily_usage (user_id, day, used_seconds, updated_at)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(user_id, day) DO UPDATE SET
-        used_seconds = MIN(?, daily_usage.used_seconds + excluded.used_seconds),
-        updated_at = excluded.updated_at
-    `).bind(String(userId), day, Math.min(limitSeconds, add), now, limitSeconds).run();
+    if (current.isPaid) {
+      await db.prepare(`
+        UPDATE user_plans
+        SET used_seconds = MIN(purchased_seconds, used_seconds + ?), updated_at = ?
+        WHERE user_id = ?
+      `).bind(add, now, String(userId)).run();
+    } else {
+      const limitSeconds = current.limitSeconds;
+      const day = utcToday();
+      await db.prepare(`
+        INSERT INTO daily_usage (user_id, day, used_seconds, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(user_id, day) DO UPDATE SET
+          used_seconds = MIN(?, daily_usage.used_seconds + excluded.used_seconds),
+          updated_at = excluded.updated_at
+      `).bind(String(userId), day, Math.min(limitSeconds, add), now, limitSeconds).run();
+    }
   }
   return getUserQuota(db, userId, false);
 }
@@ -1157,7 +1286,32 @@ export function createWorkerHandler(deps = {}) {
             FROM users u ${where} ORDER BY u.last_login_at DESC LIMIT 500
           `);
           const res = binds.length ? await stmt.bind(...binds).all() : await stmt.all();
-          return jsonResp({ users: (res.results || []).map((r) => mapUser(r, adminEmails)) });
+          const users = await Promise.all((res.results || []).map(async (r) => {
+            const u = mapUser(r, adminEmails);
+            return { ...u, quota: await getUserQuota(db, u.id, u.isAdmin) };
+          }));
+          return jsonResp({ users });
+        }
+
+        const planMatch = method === 'PUT' && pathname.match(/^\/api\/admin\/users\/([^/]+)\/plan$/);
+        if (planMatch) {
+          const body = await request.json().catch(() => ({}));
+          const id = decodeURIComponent(planMatch[1]);
+          const target = await getUserById(db, id, adminEmails);
+          if (!target) return jsonResp({ error: 'User not found' }, 404);
+          if (target.isAdmin) {
+            return jsonResp({ error: 'Administrator accounts already have unlimited access.' }, 400);
+          }
+          try {
+            const quota = await setUserPlan(db, id, {
+              planId: body.planId,
+              mode: body.mode === 'add' ? 'add' : 'set',
+              customHours: body.customHours
+            });
+            return jsonResp({ ok: true, user: { ...target, quota }, quota });
+          } catch (e) {
+            return jsonResp({ error: e.message || 'Invalid plan' }, 400);
+          }
         }
 
         const patchMatch = method === 'PATCH' && pathname.match(/^\/api\/admin\/users\/([^/]+)$/);

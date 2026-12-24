@@ -121,6 +121,32 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .ov-quota-pill {
+    font-size: 10.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.14);
+    color: #6ee7b7;
+    border: 1px solid rgba(16, 185, 129, 0.32);
+    white-space: nowrap;
+  }
+  .ov-quota-pill.live {
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+    border-color: rgba(56, 189, 248, 0.45);
+  }
+  .ov-quota-pill.warn {
+    background: rgba(245, 158, 11, 0.18);
+    color: #fcd34d;
+    border-color: rgba(245, 158, 11, 0.45);
+  }
+  .ov-quota-pill.danger {
+    background: rgba(239, 68, 68, 0.18);
+    color: #fca5a5;
+    border-color: rgba(239, 68, 68, 0.45);
+  }
 
   /* Custom non-activating Model Menu */
   .model-picker { position: relative; }
@@ -614,6 +640,7 @@
       </div>
     </div>
     <div class="bar-right">
+      <span class="ov-quota-pill" id="overlayQuotaPill" style="display:none;" title="Active plan and remaining time"></span>
       <span class="status-pill" id="st">Screen-Share Safe</span>
       <button class="icon-btn" onclick="toggleCollapse()" id="collapseBtn" title="Minimize to logo (Alt+D)">↑</button>
     </div>
@@ -1270,18 +1297,72 @@ function updatePendingBanner(show, text = '', shots = null) {
   }
 }
 
+let ovQuotaSnapshot = null;
+
+function fmtOvClock(totalSecs) {
+  const sec = Math.max(0, Math.floor(Number(totalSecs) || 0));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function updateOverlayQuotaPill(q) {
+  const el = $('overlayQuotaPill');
+  if (!el || !q || typeof q !== 'object') return;
+  ovQuotaSnapshot = { ...(ovQuotaSnapshot || {}), ...q };
+  const d = ovQuotaSnapshot;
+  el.style.display = 'inline-block';
+  if (d.unlimited || d.planId === 'admin') {
+    el.className = 'ov-quota-pill';
+    el.textContent = '∞ Admin';
+    el.title = 'Admin account · Unlimited interview time';
+    return;
+  }
+  const isPaid = Boolean(d.isPaid);
+  const planName = d.planName || (isPaid ? 'Pro' : 'Free');
+  const shortTag = planName === 'Standard' ? 'Std' : planName;
+  const rem = Math.max(0, Number(d.remainingSeconds ?? d.limitSeconds ?? 600));
+  const purchased = Number(d.purchasedSeconds || 0);
+  const running = Boolean(d.running);
+  if (isPaid) {
+    const hrs = Number.isInteger(purchased / 3600) ? `${purchased / 3600}h` : `${Math.round(purchased / 60)}m`;
+    el.title = `Plan: ${planName} · Purchased: ${hrs} · Never expires`;
+  } else {
+    el.title = `Plan: Free · ${Math.round(Number(d.limitSeconds || 600) / 60)}m/day (resets 00:00 UTC)`;
+  }
+  if (d.exhausted || rem <= 0) {
+    el.className = 'ov-quota-pill danger';
+    el.textContent = `${shortTag} · 00:00`;
+  } else {
+    const dot = running ? '● ' : '⏱ ';
+    el.textContent = `${dot}${shortTag} · ${fmtOvClock(rem)}`;
+    el.className = rem <= 30 ? 'ov-quota-pill danger' : (rem <= 120 ? 'ov-quota-pill warn' : (running ? 'ov-quota-pill live' : 'ov-quota-pill'));
+  }
+}
+
 // ── Tauri Event Listeners ──────────────────────────────
 async function initOverlay() {
   try {
-    const [s, isCol] = await Promise.all([
+    const [s, isCol, q] = await Promise.all([
       invoke('get_settings'),
-      invoke('get_overlay_collapsed_state')
+      invoke('get_overlay_collapsed_state'),
+      invoke('get_daily_quota').catch(() => null)
     ]);
     applySettingsToUi(s);
     syncCollapseStateUi(!!isCol);
+    if (q) updateOverlayQuotaPill(q);
   } catch (_) {}
 
   await listen('settings-updated', (e) => applySettingsToUi(e.payload));
+  await listen('quota-updated', (e) => updateOverlayQuotaPill(e.payload));
+  await listen('quota-tick', (e) => updateOverlayQuotaPill(e.payload));
+  await listen('quota-exhausted', (e) => {
+    const msg = (e.payload && e.payload.message) || 'Plan time limit reached.';
+    showToast('⛔ ' + msg);
+    updateOverlayQuotaPill({ ...(ovQuotaSnapshot || {}), unlimited: false, exhausted: true, remainingSeconds: 0, running: false });
+  });
 
   await listen('overlay-collapsed', (e) => {
     syncCollapseStateUi(!!e.payload?.collapsed);
@@ -1294,6 +1375,7 @@ async function initOverlay() {
     $('webcamDotBtn')?.classList.toggle('listening', live);
     if (!d.listening) {
       $('liveSpeechStrip').style.display = 'none';
+      if (ovQuotaSnapshot && ovQuotaSnapshot.running) updateOverlayQuotaPill({ running: false });
     }
     if (d.error) showToast('STT: ' + d.error);
   });
