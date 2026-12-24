@@ -87,7 +87,7 @@ fn portal_base(settings: &AppSettings) -> Option<String> {
     Some(base.to_string())
 }
 
-// ── Portal client ─────────────────────────────────────────────────────────────
+// ── Portal client ───────────────────────────────────────────────────────────
 
 async fn fetch_catalog_from_portal(
     http: &reqwest::Client,
@@ -186,7 +186,7 @@ async fn push_discovered_to_portal(
     Ok((added, payload))
 }
 
-// ── Live model discovery from provider APIs ─────────────────────────────────────
+// ── Live model discovery from provider APIs ─────────────────────────────────
 
 /// Filter out non-chat models (embeddings, TTS, transcription, image, guard…)
 /// so the admin catalog stays clean and actionable.
@@ -391,7 +391,7 @@ pub fn enforce_catalog(
         .map(|e| (e.provider.clone(), e.id.clone()))
 }
 
-// ── Tauri commands ─────────────────────────────────────────────────────────────
+// ── Tauri commands ──────────────────────────────────────────────────────────
 
 fn cached_catalog_payload(settings: &AppSettings) -> Value {
     json!({
@@ -545,7 +545,7 @@ pub async fn admin_sync_live_models(app: AppHandle, state: State<'_, AppState>) 
     }))
 }
 
-// ── Tests ─────────────────────────────────────────────────────────────────────
+// ── Tests ───────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
 mod tests {
@@ -641,7 +641,8 @@ mod tests {
             enforce_catalog(&s, "deepseek", Some("deepseek-flash")),
             Some(("deepseek".to_string(), "deepseek-reasoner".to_string()))
         );
-        // Whole provider banned -> first enabled model of any provider (catalog order).\n        assert_eq!(
+        // Whole provider banned -> first enabled model of any provider (catalog order).
+        assert_eq!(
             enforce_catalog(&s, "chatgpt", Some("gpt-6-luna")),
             Some(("deepseek".to_string(), "deepseek-reasoner".to_string()))
         );
