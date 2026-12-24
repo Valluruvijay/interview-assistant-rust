@@ -56,6 +56,7 @@ function sendJson(res, status, data, extraHeaders = {}) {
 function sendHtml(res, status, html, extraHeaders = {}) {
   res.writeHead(status, {
     'Content-Type': 'text/html; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     ...extraHeaders

@@ -53,11 +53,12 @@ pub struct AppSettings {
     pub auth_user_provider: String,
     #[serde(default)]
     pub auth_user_avatar: String,
-    #[serde(default)]
+    /// Wire key is snake_case because the WebView reads `settings.is_admin`.
+    #[serde(default, rename = "is_admin")]
     pub is_admin: bool,
-    #[serde(default)]
+    #[serde(default, rename = "enabled_providers")]
     pub enabled_providers: Vec<String>,
-    #[serde(default)]
+    #[serde(default, rename = "enabled_stt_engines")]
     pub enabled_stt_engines: Vec<String>,
     #[serde(default = "default_true")]
     pub auto_send: bool,    #[serde(default)]
@@ -102,6 +103,16 @@ pub struct AppSettings {
     pub rag_use_ai_embeddings: bool,
     #[serde(default = "default_rag_top_k")]
     pub rag_top_k: usize,
+    /// Admin-curated LLM catalog synced from the auth portal. For regular users
+    /// this cache holds ONLY the models the admin enabled (the server filters
+    /// before sending); for admins it holds every entry with toggle state.
+    /// Wire keys are snake_case to match the WebView's `settings.llm_catalog`.
+    #[serde(default, rename = "llm_catalog")]
+    pub llm_catalog: Vec<LlmCatalogEntry>,
+    #[serde(default, rename = "llm_catalog_updated_at")]
+    pub llm_catalog_updated_at: String,
+    #[serde(default = "default_true", rename = "llm_auto_enable_new")]
+    pub llm_auto_enable_new: bool,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
 }
@@ -175,9 +186,28 @@ impl Default for AppSettings {
             rag_enabled: true,
             rag_use_ai_embeddings: true,
             rag_top_k: default_rag_top_k(),
+            llm_catalog: Vec::new(),
+            llm_catalog_updated_at: String::new(),
+            llm_auto_enable_new: true,
             extra: HashMap::new(),
         }
     }
+}
+
+/// One entry of the admin-curated LLM catalog (provider + model id + visibility).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LlmCatalogEntry {
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
