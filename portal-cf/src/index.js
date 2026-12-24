@@ -5,13 +5,40 @@ const USER_COOKIE = 'talently_session';
 const ADMIN_COOKIE = 'talently_admin';
 const ONLINE_WINDOW_MS = 10 * 60 * 1000;
 
+// Built-in LLM catalog — mirrors the desktop app's PROVIDERS list so every fresh
+// database starts with all known models enabled. Admins curate from here.
+const BUILTIN_LLM_MODELS = [
+  { provider: 'chatgpt', id: 'gpt-6-luna', label: 'GPT-6 Luna (Fast Tier · service_tier: fast)' },
+  { provider: 'gemini', id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (Default)' },
+  { provider: 'gemini', id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' },
+  { provider: 'gemini2', id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Default)' },
+  { provider: 'gemini2', id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash' },
+  { provider: 'gemini2', id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
+  { provider: 'gemini2', id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+  { provider: 'gemini2', id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite' },
+  { provider: 'gemini2', id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' },
+  { provider: 'deepseek', id: 'deepseek-flash', label: 'DeepSeek V4.1 Flash 1214' },
+  { provider: 'deepseek', id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
+  { provider: 'deepseek', id: 'deepseek-reasoner', label: 'DeepSeek Reasoner' },
+  { provider: 'sarvam', id: 'deepseekv4.1-flash-1017-interactive', label: 'DeepSeek V4.1 Flash 1017 (200+ tps)' },
+  { provider: 'sarvam', id: 'deepseekv4.1-flash-1017', label: 'DeepSeek V4.1 Flash 1017 (Standard)' },
+  { provider: 'sarvam', id: 'sarvam-105b', label: 'Sarvam 105B (Reasoning & Code)' },
+  { provider: 'sarvam', id: 'glm5.3-flash', label: 'Sarvam GLM 5.3 Flash' },
+  { provider: 'sarvam', id: 'gemma4', label: 'Sarvam Gemma 4' },
+  { provider: 'cerebras', id: 'qwen-3.8-27b', label: 'Qwen 3.8 27B (Fast Thinking)' },
+  { provider: 'cerebras', id: 'gpt-oss-120b', label: 'GPT-OSS 120B (Deep Reasoning)' },
+  { provider: 'groq', id: 'qwen/qwen3.8-27b', label: 'Qwen 3.8 27B (Vision & Code)' },
+  { provider: 'groq', id: 'openai/gpt-oss-120b', label: 'OpenAI GPT OSS 120B' },
+  { provider: 'groq', id: 'openai/gpt-oss-20b', label: 'OpenAI GPT OSS 20B (Ultra-Fast)' }
+];
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 function b64uFromBytes(bytes) {
   let bin = '';
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 function bytesFromB64u(str) {
@@ -255,6 +282,155 @@ async function getUserById(db, id, adminEmails = null) {
     FROM users u WHERE u.id = ?
   `).bind(String(id)).first();
   return row ? mapUser(row, adminEmails) : null;
+}
+
+// ── Admin-curated LLM model catalog ─────────────────────────────────────────
+// D1 only allows one statement per prepare(), so the ensure/seed steps are split.
+async function ensureLlmCatalogReady(db) {
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS llm_models (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      provider TEXT NOT NULL,
+      model_id TEXT NOT NULL,
+      label TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      source TEXT NOT NULL DEFAULT 'builtin',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(provider, model_id)
+    )
+  `).run();
+  await db.prepare("INSERT OR IGNORE INTO app_config (key, value) VALUES ('llm_auto_enable_new', 'true')").run();
+  await db.prepare("INSERT OR IGNORE INTO app_config (key, value) VALUES ('llm_catalog_updated_at', '')").run();
+  const row = await db.prepare('SELECT COUNT(*) AS c FROM llm_models').first();
+  if (Number(row?.c || 0) > 0) return;
+  const now = new Date().toISOString();
+  for (const m of BUILTIN_LLM_MODELS) {
+    await db.prepare(`
+      INSERT OR IGNORE INTO llm_models (provider, model_id, label, enabled, source, created_at, updated_at)
+      VALUES (?, ?, ?, 1, 'builtin', ?, ?)
+    `).bind(m.provider, m.id, m.label, now, now).run();
+  }
+  await db.prepare("INSERT INTO app_config (key, value) VALUES ('llm_catalog_updated_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .bind(new Date().toISOString()).run();
+}
+
+function mapLlmModelRow(r) {
+  return {
+    provider: r.provider,
+    id: r.model_id,
+    label: r.label || r.model_id,
+    enabled: Number(r.enabled) === 1,
+    source: r.source || 'builtin'
+  };
+}
+
+async function getLlmCatalogConfig(db) {
+  const { results } = await db.prepare("SELECT key, value FROM app_config WHERE key IN ('llm_auto_enable_new', 'llm_catalog_updated_at')").all();
+  const map = {};
+  for (const r of results || []) {
+    map[r.key === 'llm_auto_enable_new' ? 'auto' : 'updated'] = r.value;
+  }
+  return {
+    autoEnableNew: (map.auto ?? 'true') === 'true',
+    updatedAt: map.updated || ''
+  };
+}
+
+async function buildLlmCatalogPayload(db, { adminView } = {}) {
+  await ensureLlmCatalogReady(db);
+  const { results } = await db.prepare('SELECT * FROM llm_models ORDER BY provider ASC, id ASC').all();
+  const cfg = await getLlmCatalogConfig(db);
+  const all = (results || []).map(mapLlmModelRow);
+  const models = adminView ? all : all.filter((m) => m.enabled);
+  return {
+    adminView: Boolean(adminView),
+    autoEnableNew: cfg.autoEnableNew,
+    updatedAt: cfg.updatedAt,
+    models: models.map((m) => ({
+      provider: m.provider,
+      id: m.id,
+      label: m.label,
+      enabled: adminView ? m.enabled : true,
+      source: m.source
+    }))
+  };
+}
+
+async function saveLlmCatalog(db, { models = [], remove = [], autoEnableNew = null } = {}) {
+  await ensureLlmCatalogReady(db);
+  const now = new Date().toISOString();
+  let changed = 0;
+  for (const m of models) {
+    const provider = String(m.provider || '').trim().toLowerCase().slice(0, 40);
+    const modelId = String(m.id || '').trim().slice(0, 120);
+    if (!provider || !modelId) continue;
+    const info = await db.prepare(`
+      INSERT INTO llm_models (provider, model_id, label, enabled, source, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'custom', ?, ?)
+      ON CONFLICT(provider, model_id) DO UPDATE SET
+        label = CASE WHEN excluded.label != '' THEN excluded.label ELSE llm_models.label END,
+        enabled = excluded.enabled,
+        source = CASE WHEN llm_models.source = 'builtin' THEN llm_models.source ELSE excluded.source END,
+        updated_at = excluded.updated_at
+    `).bind(
+      provider,
+      modelId,
+      String(m.label || '').trim().slice(0, 160),
+      m.enabled === false ? 0 : 1,
+      now,
+      now
+    ).run();
+    changed += Number(info?.meta?.changes || 0);
+  }
+  for (const r of remove) {
+    const provider = String(r.provider || '').trim().toLowerCase();
+    const modelId = String(r.id || '').trim();
+    if (!provider || !modelId) continue;
+    const info = await db.prepare('DELETE FROM llm_models WHERE provider = ? AND model_id = ?')
+      .bind(provider, modelId).run();
+    changed += Number(info?.meta?.changes || 0);
+  }
+  if (autoEnableNew === true || autoEnableNew === false) {
+    await db.prepare("INSERT INTO app_config (key, value) VALUES ('llm_auto_enable_new', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(autoEnableNew ? 'true' : 'false').run();
+    changed += 1;
+  }
+  if (changed > 0) {
+    await db.prepare("INSERT INTO app_config (key, value) VALUES ('llm_catalog_updated_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(new Date().toISOString()).run();
+  }
+  return buildLlmCatalogPayload(db, { adminView: true });
+}
+
+async function addDiscoveredLlmModels(db, models = []) {
+  await ensureLlmCatalogReady(db);
+  const cfg = await getLlmCatalogConfig(db);
+  const now = new Date().toISOString();
+  let added = 0;
+  for (const m of models) {
+    const provider = String(m.provider || '').trim().toLowerCase().slice(0, 40);
+    const modelId = String(m.id || '').trim().slice(0, 120);
+    if (!provider || !modelId) continue;
+    const info = await db.prepare(`
+      INSERT OR IGNORE INTO llm_models (provider, model_id, label, enabled, source, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'discovered', ?, ?)
+    `).bind(
+      provider,
+      modelId,
+      String(m.label || modelId).trim().slice(0, 160),
+      cfg.autoEnableNew ? 1 : 0,
+      now,
+      now
+    ).run();
+    added += Number(info?.meta?.changes || 0);
+  }
+  if (added > 0) {
+    await db.prepare("INSERT INTO app_config (key, value) VALUES ('llm_catalog_updated_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(new Date().toISOString()).run();
+  }
+  const payload = await buildLlmCatalogPayload(db, { adminView: true });
+  return { added, ...payload };
 }
 
 async function upsertOAuthUser(db, { provider, providerUserId, email, name, avatarUrl }) {
@@ -620,11 +796,25 @@ export function createWorkerHandler(deps = {}) {
         const adminEmailSet = new Set(
           String(env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
         );
+        const admin = await checkIsAdmin(user);
         return jsonResp({
           ok: true,
           user: await getUserById(db, user.id, adminEmailSet),
-          updateInfo: await buildUpdateInfo(body.appVersion || '0.0.0')
+          updateInfo: await buildUpdateInfo(body.appVersion || '0.0.0'),
+          // Admin-curated LLM catalog: admins get every entry with toggle state,
+          // users get only the enabled models (server-side filtered).
+          llmModels: await buildLlmCatalogPayload(db, { adminView: admin.ok })
         });
+      }
+
+      // Desktop LLM catalog fetch — same shape as the heartbeat piggyback so the
+      // Rust client uses one parser for both. Users receive enabled models only.
+      if (method === 'GET' && pathname === '/api/desktop/llm-models') {
+        const user = await getAuthUser();
+        if (!user) return jsonResp({ error: 'Invalid or expired session token' }, 401);
+        if (user.status === 'blocked') return jsonResp({ error: 'Account blocked by administrator' }, 403);
+        const admin = await checkIsAdmin(user);
+        return jsonResp({ llmModels: await buildLlmCatalogPayload(db, { adminView: admin.ok }) });
       }
 
       if (method === 'GET' && pathname === '/api/desktop/updates') {
@@ -769,6 +959,35 @@ export function createWorkerHandler(deps = {}) {
               userName: r.user_name || '', userProvider: r.user_provider || ''
             }))
           });
+        }
+
+        // ── Admin-curated LLM model catalog ──────────────────────────────
+        if (method === 'GET' && pathname === '/api/admin/llm-models') {
+          return jsonResp({ llmModels: await buildLlmCatalogPayload(db, { adminView: true }) });
+        }
+        if (method === 'PUT' && pathname === '/api/admin/llm-models') {
+          const body = await request.json().catch(() => ({}));
+          const hasModels = Array.isArray(body.models);
+          const hasRemove = Array.isArray(body.remove);
+          const hasPolicy = typeof body.autoEnableNew === 'boolean';
+          if (!hasModels && !hasRemove && !hasPolicy) {
+            return jsonResp({ error: 'Provide "models" array, "remove" array, and/or "autoEnableNew" boolean.' }, 400);
+          }
+          const llmModels = await saveLlmCatalog(db, {
+            models: hasModels ? body.models.slice(0, 400) : [],
+            remove: hasRemove ? body.remove.slice(0, 400) : [],
+            autoEnableNew: hasPolicy ? body.autoEnableNew : null
+          });
+          return jsonResp({ llmModels });
+        }
+        if (method === 'POST' && pathname === '/api/admin/llm-models/discovered') {
+          const body = await request.json().catch(() => ({}));
+          if (!Array.isArray(body.models) || body.models.length === 0) {
+            return jsonResp({ error: 'Provide a non-empty "models" array.' }, 400);
+          }
+          const result = await addDiscoveredLlmModels(db, body.models.slice(0, 400));
+          const { added, adminView, autoEnableNew, updatedAt, models } = result;
+          return jsonResp({ added, llmModels: { adminView, autoEnableNew, updatedAt, models } });
         }
 
         if (method === 'PUT' && pathname === '/api/admin/config') {
