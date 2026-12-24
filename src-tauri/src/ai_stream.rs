@@ -664,7 +664,7 @@ impl AiOrchestrator {
         let mut raw_reasoning = String::new();
         let mut streamed_len = 0usize;
         let mut is_reasoning_active = false;
-        let mut think_state = 0u8; // 0 = before/none, 
+        let mut think_state = 0u8; // 0 = before/none, 1 = inside
         let mut think_search_from = 0usize;
         let mut visible_start = 0usize;
 
