@@ -652,7 +652,6 @@
     <div class="top-actions">
       <button class="top-btn" onclick="openAccountModal()" title="Your account & password">👤 Account</button>
       <button class="top-btn" onclick="openMobileModal()" title="View live answers on your phone">📱 Phone</button>
-      <button class="top-btn" onclick="toggleOverlayWin()" id="overlayToggleTopBtn">👁️ Show/Hide</button>
       <button class="top-btn" onclick="invoke('minimize_to_logo')" title="Minimize to logo (Alt+D)">↑</button>
       <button class="top-btn close-red" onclick="invoke('close_app')" title="Close App">✕</button>
     </div>
@@ -2687,10 +2686,6 @@ function answerPendingFromControl() {
   }).catch(() => {});
 }
 
-function toggleOverlayWin() {
-  invoke('toggle_overlay').catch(() => {});
-}
-
 // ── Docs (Resume & Study Notes Knowledge Base) ──
 let lastDocData = { resumes: [], refs: [] };
 const ragProgressState = {
@@ -3516,10 +3511,6 @@ async function initControl() {
   await listen('pending-cleared', () => { $('livePendingBox').style.display = 'none'; });
   await listen('pending-rejected', () => { $('livePendingBox').style.display = 'none'; });
   await listen('ai-status', (e) => setStatus(String(e.payload || '')));
-  await listen('overlay-visibility-changed', (e) => {
-    const vis = !!e.payload?.visible;
-    $('overlayToggleTopBtn').textContent = vis ? '👁️ Visible' : '👁️ Hidden';
-  });
   await listen('mobile-clients-changed', (e) => {
     const cnt = e.payload?.count || 0;
     $('mobileClientsBadge').textContent = `${cnt} connected`;
