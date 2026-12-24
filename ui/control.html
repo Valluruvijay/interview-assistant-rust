@@ -1056,6 +1056,25 @@
           <div style="font-size:12px; font-weight:700; color:var(--text2); text-transform:uppercase; letter-spacing:.06em;">Speech-to-Text Engines</div>
           <div class="choice-grid" id="adminSttGrid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr));"></div>
         </div>
+        <div class="col" style="gap:8px; margin-top:8px; padding-top:10px; border-top:1px solid var(--border);">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <div style="font-size:12px; font-weight:700; color:var(--text2); text-transform:uppercase; letter-spacing:.06em;">AI Models — per-model user visibility</div>
+            <button type="button" class="btn btn-sm" id="adminModelSyncBtn" onclick="adminSyncLiveModels()" title="Fetch the newest model lists from your connected providers">🔄 Sync Latest Models</button>
+          </div>
+          <div style="font-size:10.5px; color:var(--text3); line-height:1.5;">
+            Models toggled ON appear in every user's dropdown; OFF hides them completely.
+            “Sync” discovers new models from providers you added keys for and follows the auto-enable policy below.
+            <span id="llmCatalogStamp" style="display:block; margin-top:2px; color:var(--text3);">Catalog not synced yet.</span>
+          </div>
+          <label class="toggle-row" style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:6px 10px; font-size:11.5px;">
+            <span>⚡ Auto-enable newly discovered models for users</span>
+            <span class="switch">
+              <input type="checkbox" id="llmAutoEnableToggle" onchange="onToggleLlmAutoEnable(this.checked)">
+              <span class="slider"></span>
+            </span>
+          </label>
+          <div id="adminModelGrid" class="col" style="gap:8px; max-height:340px; overflow-y:auto;"></div>
+        </div>
       </div>
 
       <div class="card">
@@ -1599,6 +1618,66 @@ const PROVIDERS = {
   }
 };
 
+// ── Admin-curated LLM catalog (synced from the auth portal) ────────────────
+const PROVIDER_DISPLAY_NAMES = {
+  chatgpt: 'OpenAI ChatGPT',
+  gemini: 'Google Gemini',
+  gemini2: 'Google Gemini 2',
+  deepseek: 'DeepSeek',
+  sarvam: 'Sarvam AI',
+  cerebras: 'Cerebras',
+  groq: 'Groq'
+};
+
+function providerDisplayName(prov) {
+  return PROVIDER_DISPLAY_NAMES[prov] || prov;
+}
+
+function llmCatalogEntries(s) {
+  const cat = s && s.llm_catalog;
+  return Array.isArray(cat) && cat.length ? cat : null;
+}
+
+function builtinCatalogEntries() {
+  const out = [];
+  Object.entries(PROVIDERS).forEach(([prov, cfg]) => {
+    cfg.models.forEach(m => out.push({ provider: prov, id: m.id, label: m.label, enabled: true, source: 'builtin' }));
+  });
+  return out;
+}
+
+/** Full list the admin edits (cached catalog, or builtins before first sync). */
+function adminCatalogList() {
+  const cat = llmCatalogEntries(settings);
+  return cat ? cat.map(e => ({ ...e })) : builtinCatalogEntries();
+}
+
+/** What a given viewer may pick for one provider: catalog-aware, with builtin fallback. */
+function modelsForProviderView(prov, s) {
+  const cat = llmCatalogEntries(s);
+  const fallback = (PROVIDERS[prov] || PROVIDERS.chatgpt).models
+    .map(m => ({ provider: prov, id: m.id, label: m.label, enabled: true, source: 'builtin' }));
+  if (!cat) return fallback;
+  const isAdmin = !!(s && s.is_admin);
+  const mine = cat.filter(e => e.provider === prov);
+  const visible = isAdmin ? mine : mine.filter(e => e.enabled !== false);
+  return visible.length ? visible : fallback;
+}
+
+/** Flat list of models a non-admin user may select (all enabled providers). */
+function visibleUserModels(s) {
+  const cat = llmCatalogEntries(s);
+  if (cat) {
+    return cat.filter(e => e.enabled !== false && isProviderEnabled(e.provider, s));
+  }
+  const out = [];
+  Object.entries(PROVIDERS).forEach(([prov, cfg]) => {
+    if (!isProviderEnabled(prov, s)) return;
+    cfg.models.forEach(m => out.push({ provider: prov, id: m.id, label: m.label, enabled: true, source: 'builtin' }));
+  });
+  return out;
+}
+
 const TECH_CATEGORIES = {
   "Languages": ["Java", "Python", "JavaScript", "TypeScript", "Rust", "Go", "C++", "C#", "SQL"],
   "Backend & APIs": ["Spring Boot", "Node.js", "FastAPI", "Django", "Express", "GraphQL", "gRPC", "Microservices"],
@@ -1962,6 +2041,173 @@ function renderAdminModelControls(s) {
     `;
     sttGrid.appendChild(btn);
   });
+
+  renderAdminModelCatalog(s);
+}
+
+// ── Per-model admin catalog grid (ON/OFF per model, sync, auto-enable) ─────
+function renderAdminModelCatalog(s) {
+  const grid = $('adminModelGrid');
+  if (!grid) return;
+  const isAdmin = !!(s && s.is_admin);
+  grid.innerHTML = '';
+
+  const entries = (s && s.llm_catalog && s.llm_catalog.length)
+    ? s.llm_catalog
+    : builtinCatalogEntries();
+
+  // Group by provider: known providers in PROVIDERS order first, then extras.
+  const order = Object.keys(PROVIDERS);
+  const providers = [...order];
+  entries.forEach(e => {
+    if (!providers.includes(e.provider)) providers.push(e.provider);
+  });
+
+  providers.forEach(prov => {
+    const models = entries.filter(e => e.provider === prov);
+    if (!models.length) return;
+
+    const group = document.createElement('div');
+    group.style.cssText = 'border:1px solid var(--border); border-radius:10px; padding:8px 10px; background:var(--bg2, rgba(255,255,255,0.02));';
+
+    const head = document.createElement('div');
+    head.style.cssText = 'display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;';
+    const onCount = models.filter(m => m.enabled !== false).length;
+    head.innerHTML = `
+      <span style="font-size:11.5px; font-weight:700; color:var(--text2);">${esc(providerDisplayName(prov))}</span>
+      <span style="font-size:10px; color:var(--text3);">${onCount}/${models.length} visible to users</span>
+    `;
+    group.appendChild(head);
+
+    models.forEach(m => {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 0; border-top:1px solid var(--border);';
+
+      const info = document.createElement('div');
+      info.style.cssText = 'min-width:0; flex:1;';
+      const labelSpan = document.createElement('div');
+      labelSpan.style.cssText = 'font-size:11.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
+      labelSpan.title = m.label || m.id;
+      labelSpan.textContent = m.label || m.id;
+      const idSpan = document.createElement('div');
+      idSpan.style.cssText = 'font-size:9.5px; color:var(--text3); font-family:monospace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
+      idSpan.textContent = `${m.id}${m.source && m.source !== 'builtin' ? ' · ' + m.source : ''}`;
+      info.appendChild(labelSpan);
+      info.appendChild(idSpan);
+      row.appendChild(info);
+
+      const controls = document.createElement('div');
+      controls.style.cssText = 'display:flex; align-items:center; gap:6px; flex-shrink:0;';
+
+      const state = document.createElement('span');
+      state.style.cssText = 'font-size:9.5px; font-weight:700; ' + (m.enabled !== false ? 'color:#34d399;' : 'color:#f87171;');
+      state.textContent = m.enabled !== false ? 'ON' : 'OFF';
+      controls.appendChild(state);
+
+      const switchLabel = document.createElement('label');
+      switchLabel.className = 'switch';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = m.enabled !== false;
+      cb.disabled = !isAdmin;
+      cb.onchange = () => toggleAdminModel(prov, m.id);
+      const slider = document.createElement('span');
+      slider.className = 'slider';
+      switchLabel.appendChild(cb);
+      switchLabel.appendChild(slider);
+      controls.appendChild(switchLabel);
+
+      if (isAdmin && m.source && m.source !== 'builtin') {
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'btn btn-sm btn-danger';
+        rm.style.cssText = 'padding:2px 7px; font-size:10px;';
+        rm.title = 'Remove this model from the catalog';
+        rm.textContent = '✕';
+        rm.onclick = () => removeAdminModel(prov, m.id);
+        controls.appendChild(rm);
+      }
+
+      row.appendChild(controls);
+      group.appendChild(row);
+    });
+    grid.appendChild(group);
+  });
+
+  const autoTgl = $('llmAutoEnableToggle');
+  if (autoTgl) autoTgl.checked = (s && s.llm_auto_enable_new) !== false;
+  const stamp = $('llmCatalogStamp');
+  if (stamp) {
+    stamp.textContent = (s && s.llm_catalog_updated_at)
+      ? `Catalog synced ${new Date(s.llm_catalog_updated_at).toLocaleString()}`
+      : 'Catalog not synced yet — builtins shown; syncs automatically when online.';
+  }
+}
+
+function applyCatalogResult(res) {
+  if (!res || !res.llmModels || !Array.isArray(res.llmModels.models)) return;
+  settings.llm_catalog = res.llmModels.models;
+  if (res.llmModels.updatedAt) settings.llm_catalog_updated_at = res.llmModels.updatedAt;
+  settings.llm_auto_enable_new = res.llmModels.autoEnableNew !== false;
+  syncUiFromSettings(settings);
+}
+
+async function toggleAdminModel(provider, id) {
+  if (!settings || !settings.is_admin) { setStatus('Admins only.'); return; }
+  const list = adminCatalogList();
+  const hit = list.find(e => e.provider === provider && e.id === id);
+  if (!hit) return;
+  hit.enabled = hit.enabled === false;
+  const next = hit.enabled;
+  try {
+    const res = await invoke('admin_save_llm_catalog', { models: list });
+    applyCatalogResult(res);
+    setStatus(`${next ? '🟢 Enabled' : '🔴 Disabled'} "${id}" for all users`);
+  } catch (e) {
+    setStatus('⚠ Catalog save failed: ' + e);
+    syncUiFromSettings(settings);
+  }
+}
+
+async function removeAdminModel(provider, id) {
+  if (!settings || !settings.is_admin) { setStatus('Admins only.'); return; }
+  try {
+    const res = await invoke('admin_save_llm_catalog', {
+      models: [],
+      remove: [{ provider, id }]
+    });
+    applyCatalogResult(res);
+    setStatus(`🗑 Removed "${id}" from the catalog`);
+  } catch (e) {
+    setStatus('⚠ Catalog remove failed: ' + e);
+  }
+}
+
+async function onToggleLlmAutoEnable(v) {
+  if (!settings || !settings.is_admin) { setStatus('Admins only.'); return; }
+  try {
+    const res = await invoke('admin_save_llm_catalog', { models: [], autoEnableNew: v });
+    applyCatalogResult(res);
+    setStatus(v ? '⚡ New discovered models will be visible to users' : '🔒 New discovered models will stay hidden until you enable them');
+  } catch (e) {
+    setStatus('⚠ Save failed: ' + e);
+  }
+}
+
+async function adminSyncLiveModels() {
+  if (!settings || !settings.is_admin) { setStatus('Admins only.'); return; }
+  const btn = $('adminModelSyncBtn');
+  const prevLabel = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Syncing…'; }
+  try {
+    const res = await invoke('admin_sync_live_models');
+    applyCatalogResult(res);
+    setStatus(res?.message || 'Model catalog synced.');
+  } catch (e) {
+    setStatus('⚠ Sync failed: ' + e);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prevLabel || '🔄 Sync Latest Models'; }
+  }
 }
 
 function toggleAdminProvider(prov) {
@@ -2057,14 +2303,14 @@ function populateSimpleModelSelect() {
   const sel = $('simpleModelSelect');
   if (!sel) return;
   sel.innerHTML = '';
-  Object.entries(PROVIDERS).forEach(([prov, cfg]) => {
-    if (!isProviderEnabled(prov, settings)) return;
-    cfg.models.forEach(m => {
-      const opt = document.createElement('option');
-      opt.value = m.id;
-      opt.textContent = m.label;
-      sel.appendChild(opt);
-    });
+  // Admin-curated catalog first; falls back to the builtin list until the
+  // first portal sync lands (offline installs keep working).
+  const entries = visibleUserModels(settings);
+  entries.forEach(e => {
+    const opt = document.createElement('option');
+    opt.value = e.id;
+    opt.textContent = e.label || e.id;
+    sel.appendChild(opt);
   });
   // Set current value
   const currentProv = settings.provider === 'zai' ? 'cerebras' : (settings.provider || 'chatgpt');
@@ -2090,17 +2336,21 @@ function renderProviderSection(prov) {
 
   const sel = $('aiModelSelect');
   sel.innerHTML = '';
-  cfg.models.forEach(m => {
+  // Admin sees every catalog model (including disabled ones); the builtin
+  // list is the fallback before the first portal sync.
+  const catalogModels = modelsForProviderView(prov, settings);
+  catalogModels.forEach(m => {
     const opt = document.createElement('option');
     opt.value = m.id;
-    opt.textContent = m.label;
+    const offSuffix = (settings.is_admin && m.enabled === false) ? ' (off for users)' : '';
+    opt.textContent = (m.label || m.id) + offSuffix;
     sel.appendChild(opt);
   });
   const savedModel = settings[prov + 'Model'];
-  if (savedModel && cfg.models.some(m => m.id === savedModel)) {
+  if (savedModel && catalogModels.some(m => m.id === savedModel)) {
     sel.value = savedModel;
   } else {
-    sel.value = cfg.models[0].id;
+    sel.value = catalogModels[0].id;
   }
 
   $('activeModelPill').textContent = `${prov.toUpperCase()} · ${sel.value}`;
@@ -2115,18 +2365,18 @@ function syncPracticeProviderModels(prov, selectedModel) {
   const mSel = $('practiceModelSelect');
   if (!pSel || !mSel) return;
   pSel.value = prov;
-  const cfg = PROVIDERS[prov] || PROVIDERS.chatgpt;
+  const models = modelsForProviderView(prov, settings);
   mSel.innerHTML = '';
-  cfg.models.forEach(m => {
+  models.forEach(m => {
     const opt = document.createElement('option');
     opt.value = m.id;
-    opt.textContent = m.label;
+    opt.textContent = m.label || m.id;
     mSel.appendChild(opt);
   });
   const candidate = selectedModel || settings[prov + 'Model'];
-  mSel.value = (candidate && cfg.models.some(m => m.id === candidate))
+  mSel.value = (candidate && models.some(m => m.id === candidate))
     ? candidate
-    : cfg.models[0].id;
+    : models[0].id;
 }
 
 function handlePracticeProviderChange(prov) {
@@ -2168,11 +2418,18 @@ function saveAiModel() {
 
 function saveSimpleModel() {
   const model = $('simpleModelSelect').value;
-  // Find which provider this model belongs to
+  // Find which provider this model belongs to (catalog first, builtins second)
   let prov = null;
-  Object.entries(PROVIDERS).forEach(([p, cfg]) => {
-    if (cfg.models.some(m => m.id === model)) prov = p;
-  });
+  const cat = llmCatalogEntries(settings);
+  if (cat) {
+    const hit = cat.find(e => e.id === model && e.enabled !== false);
+    if (hit) prov = hit.provider;
+  }
+  if (!prov) {
+    Object.entries(PROVIDERS).forEach(([p, cfg]) => {
+      if (cfg.models.some(m => m.id === model)) prov = p;
+    });
+  }
   if (!prov) return;
   savePatch({ provider: prov, [prov + 'Model']: model });
   setStatus(`Model updated: ${model}`);
@@ -2959,6 +3216,10 @@ async function initControl() {
   const s = await invoke('get_settings');
   syncUiFromSettings(s);
   checkDesktopHeartbeat();
+  // Pull the admin-curated model catalog right away (users see only the
+  // models the admin enabled; refreshes again on every heartbeat and
+  // whenever connectivity returns).
+  invoke('refresh_llm_catalog').catch(() => {});
   if (!desktopHeartbeatTimer) {
     // Keep admin "Online Now (10m)" status accurate while the app stays open.
     desktopHeartbeatTimer = setInterval(() => {
@@ -2971,7 +3232,10 @@ async function initControl() {
 
   await listen('updater-status', (e) => applyUpdaterBanner(e.payload));
   setTimeout(() => checkAndDownloadUpdate(), 3000);
-  window.addEventListener('online', () => checkAndDownloadUpdate());
+  window.addEventListener('online', () => {
+    checkAndDownloadUpdate();
+    invoke('refresh_llm_catalog').catch(() => {});
+  });
   if (!autoUpdateTimer) {
     autoUpdateTimer = setInterval(() => checkAndDownloadUpdate(), 1800000);
   }
