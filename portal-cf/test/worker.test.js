@@ -34,7 +34,7 @@ function createMockAssets() {
   return {
     async fetch(req) {
       const u = new URL(req.url);
-      const fp = path.join(pubDir, u.pathname.replace(/^\/\+/, ''));
+      const fp = path.join(pubDir, u.pathname.replace(/^\/+/, ''));
       if (!fs.existsSync(fp)) return new Response('Not found', { status: 404 });
       const ct = fp.endsWith('.html') ? 'text/html; charset=utf-8' : 'image/png';
       return new Response(fs.readFileSync(fp), { status: 200, headers: { 'Content-Type': ct } });
