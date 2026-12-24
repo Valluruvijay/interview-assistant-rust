@@ -21,6 +21,31 @@
     --danger: #ef4444;
     --warn: #f59e0b;
     --info: #38bdf8;
+    --app-font-size: 13px;
+  }
+  body.theme-midnight {
+    --bg: #020409;
+    --bg2: #05080f;
+    --card: #0a0e18;
+    --card2: #0f1524;
+    --border: rgba(255, 255, 255, 0.08);
+    --text: #f8fafc;
+    --text2: #cbd5e1;
+    --text3: #94a3b8;
+  }
+  body.theme-light {
+    --bg: #f1f5f9;
+    --bg2: #ffffff;
+    --card: #ffffff;
+    --card2: #e2e8f0;
+    --border: rgba(15, 23, 42, 0.14);
+    --border-strong: rgba(4, 120, 87, 0.38);
+    --accent: #047857;
+    --accent-dark: #065f46;
+    --accent2: #059669;
+    --text: #0f172a;
+    --text2: #334155;
+    --text3: #475569;
   }
   html, body {
     width: 100%;
@@ -29,9 +54,44 @@
     background: var(--bg);
     color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    font-size: 13px;
+    font-size: var(--app-font-size, 13px);
     line-height: 1.48;
   }
+  .aw-preview-wrap {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 8px;
+    background: repeating-linear-gradient(45deg, rgba(148,163,184,0.08) 0 8px, rgba(15,23,42,0.04) 8px 16px);
+  }
+  .aw-preview {
+    border-radius: 10px;
+    border: 1px solid rgba(29, 158, 117, 0.38);
+    overflow: hidden;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    transition: background 0.15s ease, color 0.15s ease, opacity 0.12s ease;
+  }
+  .aw-prev-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 9px;
+    font-size: 10.5px;
+    font-weight: 700;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .aw-prev-body { padding: 8px 9px; display: flex; flex-direction: column; gap: 6px; }
+  .aw-prev-q {
+    border-radius: 7px;
+    padding: 5px 8px;
+    font-weight: 600;
+    border-left: 2px solid #10b981;
+  }
+  .aw-prev-a {
+    border-radius: 7px;
+    padding: 6px 8px;
+    line-height: 1.42;
+  }
+  .aw-prev-a ul { padding-left: 16px; margin-top: 3px; }
   .shell {
     display: flex;
     flex-direction: column;
@@ -689,8 +749,8 @@
   </div>
 
   <!-- Account Modal (opened from top-bar 👤 Account button) -->
-  <div id="accountModal" style="display:none; position:fixed; inset:44px 0 0 0; z-index:900; background:rgba(8,12,19,0.97); padding:12px; flex-direction:column; align-items:center; justify-content:flex-start; gap:10px; overflow:auto;" onclick="if(event.target===this) closeAccountModal()">
-    <div style="width:100%; max-width:420px; display:flex; flex-direction:column; gap:10px;">
+  <div id="accountModal" style="display:none; position:fixed; inset:44px 0 0 0; z-index:900; background:var(--bg); padding:12px; flex-direction:column; align-items:center; justify-content:flex-start; gap:10px; overflow:auto;" onclick="if(event.target===this) closeAccountModal()">
+    <div style="width:100%; max-width:440px; display:flex; flex-direction:column; gap:10px;">
       <div style="display:flex; align-items:center; justify-content:space-between;">
         <div style="font-size:18px; font-weight:800;">👤 Your Account</div>
         <button class="btn btn-sm" onclick="closeAccountModal()">✕ Back</button>
@@ -708,6 +768,46 @@
         <div style="display:flex; gap:8px; margin-top:8px;">
           <button class="btn btn-sm" onclick="startDesktopOAuth('google')">Sign in with Google</button>
           <button class="btn btn-sm" style="background:#111827; color:#f8fafc; border-color:#334155;" onclick="startDesktopOAuth('github')">GitHub</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>🎨 Answer Window &amp; App Look</span>
+          <span class="badge">Live Preview</span>
+        </div>
+        <div class="theme-grid">
+          <div class="theme-card active" data-theme="dark" style="background:#0f172a; color:#f8fafc;" onclick="selectTheme('dark')">🌙 Dark Glass</div>
+          <div class="theme-card" data-theme="midnight" style="background:#020617; color:#f8fafc;" onclick="selectTheme('midnight')">🌑 Pure Black</div>
+          <div class="theme-card" data-theme="light" style="background:#f8fafc; color:#090d16;" onclick="selectTheme('light')">☀️ Crisp Light</div>
+        </div>
+        <div class="row">
+          <div class="col">
+            <label class="lbl">Transparency: <span id="appOpacityLbl">92%</span></label>
+            <input type="range" id="appOpacitySlider" min="20" max="100" value="92" oninput="changeAppOpacity(this.value)">
+          </div>
+          <div class="col">
+            <label class="lbl">Text Size: <span id="appFontLbl">13 px</span></label>
+            <input type="range" id="appFontSlider" min="11" max="20" value="13" oninput="changeAppFontSize(this.value)">
+          </div>
+        </div>
+        <div class="aw-preview-wrap">
+          <div class="aw-preview" id="answerWindowPreview">
+            <div class="aw-prev-bar" id="awPreviewBar">
+              <span>Talently AI</span>
+              <span style="color:#10b981; font-size:9.5px; font-weight:700;">● Live · 09:42</span>
+            </div>
+            <div class="aw-prev-body" id="awPreviewBody">
+              <div class="aw-prev-q" id="awPreviewQ">How do you handle high-traffic API limits?</div>
+              <div class="aw-prev-a" id="awPreviewA">
+                <strong>Sample Answer</strong>
+                <ul>
+                  <li>Cache hot reads and batch upstream calls.</li>
+                  <li>Use exponential backoff with jitter on 429s.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -760,7 +860,7 @@
     <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live', this)">▶ Interview</button>
     <button class="tab-btn" id="tabBtnPractice" onclick="switchTab('practice', this)">🎯 Practice Studio</button>
     <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)" style="display:none;">🤖 AI Models &amp; STT</button>
-    <button class="tab-btn" id="tabBtnLook" onclick="switchTab('look', this)">🎨 Look &amp; History</button>
+    <button class="tab-btn" id="tabBtnLook" onclick="switchTab('look', this)">📚 History &amp; Phone</button>
     <button class="tab-btn" id="tabBtnAnalytics" onclick="switchTab('analytics', this)">📊 Analytics</button>
   </div>
 
@@ -1304,42 +1404,9 @@
     </div>
 
     <!-- ══════════════════════════════════════════════════════════════════ -->
-    <!-- TAB 3: 🎨 LOOK & HISTORY (Visuals + Stealth + Phone + Sessions)   -->
+    <!-- TAB 3: 📚 HISTORY & PHONE (Second Screen + Sessions + Shortcuts)   -->
     <!-- ══════════════════════════════════════════════════════════════════ -->
     <div class="tab-pane" id="tab-look">
-      <div class="card">
-        <div class="card-title">
-          <span>🎨 Answer Window Appearance &amp; Stealth</span>
-          <span class="badge">Screen-Share Safe</span>
-        </div>
-        <div class="theme-grid">
-          <div class="theme-card active" data-theme="dark" style="background:#0f172a; color:#f8fafc;" onclick="selectTheme('dark')">🌙 Dark Glass</div>
-          <div class="theme-card" data-theme="midnight" style="background:#020617; color:#f8fafc;" onclick="selectTheme('midnight')">🌑 Pure Black</div>
-          <div class="theme-card" data-theme="light" style="background:#f8fafc; color:#090d16;" onclick="selectTheme('light')">☀️ Crisp Light</div>
-        </div>
-        <div class="row">
-          <div class="col">
-            <label class="lbl">Transparency: <span id="appOpacityLbl">92%</span></label>
-            <input type="range" id="appOpacitySlider" min="20" max="100" value="92" oninput="changeAppOpacity(this.value)">
-          </div>
-          <div class="col">
-            <label class="lbl">Text Size: <span id="appFontLbl">13 px</span></label>
-            <input type="range" id="appFontSlider" min="11" max="20" value="13" oninput="changeAppFontSize(this.value)">
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">
-          <span>👤 Account</span>
-          <span class="badge" id="accountStatusBadge">Sign-In Required</span>
-        </div>
-        <div class="row" id="accountSignedInRow" style="display:none; justify-content:space-between; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:7px 10px;">
-          <span id="accountUserLbl" style="font-size:11.5px; color:#6ee7b7;">Signed in</span>
-          <button type="button" class="btn btn-sm btn-danger" onclick="logoutDesktop()">Sign Out</button>
-        </div>
-      </div>
-
       <div class="card">
         <div class="card-title">
           <span>📱 Second Screen (Phone) &amp; Past Interviews</span>
@@ -1955,17 +2022,18 @@ function syncUiFromSettings(s) {
   $('ragEnabledToggle').checked = s.ragEnabled !== false;
   $('ragVectorsToggle').checked = s.ragUseAiEmbeddings !== false;
 
-  // Appearance
+  // Appearance (applied to BOTH Control App and Answer Window preview + Overlay)
   const theme = s.theme || 'dark';
+  const opPct = Math.round((s.opacity ?? 0.92) * 100);
+  const fs = Number(s.fontSize ?? 13);
   document.querySelectorAll('.theme-card').forEach(c => {
     c.classList.toggle('active', c.getAttribute('data-theme') === theme);
   });
-  const opPct = Math.round((s.opacity ?? 0.92) * 100);
-  $('appOpacitySlider').value = opPct;
-  $('appOpacityLbl').textContent = opPct + '%';
-  const fs = s.fontSize ?? 13;
-  $('appFontSlider').value = fs;
-  $('appFontLbl').textContent = fs + ' px';
+  if ($('appOpacitySlider')) $('appOpacitySlider').value = opPct;
+  if ($('appOpacityLbl')) $('appOpacityLbl').textContent = opPct + '%';
+  if ($('appFontSlider')) $('appFontSlider').value = fs;
+  if ($('appFontLbl')) $('appFontLbl').textContent = fs + ' px';
+  applyAppearanceToApp(theme, opPct / 100, fs);
   syncAuthGateUi(s);
 
   updateReadinessPills(s);
@@ -2994,19 +3062,54 @@ setupDropZone('refDropZone', async (name, b64) => {
   }
 });
 
-// ── Look & Displays ──
+// ── Appearance (Account & App + Live Answer Window Preview) ──
+let currentLookState = { theme: 'dark', opacity: 0.92, fontSize: 13 };
+function applyAppearanceToApp(theme, opacity, fontSize) {
+  const t = ['dark', 'midnight', 'light'].includes(theme) ? theme : 'dark';
+  const op = Math.max(0.2, Math.min(1, Number(opacity ?? 0.92)));
+  const fs = Math.max(11, Math.min(20, Number(fontSize ?? 13)));
+  currentLookState = { theme: t, opacity: op, fontSize: fs };
+
+  document.body.classList.remove('theme-dark', 'theme-midnight', 'theme-light');
+  document.body.classList.add('theme-' + t);
+  document.documentElement.style.setProperty('--app-font-size', fs + 'px');
+
+  const prev = $('answerWindowPreview');
+  if (!prev) return;
+  const palettes = {
+    dark: { bg: 'rgba(11,15,23,0.92)', bar: 'rgba(16,22,34,0.96)', card: 'rgba(20,28,42,0.88)', q: 'rgba(29,158,117,0.14)', text: '#f1f5f9', border: 'rgba(29,158,117,0.38)' },
+    midnight: { bg: 'rgba(2,4,9,0.96)', bar: 'rgba(5,8,15,0.98)', card: 'rgba(10,14,24,0.94)', q: 'rgba(16,185,129,0.12)', text: '#f8fafc', border: 'rgba(16,185,129,0.28)' },
+    light: { bg: 'rgba(248,250,252,0.95)', bar: 'rgba(241,245,249,0.98)', card: 'rgba(255,255,255,0.94)', q: 'rgba(16,185,129,0.14)', text: '#090d16', border: 'rgba(15,110,86,0.36)' }
+  };
+  const pal = palettes[t];
+  prev.style.opacity = String(op);
+  prev.style.background = pal.bg;
+  prev.style.color = pal.text;
+  prev.style.borderColor = pal.border;
+  prev.style.fontSize = fs + 'px';
+  if ($('awPreviewBar')) $('awPreviewBar').style.background = pal.bar;
+  if ($('awPreviewQ')) $('awPreviewQ').style.background = pal.q;
+  if ($('awPreviewA')) $('awPreviewA').style.background = pal.card;
+}
+
 function selectTheme(theme) {
+  document.querySelectorAll('.theme-card').forEach(c => {
+    c.classList.toggle('active', c.getAttribute('data-theme') === theme);
+  });
+  applyAppearanceToApp(theme, currentLookState.opacity, currentLookState.fontSize);
   savePatch({ theme });
 }
 let appOpTimer = null;
 function changeAppOpacity(val) {
   $('appOpacityLbl').textContent = val + '%';
+  applyAppearanceToApp(currentLookState.theme, Number(val) / 100, currentLookState.fontSize);
   clearTimeout(appOpTimer);
   appOpTimer = setTimeout(() => savePatch({ opacity: Number(val) / 100 }), 80);
 }
 let appFsTimer = null;
 function changeAppFontSize(val) {
   $('appFontLbl').textContent = val + ' px';
+  applyAppearanceToApp(currentLookState.theme, currentLookState.opacity, Number(val));
   clearTimeout(appFsTimer);
   appFsTimer = setTimeout(() => savePatch({ fontSize: Number(val) }), 80);
 }
@@ -3024,15 +3127,10 @@ function syncAuthGateUi(s) {
   const lockEl = $('authLockOverlay');
   if (lockEl) lockEl.style.display = (portalUrl && !hasTok) ? 'flex' : 'none';
   if ($('accountStatusBadge')) {
+    const provLbl = s.authUserProvider === 'github' ? 'GitHub' : (s.authUserProvider === 'email' ? 'Email' : 'Gmail');
     $('accountStatusBadge').textContent = hasTok
-      ? `Signed in (${s.authUserProvider === 'github' ? 'GitHub' : 'Gmail'})`
+      ? `Signed in (${provLbl})`
       : 'Sign-In Required';
-  }
-  if ($('accountSignedInRow')) {
-    $('accountSignedInRow').style.display = hasTok ? 'flex' : 'none';
-    if (hasTok) {
-      $('accountUserLbl').textContent = `${s.authUserEmail || s.authUserName || 'Account'} (${s.authUserProvider || 'oauth'})`;
-    }
   }
   if (typeof loadAccountInfo === 'function') loadAccountInfo();
 }
@@ -4163,9 +4261,9 @@ async function loadAccountInfo() {
     if (hasTok && (name || email)) {
       $('accountName').textContent = name || 'Account';
       $('accountEmail').textContent = email || 'No email on file';
-      $('accountProvider').textContent = 'Provider: ' + (provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google (Gmail)' : (provider || 'OAuth'));
+      $('accountProvider').textContent = 'Provider: ' + (provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google (Gmail)' : (provider === 'email' ? 'Email / Password' : (provider || 'OAuth')));
       $('accountAvatar').textContent = (name || email || '?').charAt(0).toUpperCase();
-      $('accountStatusBadge').textContent = 'Signed in (' + (provider === 'github' ? 'GitHub' : 'Gmail') + ')';
+      $('accountStatusBadge').textContent = 'Signed in (' + (provider === 'github' ? 'GitHub' : (provider === 'email' ? 'Email' : 'Gmail')) + ')';
       $('accountStatusBadge').style.color = '#86efac';
     } else {
       $('accountName').textContent = 'Guest';

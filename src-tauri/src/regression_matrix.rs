@@ -1732,6 +1732,11 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(!ov_html.contains("closeAppFromOverlay"));
     assert!(!ctrl_html.contains("Hidden on Screen Share"));
     assert!(!ctrl_html.contains("overlayToggleTopBtn"));
+    assert!(!ctrl_html.contains("Answer Window Appearance &amp; Stealth"));
+    assert_eq!(ctrl_html.matches("id=\"accountStatusBadge\"").count(), 1);
+    assert!(ctrl_html.contains("id=\"answerWindowPreview\""));
+    assert!(ctrl_html.contains("body.theme-light"));
+    assert!(ctrl_html.contains("body.theme-midnight"));
 
     // Verify Customer OAuth Login Gate, Heartbeat & Portal Files
     assert!(ctrl_html.contains("id=\"authLockOverlay\""));
