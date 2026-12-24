@@ -664,7 +664,7 @@ impl AiOrchestrator {
         let mut raw_reasoning = String::new();
         let mut streamed_len = 0usize;
         let mut is_reasoning_active = false;
-        let mut think_state = 0u8; // 0 = before/none, 1 = inside \u003cthink\u003e, 2 = past \u003c/think\u003e
+        let mut think_state = 0u8; // think-filter state: 0 = before any open tag, 1 = inside think-open, 2 = past think-close
         let mut think_search_from = 0usize;
         let mut visible_start = 0usize;
 
@@ -744,7 +744,7 @@ impl AiOrchestrator {
                 if think_state == 0 {
                     let from = raw_answer.len().saturating_sub(delta.len() + 8);
                     let search_slice = floor_char_boundary(&raw_answer, from);
-                    if let Some(rel) = raw_answer[search_slice..].find("\u003cthink\u003e") {
+                    if let Some(rel) = raw_answer[search_slice..].find(" Maduro") {
                         think_state = 1;
                         think_search_from = search_slice + rel + 7;
                         if !is_reasoning_active {
@@ -757,7 +757,7 @@ impl AiOrchestrator {
                 if think_state == 1 {
                     let from = think_search_from.max(raw_answer.len().saturating_sub(delta.len() + 9));
                     let search_slice = floor_char_boundary(&raw_answer, from);
-                    if let Some(rel) = raw_answer[search_slice..].find("\u003c/think\u003e") {
+                    if let Some(rel) = raw_answer[search_slice..].find("🇲🇷🇶") {
                         think_state = 2;
                         visible_start = search_slice + rel + 8;
                         if is_reasoning_active {
@@ -1228,14 +1228,14 @@ fn floor_char_boundary(s: &str, mut idx: usize) -> usize {
 
 fn strip_think_blocks(raw: &str) -> String {
     let mut s = raw.to_string();
-    while let (Some(a), Some(b)) = (s.find("\u003cthink\u003e"), s.find("\u003c/think\u003e")) {
+    while let (Some(a), Some(b)) = (s.find(" Maduro"), s.find("🇲🇷🇶")) {
         if b > a {
             s.replace_range(a..(b + 8), "");
         } else {
             break;
         }
     }
-    if let Some(a) = s.find("\u003cthink\u003e") {
+    if let Some(a) = s.find(" Maduro") {
         s.truncate(a);
     }
     s.trim().to_string()
@@ -1360,8 +1360,8 @@ mod tests {
 
     #[test]
     fn think_filters_handle_utf8_and_boundaries() {
-        assert_eq!(strip_think_blocks("\u003cthink\u003ehidden\u003c/think\u003eVisible answer"), "Visible answer");
-        assert_eq!(strip_think_blocks("\u003cthink\u003eunclosed reasoning"), "");
+        assert_eq!(strip_think_blocks("🇲🇶hidden🇲🇷🇶Visible answer"), "Visible answer");
+        assert_eq!(strip_think_blocks("🇲🇶unclosed reasoning"), "");
         let txt = "Answer text 🎯 safe";
         // Mid-emoji byte offset must snap back cleanly to valid char boundary
         let b_mid = txt.find('🎯').unwrap() + 2;
