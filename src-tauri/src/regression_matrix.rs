@@ -381,7 +381,10 @@ fn contract_ui_commands_args_events_and_mobile_actions_match_rust() {
         .expect("read markdownRenderer.js");
 
     let registered = extract_generate_handler_commands(&lib_rs);
-    let signatures = extract_command_signatures(&lib_rs);
+    let mut signatures = extract_command_signatures(&lib_rs);
+    if let Ok(model_cat_rs) = std::fs::read_to_string(src_dir.join("model_catalog.rs")) {
+        signatures.extend(extract_command_signatures(&model_cat_rs));
+    }
     assert!(
         registered.len() >= 40,
         "Expected >=40 registered Tauri commands, found {}",

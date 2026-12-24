@@ -17,12 +17,12 @@ const MAX_CONTEXT_CHARS: usize = 7500;
 const MIN_LEXICAL_BM25_THRESHOLD: f32 = 0.85;
 const MIN_VECTOR_COS_THRESHOLD: f32 = 0.36;
 const LOCAL_EMBED_BATCH_SIZE: usize = 32;
-/// Concurrent embedding workers used while indexing (ONNX Runtime sessions are
-/// thread-safe for parallel `Run` calls; MiniLM-L6 quantized scales ~linearly here).
-const INDEX_EMBED_WORKERS_MAX: usize = 4;
+/// `fastembed 8.0` requires `&mut self` for `TextEmbedding::embed`, so indexing
+/// shares a single `Mutex<TextEmbedding>` handle without duplicating ONNX weights in RAM.
+const INDEX_EMBED_WORKERS_MAX: usize = 1;
 
 static INDEX_JOB_GEN: AtomicU64 = AtomicU64::new(0);
-static LOCAL_EMBEDDER: OnceLock<RwLock<Option<(PathBuf, Arc<TextEmbedding>)>>> = OnceLock::new();
+static LOCAL_EMBEDDER: OnceLock<RwLock<Option<(PathBuf, Arc<Mutex<TextEmbedding>>)>>> = OnceLock::new();
 static SHARED_ORT_ENV: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
 
 /// Returns the single process-wide ONNX Runtime Environment shared by FastEmbed RAG and Vision ONNX.
@@ -41,7 +41,7 @@ pub fn cancel_active_indexing() {
     INDEX_JOB_GEN.fetch_add(1, Ordering::SeqCst);
 }
 
-fn local_embedder_slot() -> &'static RwLock<Option<(PathBuf, Arc<TextEmbedding>)>> {
+fn local_embedder_slot() -> &'static RwLock<Option<(PathBuf, Arc<Mutex<TextEmbedding>>)>> {
     LOCAL_EMBEDDER.get_or_init(|| RwLock::new(None))
 }
 
@@ -67,11 +67,11 @@ fn is_local_embedder_loaded(app_data_dir: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Loads (or lazily initializes) the FastEmbed model and returns a cheap `Arc` handle.
-/// The ONNX session itself runs OUTSIDE any lock, so concurrent query embedding and
-/// parallel indexing batches can share one session safely (ORT sessions are Send+Sync).
-fn load_local_embedder(cache_dir: &Path) -> Result<Arc<TextEmbedding>, String> {
-    // Fast path: model already initialized for this cache dir -> clone Arc, drop guard, run unlocked.
+/// Loads (or lazily initializes) the FastEmbed model and returns a cheap `Arc<Mutex<...>>` handle.
+/// Initialization runs under the outer write lock; inference runs under the inner `Mutex` so
+/// `is_local_embedder_loaded` stays non-blocking and `fastembed 8.0`'s `&mut self` requirement is satisfied.
+fn load_local_embedder(cache_dir: &Path) -> Result<Arc<Mutex<TextEmbedding>>, String> {
+    // Fast path: model already initialized for this cache dir -> clone Arc, drop guard.
     if let Ok(guard) = local_embedder_slot().read() {
         if let Some((loaded_dir, model)) = guard.as_ref() {
             if loaded_dir == cache_dir {
@@ -97,7 +97,7 @@ fn load_local_embedder(cache_dir: &Path) -> Result<Arc<TextEmbedding>, String> {
     }
     let model =
         TextEmbedding::try_new(opts).map_err(|e| format!("Local FastEmbed init failed: {e}"))?;
-    let model = Arc::new(model);
+    let model = Arc::new(Mutex::new(model));
     *guard = Some((cache_dir.to_path_buf(), Arc::clone(&model)));
     Ok(model)
 }
@@ -152,7 +152,10 @@ fn embed_local_blocking(app_data_dir: &Path, texts: &[String]) -> Result<Vec<Vec
         .iter()
         .map(|t| t.chars().take(2400).collect())
         .collect();
-    let raw_vecs = model
+    let mut guard = model
+        .lock()
+        .map_err(|_| "Local embedder mutex poisoned".to_string())?;
+    let raw_vecs = guard
         .embed(clipped, Some(LOCAL_EMBED_BATCH_SIZE))
         .map_err(|e| format!("Local FastEmbed error: {e}"))?;
     Ok(raw_vecs.into_iter().map(l2_normalize).collect())
