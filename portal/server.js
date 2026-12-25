@@ -627,15 +627,20 @@ function createPortalServer(options = {}) {
         const body = await readJsonBody(req);
         const updated = db.recordDesktopHeartbeat(user.id, body.appVersion || '', body.os || '');
         const admin = checkIsAdmin(req, updated);
+        const quota = db.getUserQuota(user.id, admin.ok);
         return sendJson(res, 200, {
           ok: true,
           user: updated,
           updateInfo: buildUpdateInfo(body.appVersion || '0.0.0'),
-          quota: db.getUserQuota(user.id, admin.ok),
+          quota,
           cloudKeys: getCloudKeysSummary(options.env || process.env),
           // Admin-curated LLM catalog: admins get every entry with toggle state,
-          // users get only enabled models backed by a configured cloud key.
-          llmModels: db.buildLlmCatalogPayload({ adminView: admin.ok, cloudProviders: getCloudKeysSummary(options.env || process.env).providers })
+          // users get only enabled models backed by a configured cloud key and matching their tier.
+          llmModels: db.buildLlmCatalogPayload({
+            adminView: admin.ok,
+            cloudProviders: getCloudKeysSummary(options.env || process.env).providers,
+            userTier: admin.ok ? null : (quota.isPaid ? 'paid' : 'free')
+          })
         });
       }
 
@@ -645,14 +650,12 @@ function createPortalServer(options = {}) {
         if (!user) return sendJson(res, 401, { error: 'Invalid or expired session token', code: 'UNAUTHORIZED' });
         if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator', code: 'BLOCKED' });
         const admin = checkIsAdmin(req, user);
-        if (!admin.ok) {
-          const quota = db.getUserQuota(user.id, false);
-          if (quota.exhausted) {
-            const msg = quota.isPaid
-              ? `Your ${quota.planName} plan balance is used up (0:00 remaining).`
-              : 'Daily 10-minute free limit reached for today. Resets at 00:00 UTC.';
-            return sendJson(res, 402, { error: msg, code: 'QUOTA_EXHAUSTED', quota });
-          }
+        const quota = admin.ok ? null : db.getUserQuota(user.id, false);
+        if (!admin.ok && quota.exhausted) {
+          const msg = quota.isPaid
+            ? `Your ${quota.planName} plan balance is used up (0:00 remaining).`
+            : 'Daily 10-minute free limit reached for today. Resets at 00:00 UTC.';
+          return sendJson(res, 402, { error: msg, code: 'QUOTA_EXHAUSTED', quota });
         }
         const reqBody = await readJsonBody(req, 4 * 1024 * 1024);
         const provider = String(reqBody.provider || '').trim().toLowerCase();
@@ -666,8 +669,11 @@ function createPortalServer(options = {}) {
         if (!LLM_PROVIDER_ENV_KEY[provider]) {
           return sendJson(res, 400, { error: `Unsupported provider: ${provider}`, code: 'UNSUPPORTED_PROVIDER' });
         }
-        if (!admin.ok && !db.isModelEnabled(provider, model)) {
-          return sendJson(res, 403, { error: `Model "${model}" is not enabled by the administrator.`, code: 'MODEL_DISABLED' });
+        if (!admin.ok) {
+          const access = db.checkModelAccess(provider, model, Boolean(quota && quota.isPaid));
+          if (!access.ok) {
+            return sendJson(res, access.status || 403, { error: access.error, code: access.code });
+          }
         }
         const spec = buildUpstreamLlmSpec(provider, model, { responsesApi, stream }, options.env || process.env);
         if (spec.error) {
@@ -725,7 +731,14 @@ function createPortalServer(options = {}) {
         if (!user) return sendJson(res, 401, { error: 'Invalid or expired session token' });
         if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator' });
         const admin = checkIsAdmin(req, user);
-        return sendJson(res, 200, { llmModels: db.buildLlmCatalogPayload({ adminView: admin.ok, cloudProviders: getCloudKeysSummary(options.env || process.env).providers }) });
+        const userTier = admin.ok ? null : (db.getUserQuota(user.id, false).isPaid ? 'paid' : 'free');
+        return sendJson(res, 200, {
+          llmModels: db.buildLlmCatalogPayload({
+            adminView: admin.ok,
+            cloudProviders: getCloudKeysSummary(options.env || process.env).providers,
+            userTier
+          })
+        });
       }
 
       if (method === 'GET' && pathname === '/api/desktop/updates') {

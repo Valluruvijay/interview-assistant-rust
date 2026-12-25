@@ -200,7 +200,11 @@ impl Default for AppSettings {
     }
 }
 
-/// One entry of the admin-curated LLM catalog (provider + model id + visibility).
+fn default_tier_all() -> String {
+    "all".to_string()
+}
+
+/// One entry of the admin-curated LLM catalog (provider + model id + visibility + tier lock).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LlmCatalogEntry {
@@ -212,6 +216,8 @@ pub struct LlmCatalogEntry {
     pub label: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    #[serde(default = "default_tier_all")]
+    pub tier_access: String,
     #[serde(default)]
     pub source: String,
 }

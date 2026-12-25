@@ -307,6 +307,7 @@ pub async fn discover_live_models(http: &reqwest::Client, settings: &AppSettings
                     label: id.clone(),
                     id,
                     enabled: true,
+                    tier_access: "all".to_string(),
                     source: "discovered".to_string(),
                 })
                 .collect::<Vec<_>>()
@@ -337,6 +338,7 @@ pub fn merge_discovered_local(
             id: d.id.clone(),
             label: if d.label.is_empty() { d.id.clone() } else { d.label.clone() },
             enabled: auto_enable_new,
+            tier_access: if d.tier_access.is_empty() { "all".to_string() } else { d.tier_access.clone() },
             source: "discovered".to_string(),
         });
     }
@@ -470,11 +472,22 @@ pub async fn admin_save_llm_catalog(
                 {
                     hit.label = if m.label.is_empty() { hit.label.clone() } else { m.label.clone() };
                     hit.enabled = m.enabled;
+                    let tier = m.tier_access.trim().to_ascii_lowercase();
+                    hit.tier_access = match tier.as_str() {
+                        "paid" | "free" => tier,
+                        _ => "all".to_string(),
+                    };
                     if hit.source != "builtin" && !m.source.is_empty() {
                         hit.source = m.source.clone();
                     }
                 } else {
-                    merged.push(m.clone());
+                    let mut entry = m.clone();
+                    let tier = entry.tier_access.trim().to_ascii_lowercase();
+                    entry.tier_access = match tier.as_str() {
+                        "paid" | "free" => tier,
+                        _ => "all".to_string(),
+                    };
+                    merged.push(entry);
                 }
             }
             merged.retain(|e| {
@@ -557,6 +570,7 @@ mod tests {
             id: id.to_string(),
             label: id.to_string(),
             enabled,
+            tier_access: "all".to_string(),
             source: "builtin".to_string(),
         }
     }
@@ -583,6 +597,21 @@ mod tests {
         assert!(!parsed.auto_enable_new);
         assert_eq!(parsed.models.len(), 1);
         assert_eq!(parsed.models[0].id, "llama-4");
+        assert_eq!(parsed.models[0].tier_access, "all");
+
+        let tier_json = json!({
+            "provider": "chatgpt",
+            "id": "gpt-6-luna",
+            "label": "Talently Pro Brain",
+            "enabled": true,
+            "tierAccess": "paid",
+            "source": "builtin"
+        });
+        let tier_entry: LlmCatalogEntry = serde_json::from_value(tier_json).expect("tierEntry parses");
+        assert_eq!(tier_entry.label, "Talently Pro Brain");
+        assert_eq!(tier_entry.tier_access, "paid");
+        let rt = serde_json::to_value(&tier_entry).unwrap();
+        assert_eq!(rt.get("tierAccess"), Some(&json!("paid")));
 
         assert!(parse_catalog_value(Some(&json!({ "models": [] }))).is_none());
         assert!(parse_catalog_value(None).is_none());

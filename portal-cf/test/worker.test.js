@@ -652,3 +652,111 @@ test('Cloudflare Worker cloud AI/STT relays enforce auth, blocked, quota, and ad
   lastUpstreamWs.emitMessage('{"channel":{}}');
   assert.deepEqual(lastPair[1].sent, ['{"channel":{}}']);
 });
+
+test('Cloudflare Worker model relabeling and Free/Paid tier locking', async () => {
+  const seenCalls = [];
+  const worker = createWorkerHandler({
+    fetch: async (targetUrl, opts = {}) => {
+      seenCalls.push({ url: String(targetUrl), headers: opts.headers || {} });
+      return new Response('data: {"ok":true}\n\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8' }
+      });
+    }
+  });
+  const env = {
+    DB: createMockD1(),
+    ASSETS: createMockAssets(),
+    BASE_URL: 'https://talently.example.workers.dev',
+    SESSION_SECRET: 'cf-tier-lock-secret',
+    ADMIN_EMAILS: 'boss@gmail.com',
+    GEMINI_API_KEY: 'gm-tier-secret'
+  };
+
+  await env.DB.prepare("INSERT INTO users (id, provider, provider_user_id, email, name, avatar_url, status, first_login_at, last_login_at, login_count) VALUES ('free1','email','free1@x.com','free1@x.com','Free','','active','2026-01-01','2026-01-01',1)").run();
+  await env.DB.prepare("INSERT INTO users (id, provider, provider_user_id, email, name, avatar_url, status, first_login_at, last_login_at, login_count) VALUES ('paid1','email','paid1@x.com','paid1@x.com','Paid','','active','2026-01-01','2026-01-01',1)").run();
+  await env.DB.prepare("INSERT INTO users (id, provider, provider_user_id, email, name, avatar_url, status, first_login_at, last_login_at, login_count) VALUES ('adm','google','g-adm','boss@gmail.com','Boss','','active','2026-01-01','2026-01-01',1)").run();
+  await env.DB.prepare("INSERT INTO user_plans (user_id, plan_id, purchased_seconds, used_seconds, purchased_at, updated_at) VALUES ('paid1','pro',25200,0,'2026-01-01','2026-01-01')").run();
+
+  const freeTok = await createJwt({ sub: 'free1', email: 'free1@x.com', provider: 'email' }, env.SESSION_SECRET, 300);
+  const paidTok = await createJwt({ sub: 'paid1', email: 'paid1@x.com', provider: 'email' }, env.SESSION_SECRET, 300);
+  const admTok = await createJwt({ sub: 'adm', email: 'boss@gmail.com', provider: 'google' }, env.SESSION_SECRET, 300);
+
+  // Admin relabels Gemini 3.5 Flash Lite -> "Starter Fast", locks 3.1 to Free Only, locks Gemini 4 Hydrogen to Paid Only
+  const putRes = await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/llm-models', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${admTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      models: [
+        { provider: 'gemini', id: 'gemini-3.5-flash-lite', label: 'Starter Fast', enabled: true, tierAccess: 'all' },
+        { provider: 'gemini', id: 'gemini-3.1-flash-lite', label: 'Free Starter', enabled: true, tierAccess: 'free' },
+        { provider: 'gemini2', id: 'gemini-4-hydrogen', label: 'Talently Pro Max', enabled: true, tierAccess: 'paid' }
+      ]
+    })
+  }), env);
+  assert.equal(putRes.status, 200);
+  const putJson = await putRes.json();
+  assert.equal(putJson.llmModels.models.find((m) => m.id === 'gemini-4-hydrogen').tierAccess, 'paid');
+  assert.equal(putJson.llmModels.models.find((m) => m.id === 'gemini-4-hydrogen').label, 'Talently Pro Max');
+
+  // Toggling enabled without passing tierAccess preserves existing tier lock
+  await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/llm-models', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${admTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ models: [{ provider: 'gemini2', id: 'gemini-4-hydrogen', enabled: true }] })
+  }), env);
+  const admCat = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/llm-models', {
+    headers: { Authorization: `Bearer ${admTok}` }
+  }), env)).json();
+  assert.equal(admCat.llmModels.models.find((m) => m.id === 'gemini-4-hydrogen').tierAccess, 'paid');
+
+  // Free user sees relabeled "all" + "free" models, NOT "paid"
+  const freeCat = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/llm-models', {
+    headers: { Authorization: `Bearer ${freeTok}` }
+  }), env)).json();
+  assert.equal(freeCat.llmModels.models.find((m) => m.provider === 'gemini' && m.id === 'gemini-3.5-flash-lite').label, 'Starter Fast');
+  assert.ok(freeCat.llmModels.models.some((m) => m.provider === 'gemini' && m.id === 'gemini-3.1-flash-lite'));
+  assert.ok(!freeCat.llmModels.models.some((m) => m.provider === 'gemini2' && m.id === 'gemini-4-hydrogen'));
+
+  // Paid user sees relabeled "all" + "paid" models, NOT "free"
+  const paidCat = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/llm-models', {
+    headers: { Authorization: `Bearer ${paidTok}` }
+  }), env)).json();
+  assert.equal(paidCat.llmModels.models.find((m) => m.provider === 'gemini2' && m.id === 'gemini-4-hydrogen').label, 'Talently Pro Max');
+  assert.ok(!paidCat.llmModels.models.some((m) => m.provider === 'gemini' && m.id === 'gemini-3.1-flash-lite'));
+
+  // Free user blocked from calling Paid-only model (403 PLAN_UPGRADE_REQUIRED)
+  const freePaidErr = await worker.fetch(new Request('https://talently.example.workers.dev/api/ai/stream', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${freeTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: 'gemini2', model: 'gemini-4-hydrogen', body: { contents: [] } })
+  }), env);
+  assert.equal(freePaidErr.status, 403);
+  assert.equal((await freePaidErr.json()).code, 'PLAN_UPGRADE_REQUIRED');
+  assert.equal(seenCalls.length, 0);
+
+  // Paid user blocked from calling Free-only model (403 MODEL_TIER_MISMATCH)
+  const paidFreeErr = await worker.fetch(new Request('https://talently.example.workers.dev/api/ai/stream', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${paidTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: 'gemini', model: 'gemini-3.1-flash-lite', body: { contents: [] } })
+  }), env);
+  assert.equal(paidFreeErr.status, 403);
+  assert.equal((await paidFreeErr.json()).code, 'MODEL_TIER_MISMATCH');
+  assert.equal(seenCalls.length, 0);
+
+  // Paid user succeeds on Paid-only model; Admin bypasses all tier locks
+  const paidOk = await worker.fetch(new Request('https://talently.example.workers.dev/api/ai/stream', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${paidTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: 'gemini2', model: 'gemini-4-hydrogen', body: { contents: [] } })
+  }), env);
+  assert.equal(paidOk.status, 200);
+  const admFreeOk = await worker.fetch(new Request('https://talently.example.workers.dev/api/ai/stream', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${admTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: 'gemini', model: 'gemini-3.1-flash-lite', body: { contents: [] } })
+  }), env);
+  assert.equal(admFreeOk.status, 200);
+  assert.equal(seenCalls.length, 2);
+});

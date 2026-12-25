@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS llm_models (
   model_id TEXT NOT NULL,
   label TEXT NOT NULL DEFAULT '',
   enabled INTEGER NOT NULL DEFAULT 1,
+  tier_access TEXT NOT NULL DEFAULT 'all',
   source TEXT NOT NULL DEFAULT 'builtin',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,

@@ -94,6 +94,7 @@ function createPortalDb(dbPath, defaults = {}) {
       model_id TEXT NOT NULL,
       label TEXT NOT NULL DEFAULT '',
       enabled INTEGER NOT NULL DEFAULT 1,
+      tier_access TEXT NOT NULL DEFAULT 'all',
       source TEXT NOT NULL DEFAULT 'builtin',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
@@ -148,13 +149,23 @@ function createPortalDb(dbPath, defaults = {}) {
   seedConfig.run('free_daily_seconds', String(defaults.freeDailySeconds || 600));
 
   // ── Admin-curated LLM model catalog ─────────────────────────────────────
+  function normalizeTierAccess(v) {
+    const s = String(v || '').trim().toLowerCase();
+    if (s === 'paid' || s === 'free') return s;
+    return 'all';
+  }
+
   function ensureLlmModelsSeeded() {
+    const cols = db.prepare('PRAGMA table_info(llm_models)').all().map((c) => c.name);
+    if (!cols.includes('tier_access')) {
+      db.exec("ALTER TABLE llm_models ADD COLUMN tier_access TEXT NOT NULL DEFAULT 'all';");
+    }
     const count = Number(db.prepare('SELECT COUNT(*) AS c FROM llm_models').get().c || 0);
     if (count > 0) return;
     const now = new Date().toISOString();
     const ins = db.prepare(`
-      INSERT OR IGNORE INTO llm_models (provider, model_id, label, enabled, source, created_at, updated_at)
-      VALUES (?, ?, ?, 1, 'builtin', ?, ?)
+      INSERT OR IGNORE INTO llm_models (provider, model_id, label, enabled, tier_access, source, created_at, updated_at)
+      VALUES (?, ?, ?, 1, 'all', 'builtin', ?, ?)
     `);
     for (const m of BUILTIN_LLM_MODELS) {
       ins.run(m.provider, m.id, m.label, now, now);
@@ -171,6 +182,7 @@ function createPortalDb(dbPath, defaults = {}) {
       modelId: r.model_id,
       label: r.label || r.model_id,
       enabled: Number(r.enabled) === 1,
+      tierAccess: normalizeTierAccess(r.tier_access),
       source: r.source || 'builtin',
       updatedAt: r.updated_at
     };
@@ -206,11 +218,12 @@ function createPortalDb(dbPath, defaults = {}) {
     ensureLlmModelsSeeded();
     const now = new Date().toISOString();
     const upsert = db.prepare(`
-      INSERT INTO llm_models (provider, model_id, label, enabled, source, created_at, updated_at)
-      VALUES (?, ?, ?, ?, 'custom', ?, ?)
+      INSERT INTO llm_models (provider, model_id, label, enabled, tier_access, source, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, 'custom', ?, ?)
       ON CONFLICT(provider, model_id) DO UPDATE SET
         label = CASE WHEN excluded.label != '' THEN excluded.label ELSE llm_models.label END,
         enabled = excluded.enabled,
+        tier_access = CASE WHEN ? = 1 THEN excluded.tier_access ELSE llm_models.tier_access END,
         source = CASE WHEN llm_models.source = 'builtin' THEN llm_models.source ELSE excluded.source END,
         updated_at = excluded.updated_at
     `);
@@ -219,13 +232,17 @@ function createPortalDb(dbPath, defaults = {}) {
       const provider = String(m.provider || '').trim().toLowerCase().slice(0, 40);
       const modelId = String(m.id || m.modelId || '').trim().slice(0, 120);
       if (!provider || !modelId) continue;
+      const hasTier = m.tierAccess !== undefined || m.tier_access !== undefined;
+      const tierAccess = normalizeTierAccess(m.tierAccess ?? m.tier_access);
       const info = upsert.run(
         provider,
         modelId,
         String(m.label || '').trim().slice(0, 160),
         m.enabled === false ? 0 : 1,
+        tierAccess,
         now,
-        now
+        now,
+        hasTier ? 1 : 0
       );
       changed += Number(info.changes || 0);
     }
@@ -285,15 +302,20 @@ function createPortalDb(dbPath, defaults = {}) {
    * its toggle state; regular users receive ONLY the enabled entries, so a
    * disabled model never even reaches a user's machine.
    */
-  function buildLlmCatalogPayload({ adminView, cloudProviders = null } = {}) {
+  function buildLlmCatalogPayload({ adminView, cloudProviders = null, userTier = null } = {}) {
     const all = listLlmModels();
     const cfg = getLlmCatalogConfig();
     const cloudSet = Array.isArray(cloudProviders) && cloudProviders.length > 0
       ? new Set(cloudProviders.map((p) => String(p).trim().toLowerCase()))
       : null;
+    const tierFilter = (!adminView && (userTier === 'free' || userTier === 'paid')) ? userTier : null;
     const models = adminView
       ? all
-      : all.filter((m) => m.enabled && (!cloudSet || cloudSet.has(String(m.provider || '').toLowerCase())));
+      : all.filter((m) => (
+        m.enabled
+        && (!cloudSet || cloudSet.has(String(m.provider || '').toLowerCase()))
+        && (!tierFilter || m.tierAccess === 'all' || m.tierAccess === tierFilter)
+      ));
     return {
       adminView: Boolean(adminView),
       autoEnableNew: cfg.autoEnableNew,
@@ -303,9 +325,28 @@ function createPortalDb(dbPath, defaults = {}) {
         id: m.modelId,
         label: m.label,
         enabled: adminView ? m.enabled : true,
+        tierAccess: m.tierAccess,
         source: m.source
       }))
     };
+  }
+
+  function checkModelAccess(provider, modelId, isPaid) {
+    ensureLlmModelsSeeded();
+    const m = String(modelId || '').trim();
+    const row = db.prepare('SELECT enabled, tier_access FROM llm_models WHERE provider = ? AND model_id = ? LIMIT 1')
+      .get(String(provider || '').trim().toLowerCase(), m);
+    if (!row || Number(row.enabled) !== 1) {
+      return { ok: false, status: 403, code: 'MODEL_DISABLED', error: `Model "${m}" is not enabled by the administrator.` };
+    }
+    const tier = normalizeTierAccess(row.tier_access);
+    if (tier === 'paid' && !isPaid) {
+      return { ok: false, status: 403, code: 'PLAN_UPGRADE_REQUIRED', error: `Model "${m}" requires a paid plan. Upgrade your plan to use it.` };
+    }
+    if (tier === 'free' && isPaid) {
+      return { ok: false, status: 403, code: 'MODEL_TIER_MISMATCH', error: `Model "${m}" is reserved for the Free tier.` };
+    }
+    return { ok: true, tier };
   }
 
   function isModelEnabled(provider, modelId) {
@@ -875,6 +916,7 @@ function createPortalDb(dbPath, defaults = {}) {
     saveLlmCatalog,
     addDiscoveredLlmModels,
     buildLlmCatalogPayload,
+    checkModelAccess,
     isModelEnabled,
     close: () => db.close()
   };

@@ -1160,14 +1160,14 @@
         </div>
         <div class="col" style="gap:8px; margin-top:8px; padding-top:10px; border-top:1px solid var(--border);">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-            <div style="font-size:12px; font-weight:700; color:var(--text2); text-transform:uppercase; letter-spacing:.06em;">AI Models — per-model user visibility</div>
+            <div style="font-size:12px; font-weight:700; color:var(--text2); text-transform:uppercase; letter-spacing:.06em;">AI Models — visibility, labels &amp; tier access</div>
             <div class="row" style="gap:6px;">
               <button type="button" class="btn btn-sm" id="adminModelSyncBtn" onclick="adminSyncLiveModels()" title="Fetch the newest model lists from your connected providers">🔄 Sync Latest Models</button>
-              <button type="button" class="btn btn-sm btn-primary" id="adminModelUpdateTopBtn" onclick="adminPushModelCatalog()" disabled title="Publish all ON/OFF changes to every user">🚀 Update All Users</button>
+              <button type="button" class="btn btn-sm btn-primary" id="adminModelUpdateTopBtn" onclick="adminPushModelCatalog()" disabled title="Publish all model label, tier, and ON/OFF changes to every user">🚀 Update All Users</button>
             </div>
           </div>
           <div style="font-size:10.5px; color:var(--text3); line-height:1.5;">
-            Toggle models ON/OFF below, then click <strong>Update All Users</strong> to publish your choices to everyone at once.
+            Rename display labels, set <strong>Free + Paid</strong> / <strong>Paid Only</strong> / <strong>Free Only</strong>, or toggle ON/OFF below, then click <strong>Update All Users</strong> to publish your choices to everyone at once.
             “Sync” discovers new models from providers you added keys for and follows the auto-enable policy below.
             <span id="llmCatalogStamp" style="display:block; margin-top:2px; color:var(--text3);">Catalog not synced yet.</span>
           </div>
@@ -1712,7 +1712,7 @@ function llmCatalogEntries(s) {
 function builtinCatalogEntries() {
   const out = [];
   Object.entries(PROVIDERS).forEach(([prov, cfg]) => {
-    cfg.models.forEach(m => out.push({ provider: prov, id: m.id, label: m.label, enabled: true, source: 'builtin' }));
+    cfg.models.forEach(m => out.push({ provider: prov, id: m.id, label: m.label, enabled: true, tierAccess: 'all', source: 'builtin' }));
   });
   return out;
 }
@@ -2120,8 +2120,8 @@ function renderAdminModelControls(s) {
   renderAdminModelCatalog(s);
 }
 
-// ── Per-model admin catalog grid (staged ON/OFF, Update All Users, sync) ───
-let adminModelDraft = new Map(); // "provider::id" -> desired boolean enabled
+// ── Per-model admin catalog grid (relabel, tier lock, ON/OFF, Update All Users) ──
+let adminModelDraft = new Map(); // "provider::id" -> { enabled?, label?, tierAccess? }
 let adminAutoEnableDraft = null; // null when unchanged, boolean when staged
 let adminCatalogSaving = false;
 
@@ -2129,9 +2129,47 @@ function adminDraftKey(provider, id) {
   return `${provider}::${id}`;
 }
 
+function normalizeTierAccess(v) {
+  const s = String(v || '').trim().toLowerCase();
+  if (s === 'paid' || s === 'free') return s;
+  return 'all';
+}
+
+function tierBadgeSuffix(tierAccess) {
+  const t = normalizeTierAccess(tierAccess);
+  if (t === 'paid') return ' · Paid Only';
+  if (t === 'free') return ' · Free Only';
+  return '';
+}
+
 function effectiveAdminEnabled(m) {
-  const k = adminDraftKey(m.provider, m.id);
-  return adminModelDraft.has(k) ? adminModelDraft.get(k) : (m.enabled !== false);
+  const d = adminModelDraft.get(adminDraftKey(m.provider, m.id));
+  return (d && d.enabled !== undefined) ? d.enabled : (m.enabled !== false);
+}
+
+function effectiveAdminLabel(m) {
+  const d = adminModelDraft.get(adminDraftKey(m.provider, m.id));
+  return (d && d.label !== undefined) ? d.label : (m.label || m.id);
+}
+
+function effectiveAdminTier(m) {
+  const d = adminModelDraft.get(adminDraftKey(m.provider, m.id));
+  return (d && d.tierAccess !== undefined) ? normalizeTierAccess(d.tierAccess) : normalizeTierAccess(m.tierAccess);
+}
+
+function applyTierSelectStyle(sel, tier) {
+  if (!sel) return;
+  const t = normalizeTierAccess(tier);
+  if (t === 'paid') {
+    sel.style.borderColor = 'rgba(245,158,11,0.55)';
+    sel.style.color = '#fcd34d';
+  } else if (t === 'free') {
+    sel.style.borderColor = 'rgba(16,185,129,0.55)';
+    sel.style.color = '#34d399';
+  } else {
+    sel.style.borderColor = 'var(--border)';
+    sel.style.color = 'var(--text2)';
+  }
 }
 
 function adminDraftCount() {
@@ -2196,7 +2234,7 @@ function renderAdminModelCatalog(s) {
     const onCount = models.filter(m => effectiveAdminEnabled(m)).length;
     head.innerHTML = `
       <span style="font-size:11.5px; font-weight:700; color:var(--text2);">${esc(providerDisplayName(prov))}</span>
-      <span style="font-size:10px; color:var(--text3);">${onCount}/${models.length} visible to users</span>
+      <span style="font-size:10px; color:var(--text3);">${onCount}/${models.length} enabled</span>
     `;
     group.appendChild(head);
 
@@ -2204,32 +2242,64 @@ function renderAdminModelCatalog(s) {
       const k = adminDraftKey(prov, m.id);
       const isDirty = adminModelDraft.has(k);
       const isOn = effectiveAdminEnabled(m);
+      const curLabel = effectiveAdminLabel(m);
+      const curTier = effectiveAdminTier(m);
 
       const row = document.createElement('div');
-      row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 0; border-top:1px solid var(--border);';
+      row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:6px 0; border-top:1px solid var(--border);';
 
       const info = document.createElement('div');
-      info.style.cssText = 'min-width:0; flex:1;';
-      const labelSpan = document.createElement('div');
-      labelSpan.style.cssText = 'font-size:11.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
-      labelSpan.title = m.label || m.id;
-      labelSpan.textContent = m.label || m.id;
+      info.style.cssText = 'min-width:170px; flex:1; display:flex; flex-direction:column; gap:3px;';
+      const labelInput = document.createElement('input');
+      labelInput.type = 'text';
+      labelInput.className = 'admin-model-label-input';
+      labelInput.maxLength = 120;
+      labelInput.value = curLabel;
+      labelInput.placeholder = m.id;
+      labelInput.title = `Display name shown to users (leave blank to reset to ${m.id})`;
+      labelInput.disabled = !isAdmin || adminCatalogSaving;
+      labelInput.style.cssText = 'width:100%; background:var(--bg); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:3px 7px; font-size:11.5px; font-weight:600; outline:none;';
+      labelInput.oninput = () => {
+        stageAdminModelChange(prov, m.id, { label: labelInput.value }, false);
+        const pb = row.querySelector('.admin-model-pending');
+        if (pb) pb.style.display = adminModelDraft.has(k) ? 'inline-block' : 'none';
+      };
+
       const idSpan = document.createElement('div');
       idSpan.style.cssText = 'font-size:9.5px; color:var(--text3); font-family:monospace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;';
       idSpan.textContent = `${m.id}${m.source && m.source !== 'builtin' ? ' · ' + m.source : ''}`;
-      info.appendChild(labelSpan);
+      info.appendChild(labelInput);
       info.appendChild(idSpan);
       row.appendChild(info);
 
       const controls = document.createElement('div');
-      controls.style.cssText = 'display:flex; align-items:center; gap:6px; flex-shrink:0;';
+      controls.style.cssText = 'display:flex; align-items:center; gap:6px; flex-shrink:0; flex-wrap:wrap;';
 
-      if (isDirty) {
-        const pendingBadge = document.createElement('span');
-        pendingBadge.style.cssText = 'font-size:9px; font-weight:700; color:#fcd34d; background:rgba(245,158,11,0.16); padding:1px 5px; border-radius:999px;';
-        pendingBadge.textContent = 'Pending';
-        controls.appendChild(pendingBadge);
-      }
+      const pendingBadge = document.createElement('span');
+      pendingBadge.className = 'admin-model-pending';
+      pendingBadge.style.cssText = `display:${isDirty ? 'inline-block' : 'none'}; font-size:9px; font-weight:700; color:#fcd34d; background:rgba(245,158,11,0.16); padding:1px 5px; border-radius:999px;`;
+      pendingBadge.textContent = 'Pending';
+      controls.appendChild(pendingBadge);
+
+      const tierSel = document.createElement('select');
+      tierSel.className = 'admin-model-tier-select';
+      tierSel.title = 'Choose which user tiers can access this model';
+      tierSel.disabled = !isAdmin || adminCatalogSaving;
+      tierSel.style.cssText = 'background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:2px 5px; font-size:10.5px; font-weight:600; cursor:pointer;';
+      [
+        { value: 'all', text: 'Free + Paid' },
+        { value: 'paid', text: 'Paid Only' },
+        { value: 'free', text: 'Free Only' }
+      ].forEach(optDef => {
+        const opt = document.createElement('option');
+        opt.value = optDef.value;
+        opt.textContent = optDef.text;
+        tierSel.appendChild(opt);
+      });
+      tierSel.value = curTier;
+      applyTierSelectStyle(tierSel, curTier);
+      tierSel.onchange = () => stageAdminModelChange(prov, m.id, { tierAccess: tierSel.value }, true);
+      controls.appendChild(tierSel);
 
       const state = document.createElement('span');
       state.style.cssText = 'font-size:9.5px; font-weight:700; ' + (isOn ? 'color:#34d399;' : 'color:#f87171;');
@@ -2290,26 +2360,50 @@ function applyCatalogResult(res) {
   syncUiFromSettings(settings);
 }
 
-function stageAdminModelToggle(provider, id, nextEnabled) {
+function stageAdminModelChange(provider, id, patch, rerender = true) {
   if (!settings || !settings.is_admin) { setStatus('Admins only.'); return; }
   const saved = adminCatalogList().find(e => e.provider === provider && e.id === id);
   const savedOn = saved ? (saved.enabled !== false) : true;
+  const savedLabel = saved ? (saved.label || saved.id) : id;
+  const savedTier = normalizeTierAccess(saved && saved.tierAccess);
+
   const k = adminDraftKey(provider, id);
-  if (nextEnabled === savedOn) {
-    adminModelDraft.delete(k);
-  } else {
-    adminModelDraft.set(k, nextEnabled);
+  const draft = { ...(adminModelDraft.get(k) || {}) };
+
+  if (patch.enabled !== undefined) {
+    if (patch.enabled === savedOn) delete draft.enabled;
+    else draft.enabled = !!patch.enabled;
   }
-  renderAdminModelCatalog(settings);
+  if (patch.label !== undefined) {
+    const clean = String(patch.label).trim() || id;
+    if (clean === savedLabel) delete draft.label;
+    else draft.label = String(patch.label);
+  }
+  if (patch.tierAccess !== undefined) {
+    const nextTier = normalizeTierAccess(patch.tierAccess);
+    if (nextTier === savedTier) delete draft.tierAccess;
+    else draft.tierAccess = nextTier;
+  }
+
+  if (Object.keys(draft).length === 0) adminModelDraft.delete(k);
+  else adminModelDraft.set(k, draft);
+
+  if (rerender) renderAdminModelCatalog(settings);
+  else syncAdminCatalogActionBar();
+
   const n = adminDraftCount();
   setStatus(n ? `${n} model change${n === 1 ? '' : 's'} staged — click "Update All Users" to publish.` : 'All changes match published catalog.');
+}
+
+function stageAdminModelToggle(provider, id, nextEnabled) {
+  stageAdminModelChange(provider, id, { enabled: nextEnabled }, true);
 }
 
 function discardAdminModelDraft() {
   adminModelDraft.clear();
   adminAutoEnableDraft = null;
   renderAdminModelCatalog(settings);
-  setStatus('Discarded unsaved model visibility changes.');
+  setStatus('Discarded unsaved model changes.');
 }
 
 async function adminPushModelCatalog() {
@@ -2318,7 +2412,11 @@ async function adminPushModelCatalog() {
 
   const list = adminCatalogList().map(e => {
     const k = adminDraftKey(e.provider, e.id);
-    return adminModelDraft.has(k) ? { ...e, enabled: adminModelDraft.get(k) } : e;
+    const d = adminModelDraft.get(k);
+    const baseLabel = String((d && d.label !== undefined) ? d.label : (e.label || e.id)).trim() || e.id;
+    const tierAccess = normalizeTierAccess((d && d.tierAccess !== undefined) ? d.tierAccess : e.tierAccess);
+    const enabled = (d && d.enabled !== undefined) ? d.enabled : (e.enabled !== false);
+    return { ...e, label: baseLabel, enabled, tierAccess };
   });
   const payload = { models: list };
   if (adminAutoEnableDraft !== null) {
@@ -2518,8 +2616,9 @@ function renderProviderSection(prov) {
   catalogModels.forEach(m => {
     const opt = document.createElement('option');
     opt.value = m.id;
+    const tierSuffix = settings.is_admin ? tierBadgeSuffix(m.tierAccess) : '';
     const offSuffix = (settings.is_admin && m.enabled === false) ? ' (off for users)' : '';
-    opt.textContent = (m.label || m.id) + offSuffix;
+    opt.textContent = (m.label || m.id) + tierSuffix + offSuffix;
     sel.appendChild(opt);
   });
   const savedModel = settings[prov + 'Model'];
@@ -2529,7 +2628,8 @@ function renderProviderSection(prov) {
     sel.value = catalogModels[0].id;
   }
 
-  $('activeModelPill').textContent = `${prov.toUpperCase()} · ${sel.value}`;
+  const chosenLabel = sel.selectedOptions?.[0]?.textContent || sel.value;
+  $('activeModelPill').textContent = `${prov.toUpperCase()} · ${chosenLabel}`;
   $('chatgptOptionsBox').style.display = prov === 'chatgpt' ? 'flex' : 'none';
   $('deepseekOptionsBox').style.display = prov === 'deepseek' ? 'flex' : 'none';
   $('reasoningEffortCol').style.display = prov === 'groq' ? 'none' : 'flex';

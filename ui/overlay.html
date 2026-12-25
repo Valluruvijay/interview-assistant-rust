@@ -913,7 +913,7 @@ function visibleOverlayModels(s) {
   const rows = isAdmin ? cat : cat.filter(e => e.enabled !== false && (!cloudFilter || cloudFilter.has(String(e.provider || '').toLowerCase())));
   return rows.map(e => {
     const val = `${e.provider}:${e.id}`;
-    return { value: val, label: labelMap.get(val) || e.label || e.id };
+    return { value: val, label: e.label || labelMap.get(val) || e.id };
   });
 }
 

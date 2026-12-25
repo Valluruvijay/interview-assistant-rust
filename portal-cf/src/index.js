@@ -72,13 +72,29 @@ function buildUpstreamLlmSpec(provider, model, { responsesApi = false, stream = 
   };
 }
 
-async function isModelEnabledForUser(db, provider, model) {
+function normalizeTierAccess(v) {
+  const s = String(v || '').trim().toLowerCase();
+  if (s === 'paid' || s === 'free') return s;
+  return 'all';
+}
+
+async function checkModelAccessForUser(db, provider, model, isPaid) {
   await ensureLlmCatalogReady(db);
   const p = String(provider || '').trim().toLowerCase();
   const m = String(model || '').trim();
-  const row = await db.prepare('SELECT enabled FROM llm_models WHERE provider = ? AND model_id = ? LIMIT 1')
+  const row = await db.prepare('SELECT enabled, tier_access FROM llm_models WHERE provider = ? AND model_id = ? LIMIT 1')
     .bind(p, m).first();
-  return Boolean(row && Number(row.enabled) === 1);
+  if (!row || Number(row.enabled) !== 1) {
+    return { ok: false, status: 403, code: 'MODEL_DISABLED', error: `Model "${m}" is not enabled by the administrator.` };
+  }
+  const tier = normalizeTierAccess(row.tier_access);
+  if (tier === 'paid' && !isPaid) {
+    return { ok: false, status: 403, code: 'PLAN_UPGRADE_REQUIRED', error: `Model "${m}" requires a paid plan. Upgrade your plan to use it.` };
+  }
+  if (tier === 'free' && isPaid) {
+    return { ok: false, status: 403, code: 'MODEL_TIER_MISMATCH', error: `Model "${m}" is reserved for the Free tier.` };
+  }
+  return { ok: true, tier };
 }
 
 function bytesToHex(bytes) {
@@ -586,6 +602,8 @@ async function getUserById(db, id, adminEmails = null) {
 
 // ── Admin-curated LLM model catalog ─────────────────────────────────────────
 // D1 only allows one statement per prepare(), so the ensure/seed steps are split.
+const llmTierMigratedDbs = new WeakSet();
+
 async function ensureLlmCatalogReady(db) {
   await db.prepare(`
     CREATE TABLE IF NOT EXISTS llm_models (
@@ -594,12 +612,19 @@ async function ensureLlmCatalogReady(db) {
       model_id TEXT NOT NULL,
       label TEXT NOT NULL DEFAULT '',
       enabled INTEGER NOT NULL DEFAULT 1,
+      tier_access TEXT NOT NULL DEFAULT 'all',
       source TEXT NOT NULL DEFAULT 'builtin',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       UNIQUE(provider, model_id)
     )
   `).run();
+  if (!llmTierMigratedDbs.has(db)) {
+    try {
+      await db.prepare("ALTER TABLE llm_models ADD COLUMN tier_access TEXT NOT NULL DEFAULT 'all'").run();
+    } catch (_) { /* column already exists */ }
+    llmTierMigratedDbs.add(db);
+  }
   await db.prepare("INSERT OR IGNORE INTO app_config (key, value) VALUES ('llm_auto_enable_new', 'true')").run();
   await db.prepare("INSERT OR IGNORE INTO app_config (key, value) VALUES ('llm_catalog_updated_at', '')").run();
   const row = await db.prepare('SELECT COUNT(*) AS c FROM llm_models').first();
@@ -607,8 +632,8 @@ async function ensureLlmCatalogReady(db) {
   const now = new Date().toISOString();
   for (const m of BUILTIN_LLM_MODELS) {
     await db.prepare(`
-      INSERT OR IGNORE INTO llm_models (provider, model_id, label, enabled, source, created_at, updated_at)
-      VALUES (?, ?, ?, 1, 'builtin', ?, ?)
+      INSERT OR IGNORE INTO llm_models (provider, model_id, label, enabled, tier_access, source, created_at, updated_at)
+      VALUES (?, ?, ?, 1, 'all', 'builtin', ?, ?)
     `).bind(m.provider, m.id, m.label, now, now).run();
   }
   await db.prepare("INSERT INTO app_config (key, value) VALUES ('llm_catalog_updated_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
@@ -621,6 +646,7 @@ function mapLlmModelRow(r) {
     id: r.model_id,
     label: r.label || r.model_id,
     enabled: Number(r.enabled) === 1,
+    tierAccess: normalizeTierAccess(r.tier_access),
     source: r.source || 'builtin'
   };
 }
@@ -637,7 +663,7 @@ async function getLlmCatalogConfig(db) {
   };
 }
 
-async function buildLlmCatalogPayload(db, { adminView, cloudProviders = null } = {}) {
+async function buildLlmCatalogPayload(db, { adminView, cloudProviders = null, userTier = null } = {}) {
   await ensureLlmCatalogReady(db);
   const { results } = await db.prepare('SELECT * FROM llm_models ORDER BY provider ASC, id ASC').all();
   const cfg = await getLlmCatalogConfig(db);
@@ -645,9 +671,14 @@ async function buildLlmCatalogPayload(db, { adminView, cloudProviders = null } =
   const cloudSet = Array.isArray(cloudProviders) && cloudProviders.length > 0
     ? new Set(cloudProviders.map((p) => String(p).trim().toLowerCase()))
     : null;
+  const tierFilter = (!adminView && (userTier === 'free' || userTier === 'paid')) ? userTier : null;
   const models = adminView
     ? all
-    : all.filter((m) => m.enabled && (!cloudSet || cloudSet.has(String(m.provider || '').toLowerCase())));
+    : all.filter((m) => (
+      m.enabled
+      && (!cloudSet || cloudSet.has(String(m.provider || '').toLowerCase()))
+      && (!tierFilter || m.tierAccess === 'all' || m.tierAccess === tierFilter)
+    ));
   return {
     adminView: Boolean(adminView),
     autoEnableNew: cfg.autoEnableNew,
@@ -657,6 +688,7 @@ async function buildLlmCatalogPayload(db, { adminView, cloudProviders = null } =
       id: m.id,
       label: m.label,
       enabled: adminView ? m.enabled : true,
+      tierAccess: m.tierAccess,
       source: m.source
     }))
   };
@@ -670,12 +702,15 @@ async function saveLlmCatalog(db, { models = [], remove = [], autoEnableNew = nu
     const provider = String(m.provider || '').trim().toLowerCase().slice(0, 40);
     const modelId = String(m.id || '').trim().slice(0, 120);
     if (!provider || !modelId) continue;
+    const hasTier = m.tierAccess !== undefined || m.tier_access !== undefined;
+    const tierAccess = normalizeTierAccess(m.tierAccess ?? m.tier_access);
     const info = await db.prepare(`
-      INSERT INTO llm_models (provider, model_id, label, enabled, source, created_at, updated_at)
-      VALUES (?, ?, ?, ?, 'custom', ?, ?)
+      INSERT INTO llm_models (provider, model_id, label, enabled, tier_access, source, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, 'custom', ?, ?)
       ON CONFLICT(provider, model_id) DO UPDATE SET
         label = CASE WHEN excluded.label != '' THEN excluded.label ELSE llm_models.label END,
         enabled = excluded.enabled,
+        tier_access = CASE WHEN ? = 1 THEN excluded.tier_access ELSE llm_models.tier_access END,
         source = CASE WHEN llm_models.source = 'builtin' THEN llm_models.source ELSE excluded.source END,
         updated_at = excluded.updated_at
     `).bind(
@@ -683,8 +718,10 @@ async function saveLlmCatalog(db, { models = [], remove = [], autoEnableNew = nu
       modelId,
       String(m.label || '').trim().slice(0, 160),
       m.enabled === false ? 0 : 1,
+      tierAccess,
       now,
-      now
+      now,
+      hasTier ? 1 : 0
     ).run();
     changed += Number(info?.meta?.changes || 0);
   }
@@ -1210,34 +1247,37 @@ export function createWorkerHandler(deps = {}) {
           String(env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
         );
         const admin = await checkIsAdmin(user);
+        const quota = await getUserQuota(db, user.id, admin.ok);
         return jsonResp({
           ok: true,
           user: await getUserById(db, user.id, adminEmailSet),
           updateInfo: await buildUpdateInfo(body.appVersion || '0.0.0'),
-          quota: await getUserQuota(db, user.id, admin.ok),
+          quota,
           cloudKeys: getCloudKeysSummary(env),
           // Admin-curated LLM catalog: admins get every entry with toggle state,
-          // users get only enabled models backed by a configured cloud key.
-          llmModels: await buildLlmCatalogPayload(db, { adminView: admin.ok, cloudProviders: getCloudKeysSummary(env).providers })
+          // users get only enabled models backed by a configured cloud key and matching their tier.
+          llmModels: await buildLlmCatalogPayload(db, {
+            adminView: admin.ok,
+            cloudProviders: getCloudKeysSummary(env).providers,
+            userTier: admin.ok ? null : (quota.isPaid ? 'paid' : 'free')
+          })
         });
       }
 
       // ── Cloud AI Streaming Relay (/api/ai/stream) ─────────────────────────
       // Automatic 3-step gate: (1) signed in & not blocked, (2) minutes left
-      // (unless admin), (3) requested model enabled by Admin (unless admin).
+      // (unless admin), (3) requested model enabled & tier-allowed by Admin.
       if (method === 'POST' && pathname === '/api/ai/stream') {
         const user = await getAuthUser();
         if (!user) return jsonResp({ error: 'Invalid or expired session token', code: 'UNAUTHORIZED' }, 401);
         if (user.status === 'blocked') return jsonResp({ error: 'Account blocked by administrator', code: 'BLOCKED' }, 403);
         const admin = await checkIsAdmin(user);
-        if (!admin.ok) {
-          const quota = await getUserQuota(db, user.id, false);
-          if (quota.exhausted) {
-            const msg = quota.isPaid
-              ? `Your ${quota.planName} plan balance is used up (0:00 remaining).`
-              : 'Daily 10-minute free limit reached for today. Resets at 00:00 UTC.';
-            return jsonResp({ error: msg, code: 'QUOTA_EXHAUSTED', quota }, 402);
-          }
+        const quota = admin.ok ? null : await getUserQuota(db, user.id, false);
+        if (!admin.ok && quota.exhausted) {
+          const msg = quota.isPaid
+            ? `Your ${quota.planName} plan balance is used up (0:00 remaining).`
+            : 'Daily 10-minute free limit reached for today. Resets at 00:00 UTC.';
+          return jsonResp({ error: msg, code: 'QUOTA_EXHAUSTED', quota }, 402);
         }
         const reqBody = await request.json().catch(() => null);
         if (!reqBody || typeof reqBody !== 'object') {
@@ -1255,12 +1295,9 @@ export function createWorkerHandler(deps = {}) {
           return jsonResp({ error: `Unsupported provider: ${provider}`, code: 'UNSUPPORTED_PROVIDER' }, 400);
         }
         if (!admin.ok) {
-          const allowed = await isModelEnabledForUser(db, provider, model);
-          if (!allowed) {
-            return jsonResp({
-              error: `Model "${model}" is not enabled by the administrator.`,
-              code: 'MODEL_DISABLED'
-            }, 403);
+          const access = await checkModelAccessForUser(db, provider, model, Boolean(quota && quota.isPaid));
+          if (!access.ok) {
+            return jsonResp({ error: access.error, code: access.code }, access.status || 403);
           }
         }
         const spec = buildUpstreamLlmSpec(provider, model, { responsesApi, stream }, env);
@@ -1372,7 +1409,14 @@ export function createWorkerHandler(deps = {}) {
         if (!user) return jsonResp({ error: 'Invalid or expired session token' }, 401);
         if (user.status === 'blocked') return jsonResp({ error: 'Account blocked by administrator' }, 403);
         const admin = await checkIsAdmin(user);
-        return jsonResp({ llmModels: await buildLlmCatalogPayload(db, { adminView: admin.ok, cloudProviders: getCloudKeysSummary(env).providers }) });
+        const userTier = admin.ok ? null : ((await getUserQuota(db, user.id, false)).isPaid ? 'paid' : 'free');
+        return jsonResp({
+          llmModels: await buildLlmCatalogPayload(db, {
+            adminView: admin.ok,
+            cloudProviders: getCloudKeysSummary(env).providers,
+            userTier
+          })
+        });
       }
 
       if (method === 'GET' && pathname === '/api/desktop/updates') {

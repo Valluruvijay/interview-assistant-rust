@@ -539,3 +539,96 @@ test('Portal /api/ai/stream relay enforces auth, quota, and admin model gates', 
     await portal.close();
   }
 });
+
+test('Portal model relabeling and Free/Paid tier locking', async () => {
+  const portal = createPortalServer({
+    dbPath: ':memory:',
+    baseUrl: 'http://127.0.0.1:0',
+    sessionSecret: 'portal-tier-lock-secret',
+    adminEmails: 'boss@gmail.com',
+    env: { GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsec', GEMINI_API_KEY: 'gm-node-tier-secret' },
+    exchangeGoogle: async () => ({
+      provider: 'google',
+      providerUserId: 'g-adm',
+      email: 'boss@gmail.com',
+      name: 'Boss',
+      avatarUrl: ''
+    }),
+    fetch: async () => new Response('data: {"ok":true}\n\n', {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8' }
+    })
+  });
+  await new Promise((resolve) => portal.server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${portal.server.address().port}`;
+  try {
+    const start = await fetch(`${base}/auth/google?flow=desktop&desktop_port=55991&desktop_state=s1`, { redirect: 'manual' });
+    const state = new URL(start.headers.get('location')).searchParams.get('state');
+    const cb = await fetch(`${base}/auth/google/callback?code=adm&state=${encodeURIComponent(state)}`, { redirect: 'manual' });
+    const admTok = new URL(cb.headers.get('location')).searchParams.get('token');
+
+    const suFree = await fetch(`${base}/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'FreeUser', email: 'f@example.com', password: 'Password123!' })
+    });
+    const freeCookie = suFree.headers.get('set-cookie').split(';')[0];
+
+    const suPaid = await fetch(`${base}/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'PaidUser', email: 'p@example.com', password: 'Password123!' })
+    });
+    const paidJson = await suPaid.json();
+    const paidCookie = suPaid.headers.get('set-cookie').split(';')[0];
+    await fetch(`${base}/api/admin/users/${paidJson.user.id}/plan`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${admTok}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ planId: 'standard', mode: 'set' })
+    });
+
+    await fetch(`${base}/api/admin/llm-models`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${admTok}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        models: [
+          { provider: 'gemini', id: 'gemini-3.5-flash-lite', label: 'Daily Fast', enabled: true, tierAccess: 'free' },
+          { provider: 'gemini2', id: 'gemini-4-hydrogen', label: 'Pro Brain', enabled: true, tierAccess: 'paid' }
+        ]
+      })
+    });
+
+    const freeCat = await (await fetch(`${base}/api/desktop/llm-models`, { headers: { Cookie: freeCookie } })).json();
+    assert.equal(freeCat.llmModels.models.find((m) => m.provider === 'gemini' && m.id === 'gemini-3.5-flash-lite').label, 'Daily Fast');
+    assert.ok(!freeCat.llmModels.models.some((m) => m.provider === 'gemini2' && m.id === 'gemini-4-hydrogen'));
+
+    const paidCat = await (await fetch(`${base}/api/desktop/llm-models`, { headers: { Cookie: paidCookie } })).json();
+    assert.equal(paidCat.llmModels.models.find((m) => m.provider === 'gemini2' && m.id === 'gemini-4-hydrogen').label, 'Pro Brain');
+    assert.ok(!paidCat.llmModels.models.some((m) => m.provider === 'gemini' && m.id === 'gemini-3.5-flash-lite'));
+
+    const blockedFree = await fetch(`${base}/api/ai/stream`, {
+      method: 'POST',
+      headers: { Cookie: freeCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'gemini2', model: 'gemini-4-hydrogen', body: {} })
+    });
+    assert.equal(blockedFree.status, 403);
+    assert.equal((await blockedFree.json()).code, 'PLAN_UPGRADE_REQUIRED');
+
+    const blockedPaid = await fetch(`${base}/api/ai/stream`, {
+      method: 'POST',
+      headers: { Cookie: paidCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'gemini', model: 'gemini-3.5-flash-lite', body: {} })
+    });
+    assert.equal(blockedPaid.status, 403);
+    assert.equal((await blockedPaid.json()).code, 'MODEL_TIER_MISMATCH');
+
+    const okPaid = await fetch(`${base}/api/ai/stream`, {
+      method: 'POST',
+      headers: { Cookie: paidCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'gemini2', model: 'gemini-4-hydrogen', body: {} })
+    });
+    assert.equal(okPaid.status, 200);
+  } finally {
+    await portal.close();
+  }
+});
