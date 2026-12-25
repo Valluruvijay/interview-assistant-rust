@@ -18,7 +18,8 @@ A **real-time interview copilot** that runs invisibly beside a video call:
 2. **Transcribes live** via streaming WebSocket STT (Gemini Transcribe Live 1/3.5/3.8 or Deepgram Nova-3).
 3. **Detects a finished question** using silence detection (default −45 dB for 700 ms), then auto-asks the AI.
 4. **Retrieves knowledge** from your uploaded resume/reference docs using a local Hybrid RAG
-   (SQLite FTS5 + BM25+ + offline FastEmbed vectors — no cloud embedding calls).
+   (SQLite FTS5 + BM25+ + offline FastEmbed vectors — no cloud embedding calls). Docs also sync
+   two-way to a personal **cloud vault** (Google Drive appDataFolder / GitHub private repo).
 5. **Streams answers** from 7 AI providers (ChatGPT/Gemini/DeepSeek/Sarvam/Cerebras/Groq) into an
    **overlay window that is excluded from screen capture** (invisible to Zoom/Meet/Teams).
 6. **Mirrors to your phone** over LAN (QR pairing, WebSocket remote control).
@@ -66,7 +67,7 @@ flowchart TB
     RAG --> AI
     AI -- "answer-chunk / answer-done events" --> OV
     AI -- "mirrored events" --> MOB
-    CTRL <-->|"86 Tauri commands"| CORE
+    CTRL <-->|"Tauri command IPC"| CORE
     OV <-->|"events + invoke"| CORE
     PHONE <-- "WebSocket" --> MOB
     MOB -- "scroll / ask / capture actions" --> OV
@@ -153,7 +154,7 @@ overlay flags (atomics), quota fields, screenshot sequence. Global singletons li
    follow-up + RAG evidence block + question; history = last 2 QA pairs (clipped 450/1100).
    Text-only providers get screenshots OCR'd first (Groq qwen / Gemini Flash).
 6. **Stream**: `execute_streaming_with_fallback()` tries the model chain with 4.5/8 s per-model
-   timeouts (32 s last), auto-heals HTTP 400 via `strip_unsupported_param`, filters `<think}`
+   timeouts (32 s last), auto-heals HTTP 400 via `strip_unsupported_param`, filters `<think>`
    reasoning into separate `reasoning-status` events. Deltas emit **`answer-chunk`** to overlay
    (+ mirrored to mobile), final **`answer-done`**.
 7. **Render** (`overlay.html`): `markdownRenderer.js` renders incrementally; answer cards pager.
@@ -173,13 +174,14 @@ overlay flags (atomics), quota fields, screenshot sequence. Global singletons li
 
 | File | Owns | Key entry points |
 |---|---|---|
-| `lib.rs` (~3.5k lines) | App wiring, 86 Tauri commands, windows, shortcuts, auto-ask, quota | `run()`, `AppState`, `ask_ai`, `start_listening` |
+| `lib.rs` (~3.5k lines) | App wiring, 86 Tauri commands (+ ~12 more in module files), windows, shortcuts, auto-ask, quota | `run()`, `AppState`, `ask_ai`, `start_listening` |
 | `audio_stt.rs` (2.4k) | cpal capture, resampling, STT WS clients, VU meter, reconnect logic | `build_typed_input_stream`, `append_capped`, `flush_stale_audio` |
 | `ai_stream.rs` (1.6k) | 7-provider SSE orchestrator, prompt builder, fallback, think-filter, OCR | `AiOrchestrator`, `execute_streaming_with_fallback`, `build_system_prompt_with_intent` |
 | `rag_engine.rs` (1.5k) | Hybrid retrieval, FastEmbed local embeddings, corpus cache, indexing jobs | `retrieve_enterprise_rag_refs`, `index_storage_embeddings`, `build_corpus_index` |
 | `docs_parser.rs` (1.1k) | PDF/DOCX/PPTX/XLSX/HTML/XML/CSV/TSV/MD/TXT parsing (25 MB limit), chunking 950/180 (large 1450/220), ≤2400 chunks/doc | `parse_reference_bytes`, `chunk_structured_sections` |
 | `storage.rs` | Atomic JSON persistence, session pruning, doc enable/disable | `write_file_atomic_sync`, `get_session_qa_by_id` |
 | `kb_db.rs` | SQLite KB (WAL): `kb_docs`, `kb_chunks` (embedding BLOB), `kb_chunks_fts` (FTS5 porter) | `KbDatabase::db_path_for`, `apply_doc_embeddings` |
+| `cloud_vault.rs` | Two-way doc sync with the portal's cloud vault (Google Drive appDataFolder / GitHub private repo); 10-file & 5 MB caps; uploads parse straight into the local KB | `list_cloud_files`, `upload_cloud_file_base64`, `sync_cloud_files_to_kb` |
 | `win32_stealth.rs` | Capture exclusion, no-activate, click-through, keep-awake, BitBlt/screencapture | `apply_content_protection`, `capture_screen_to_jpeg` |
 | `mobile_mirror.rs` | Axum LAN server, QR, WS protocol, mobile actions | `MobileAction`, `parse_mobile_action` |
 | `analytics.rs` (1.5k) | Delivery metrics, speech tracker, vision tracker, LLM reports | `compute_delivery_metrics_pure`, `generate_session_report_with_ai` |
@@ -193,6 +195,8 @@ Studio, AI Models & STT (admin), History + themes, Analytics (scores, mobile QR,
 `overlay.html` — drag bar, model picker, opacity, collapse-to-dot, live speech strip, Q&A card
 pager, depth buttons (Balanced/Cues/STAR/Full), ⚡ Solve Now, staged screenshots.
 `mobile.html` — phone mirror. `markdownRenderer.js` — shared markdown/code/table renderer.
+Root `index.html` → `marketing/` is the public landing page (GitHub Pages), not part of the app
+(`frontendDist` is `ui/`).
 
 **Portal:** `portal-cf/` (Cloudflare Worker + D1, deployed at
 `https://talently-ai-portal.talently-ai.workers.dev`) and `portal/` (Node ≥22.5 `node:sqlite`
@@ -201,7 +205,7 @@ admin LLM catalog + user management. **No payments.**
 
 **Event names you will see while debugging:** `answer-chunk`, `answer-done`, `show-question`,
 `reasoning-status`, `ai-status`, `rag-sources`, `transcript-update`, `stt-status`, `audio-level`,
-`pending-*`, `rag-index-status`, `docs-updated`, `session-ended`, `settings-updated`,
+`pending-*`, `rag-index-status`, `docs-updated`, `cloud-files-synced`, `session-ended`, `settings-updated`,
 `updater-status`, `quota-*`, `auth-state-changed`, `mobile-clients-changed`, `overlay-collapsed`,
 `ghost-mode-changed`, `overlay-scroll`, `mobile-scroll`.
 
@@ -225,6 +229,11 @@ Data dir = Tauri `app_data_dir()` + `interview-assistant-rust/` (Windows:
 background `index_storage_embeddings` fills `embedding` BLOBs (batch 32, single ONNX session
 shared, `INDEX_EMBED_WORKERS_MAX = 1`) → progress on `rag-index-status`.
 
+**Cloud vault** (`cloud_vault.rs`): docs also sync two-way with the web portal (`/api/user/files`
+→ Google Drive appDataFolder or GitHub private repo) — **10 files, 5 MB each**. Works only for
+Google/GitHub OAuth sign-ins with a live session token; offline ⇒ local-only with a warning;
+UI refreshes on `cloud-files-synced`.
+
 ---
 
 ## 8. External services
@@ -237,7 +246,7 @@ shared, `INDEX_EMBED_WORKERS_MAX = 1`) → progress on `rag-index-status`.
 | Gemini 3.5/4 | `generativelanguage.googleapis.com/v1beta/...:streamGenerateContent?alt=sse` | Answers |
 | DeepSeek | `api.deepseek.com/chat` (+ `/v1/tools/search` web context) | Answers |
 | Sarvam / Cerebras / Groq | OpenAI-compatible `/chat/completions` | Answers (legacy `zai` → Cerebras) |
-| Auth portal | `talently-ai-portal.talently-ai.workers.dev` | Auth, heartbeat, quota, admin model catalog, updates |
+| Auth portal | `talently-ai-portal.talently-ai.workers.dev` | Auth, heartbeat, quota, admin model catalog, updates, cloud vault (`/api/user/files`) |
 | FastEmbed model + vision models | GitHub download | One-time local model files |
 | Updater | Tauri updater endpoint | App updates |
 
@@ -268,6 +277,8 @@ Read this section top-down when something misbehaves. Symptom → root cause →
 | Reasoning models "hang" | Hidden `<think` blocks streamed but filtered — UI shows `reasoning-status` | `consume_sse_stream` think-state machine | Normal; watch reasoning pill |
 | Session save lag spike | Whole 40-session JSON re-serialized per save | `storage.rs save_sessions` | Reduce saved sessions / prune screenshots from old QA |
 | Second app instance does nothing | Single-instance plugin forwards to first | `tauri_plugin_single_instance` | Focus existing window |
+| Cloud file "Saved locally (cloud sync offline)" or vault empty | Portal unreachable, or signed in with email (vault needs Google/GitHub OAuth + session token) | `cloud_vault.rs can_use_cloud_vault`, `spawn_vault_upload` | Re-sign-in with Google/GitHub; retry `sync_cloud_files_to_kb` — local KB keeps working either way |
+| "Maximum 10 files allowed" | Vault cap (`MAX_VAULT_FILES = 10`, 5 MB/file) | `cloud_vault.rs` | Delete a file first (deleting also removes it from the local KB) |
 
 ---
 
@@ -328,6 +339,7 @@ on UI/audio hot paths.
 | Sessions / QA | 40 sessions / 300 QA | `storage.rs` |
 | Screenshots | ≤120 kept, ≤1024 px JPEG | `win32_stealth.rs` |
 | WPM ideal / pause | 115–165 / ≥1.5 s | `analytics.rs` |
+| Cloud vault | 10 files, 5 MB/file | `cloud_vault.rs` |
 
 ---
 
