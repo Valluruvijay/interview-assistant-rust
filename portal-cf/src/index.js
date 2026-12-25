@@ -637,12 +637,17 @@ async function getLlmCatalogConfig(db) {
   };
 }
 
-async function buildLlmCatalogPayload(db, { adminView } = {}) {
+async function buildLlmCatalogPayload(db, { adminView, cloudProviders = null } = {}) {
   await ensureLlmCatalogReady(db);
   const { results } = await db.prepare('SELECT * FROM llm_models ORDER BY provider ASC, id ASC').all();
   const cfg = await getLlmCatalogConfig(db);
   const all = (results || []).map(mapLlmModelRow);
-  const models = adminView ? all : all.filter((m) => m.enabled);
+  const cloudSet = Array.isArray(cloudProviders) && cloudProviders.length > 0
+    ? new Set(cloudProviders.map((p) => String(p).trim().toLowerCase()))
+    : null;
+  const models = adminView
+    ? all
+    : all.filter((m) => m.enabled && (!cloudSet || cloudSet.has(String(m.provider || '').toLowerCase())));
   return {
     adminView: Boolean(adminView),
     autoEnableNew: cfg.autoEnableNew,
@@ -1212,8 +1217,8 @@ export function createWorkerHandler(deps = {}) {
           quota: await getUserQuota(db, user.id, admin.ok),
           cloudKeys: getCloudKeysSummary(env),
           // Admin-curated LLM catalog: admins get every entry with toggle state,
-          // users get only the enabled models (server-side filtered).
-          llmModels: await buildLlmCatalogPayload(db, { adminView: admin.ok })
+          // users get only enabled models backed by a configured cloud key.
+          llmModels: await buildLlmCatalogPayload(db, { adminView: admin.ok, cloudProviders: getCloudKeysSummary(env).providers })
         });
       }
 
@@ -1367,7 +1372,7 @@ export function createWorkerHandler(deps = {}) {
         if (!user) return jsonResp({ error: 'Invalid or expired session token' }, 401);
         if (user.status === 'blocked') return jsonResp({ error: 'Account blocked by administrator' }, 403);
         const admin = await checkIsAdmin(user);
-        return jsonResp({ llmModels: await buildLlmCatalogPayload(db, { adminView: admin.ok }) });
+        return jsonResp({ llmModels: await buildLlmCatalogPayload(db, { adminView: admin.ok, cloudProviders: getCloudKeysSummary(env).providers }) });
       }
 
       if (method === 'GET' && pathname === '/api/desktop/updates') {

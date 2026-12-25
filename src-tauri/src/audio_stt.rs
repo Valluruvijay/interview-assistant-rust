@@ -1612,7 +1612,7 @@ impl AudioSttEngine {
                     .any(|e| e.eq_ignore_ascii_case(stt_key_name));
                 let use_cloud_stt = !portal.is_empty()
                     && !auth_tok.is_empty()
-                    && (server_has_stt || api_key.trim().is_empty());
+                    && (!s_now.is_admin || server_has_stt || api_key.trim().is_empty());
                 let relay_ws_url = if use_cloud_stt {
                     Some((portal_stt_ws_url(portal, stt_key_name), auth_tok.to_string()))
                 } else {

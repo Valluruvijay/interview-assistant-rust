@@ -551,6 +551,14 @@ test('Cloudflare Worker cloud AI/STT relays enforce auth, blocked, quota, and ad
   assert.deepEqual(stJson.cloudKeys.providers.sort(), ['chatgpt', 'gemini', 'gemini2']);
   assert.deepEqual(stJson.cloudKeys.stt.sort(), ['deepgram', 'gemini']);
 
+  // Non-admin /api/desktop/llm-models only exposes models backed by Cloudflare secrets (excludes deepseek)
+  const uCat = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/llm-models', {
+    headers: { Authorization: `Bearer ${uTok}` }
+  }), env)).json();
+  assert.ok(uCat.llmModels.models.some((m) => m.provider === 'gemini'));
+  assert.ok(!uCat.llmModels.models.some((m) => m.provider === 'deepseek'));
+  assert.ok(!uCat.llmModels.models.some((m) => m.provider === 'groq'));
+
   // Gate 1: unauthorized & blocked rejected before touching upstream
   assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/ai/stream', { method: 'POST', body: '{}' }), env)).status, 401);
   assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/ai/stream', {

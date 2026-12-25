@@ -285,10 +285,15 @@ function createPortalDb(dbPath, defaults = {}) {
    * its toggle state; regular users receive ONLY the enabled entries, so a
    * disabled model never even reaches a user's machine.
    */
-  function buildLlmCatalogPayload({ adminView } = {}) {
+  function buildLlmCatalogPayload({ adminView, cloudProviders = null } = {}) {
     const all = listLlmModels();
     const cfg = getLlmCatalogConfig();
-    const models = adminView ? all : all.filter((m) => m.enabled);
+    const cloudSet = Array.isArray(cloudProviders) && cloudProviders.length > 0
+      ? new Set(cloudProviders.map((p) => String(p).trim().toLowerCase()))
+      : null;
+    const models = adminView
+      ? all
+      : all.filter((m) => m.enabled && (!cloudSet || cloudSet.has(String(m.provider || '').toLowerCase())));
     return {
       adminView: Boolean(adminView),
       autoEnableNew: cfg.autoEnableNew,

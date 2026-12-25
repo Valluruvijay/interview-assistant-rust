@@ -1738,12 +1738,15 @@ function modelsForProviderView(prov, s) {
 /** Flat list of models a non-admin user may select (all enabled providers). */
 function visibleUserModels(s) {
   const cat = llmCatalogEntries(s);
+  const cloudFilter = (!s?.is_admin && s?.authSessionToken && Array.isArray(s?.cloudRelayProviders) && s.cloudRelayProviders.length > 0)
+    ? new Set(s.cloudRelayProviders.map(p => String(p).toLowerCase()))
+    : null;
   if (cat) {
-    return cat.filter(e => e.enabled !== false && isProviderEnabled(e.provider, s));
+    return cat.filter(e => e.enabled !== false && isProviderEnabled(e.provider, s) && (!cloudFilter || cloudFilter.has(String(e.provider || '').toLowerCase())));
   }
   const out = [];
   Object.entries(PROVIDERS).forEach(([prov, cfg]) => {
-    if (!isProviderEnabled(prov, s)) return;
+    if (!isProviderEnabled(prov, s) || (cloudFilter && !cloudFilter.has(prov.toLowerCase()))) return;
     cfg.models.forEach(m => out.push({ provider: prov, id: m.id, label: m.label, enabled: true, source: 'builtin' }));
   });
   return out;

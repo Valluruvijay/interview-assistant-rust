@@ -900,10 +900,17 @@ function applySettingsToUi(s) {
 
 function visibleOverlayModels(s) {
   const cat = s && Array.isArray(s.llm_catalog) && s.llm_catalog.length ? s.llm_catalog : null;
-  if (!cat) return OVERLAY_MODELS;
+  const cloudFilter = (!s?.is_admin && s?.authSessionToken && Array.isArray(s?.cloudRelayProviders) && s.cloudRelayProviders.length > 0)
+    ? new Set(s.cloudRelayProviders.map(p => String(p).toLowerCase()))
+    : null;
+  if (!cat) {
+    return cloudFilter
+      ? OVERLAY_MODELS.filter(m => cloudFilter.has(m.value.split(':')[0].toLowerCase()))
+      : OVERLAY_MODELS;
+  }
   const isAdmin = !!(s && s.is_admin);
   const labelMap = new Map(OVERLAY_MODELS.map(m => [m.value, m.label]));
-  const rows = isAdmin ? cat : cat.filter(e => e.enabled !== false);
+  const rows = isAdmin ? cat : cat.filter(e => e.enabled !== false && (!cloudFilter || cloudFilter.has(String(e.provider || '').toLowerCase())));
   return rows.map(e => {
     const val = `${e.provider}:${e.id}`;
     return { value: val, label: labelMap.get(val) || e.label || e.id };

@@ -503,7 +503,7 @@ impl AiOrchestrator {
             .any(|p| p.eq_ignore_ascii_case(&prov_lc));
         let use_relay = !portal.is_empty()
             && !token.is_empty()
-            && (server_has_key || local_api_key.trim().is_empty());
+            && (!settings.is_admin || server_has_key || local_api_key.trim().is_empty());
 
         if use_relay {
             let relay_url = format!("{portal}/api/ai/stream");
@@ -523,8 +523,9 @@ impl AiOrchestrator {
                 .await
                 .map_err(|e| e.to_string())?;
 
-            // If Cloudflare doesn't have this provider's key yet and user has a local BYOK key, fall back seamlessly.
-            if resp.status().as_u16() == 503 && !local_api_key.trim().is_empty() {
+            // Strict cloud-only for non-admin users: NEVER fall back to local BYOK keys.
+            // Admins keep BYOK fallback when a provider key isn't set on Cloudflare yet.
+            if settings.is_admin && resp.status().as_u16() == 503 && !local_api_key.trim().is_empty() {
                 return self
                     .send_spec_request(endpoint, body, local_api_key, gemini_auth)
                     .await;

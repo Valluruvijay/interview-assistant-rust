@@ -634,8 +634,8 @@ function createPortalServer(options = {}) {
           quota: db.getUserQuota(user.id, admin.ok),
           cloudKeys: getCloudKeysSummary(options.env || process.env),
           // Admin-curated LLM catalog: admins get every entry with toggle state,
-          // users get only the enabled models (server-side filtered).
-          llmModels: db.buildLlmCatalogPayload({ adminView: admin.ok })
+          // users get only enabled models backed by a configured cloud key.
+          llmModels: db.buildLlmCatalogPayload({ adminView: admin.ok, cloudProviders: getCloudKeysSummary(options.env || process.env).providers })
         });
       }
 
@@ -725,7 +725,7 @@ function createPortalServer(options = {}) {
         if (!user) return sendJson(res, 401, { error: 'Invalid or expired session token' });
         if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator' });
         const admin = checkIsAdmin(req, user);
-        return sendJson(res, 200, { llmModels: db.buildLlmCatalogPayload({ adminView: admin.ok }) });
+        return sendJson(res, 200, { llmModels: db.buildLlmCatalogPayload({ adminView: admin.ok, cloudProviders: getCloudKeysSummary(options.env || process.env).providers }) });
       }
 
       if (method === 'GET' && pathname === '/api/desktop/updates') {
