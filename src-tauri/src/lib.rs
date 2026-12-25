@@ -1180,7 +1180,19 @@ async fn start_desktop_oauth_login(
         "authUserAvatar": avatar,
         "is_admin": is_admin
     }))?;
-    let _ = sock.write_all(&send_resp("Signed in! You may close this browser tab and return to Talently AI.", true)).await;
+    let dash_url = format!("{}/dashboard", updated.auth_portal_url.trim().trim_end_matches('/'));
+    let redirect_html = format!(
+        "<!DOCTYPE html><html><head><meta charset='utf-8'><meta http-equiv='refresh' content='0;url={dash_url}'><title>Talently AI</title></head>\
+         <body style='background:#070a10;color:#f1f5f9;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'>\
+         <div style='background:#111927;border:1px solid #10b981;border-radius:14px;padding:28px;max-width:420px;text-align:center'>\
+         <h2 style='margin:0 0 10px'>Signed in!</h2><p style='color:#cbd5e1;margin:0 0 14px'>Opening your Talently AI Dashboard…</p>\
+         <a href='{dash_url}' style='color:#6ee7b7;font-weight:700'>Open Dashboard →</a></div></body></html>"
+    );
+    let redirect_resp = format!(
+        "HTTP/1.1 302 Found\r\nLocation: {dash_url}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{redirect_html}",
+        redirect_html.len()
+    );
+    let _ = sock.write_all(redirect_resp.as_bytes()).await;
     let _ = app.emit("settings-updated", &updated);
     let _ = app.emit("auth-state-changed", json!({ "authenticated": true, "email": email, "provider": user_prov, "isAdmin": is_admin }));
 
@@ -2102,12 +2114,17 @@ async fn pick_resume_file(app: AppHandle, state: State<'_, AppState>) -> Result<
         }),
     );
     let storage = Arc::clone(&state.storage);
-    let resumes = tokio::task::spawn_blocking(move || {
+    let fname_up = fname.clone();
+    let (resumes, raw_bytes) = tokio::task::spawn_blocking(move || {
+        let bytes = std::fs::read(&path).ok();
         let parsed = parse_reference_file_path(&path)?;
-        Ok::<Vec<ReferenceDocSummary>, String>(storage.set_resume_doc(Some(parsed)))
+        Ok::<(Vec<ReferenceDocSummary>, Option<Vec<u8>>), String>((storage.set_resume_doc(Some(parsed)), bytes))
     })
     .await
     .map_err(|e| e.to_string())??;
+    if let Some(bytes) = raw_bytes {
+        crate::cloud_vault::spawn_vault_upload(app.clone(), Arc::clone(&state.storage), state.ai.http.clone(), fname_up, bytes);
+    }
     let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingResume": "" }));
     Ok(json!({ "cancelled": false, "resumes": resumes }))
 }
@@ -2128,20 +2145,24 @@ async fn upload_resume_base64(
         }),
     );
     let storage = Arc::clone(&state.storage);
-    let resumes = tokio::task::spawn_blocking(move || {
+    let name_up = name.clone();
+    let (resumes, decoded_bytes) = tokio::task::spawn_blocking(move || {
         let bytes = decode_base64_payload(&base64_data)?;
         let parsed = parse_reference_bytes(&name, &bytes);
-        Ok::<Vec<ReferenceDocSummary>, String>(storage.set_resume_doc(Some(parsed)))
+        Ok::<(Vec<ReferenceDocSummary>, Vec<u8>), String>((storage.set_resume_doc(Some(parsed)), bytes))
     })
     .await
     .map_err(|e| e.to_string())??;
+    crate::cloud_vault::spawn_vault_upload(app.clone(), Arc::clone(&state.storage), state.ai.http.clone(), name_up, decoded_bytes);
     let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingResume": "" }));
     Ok(json!({ "resumes": resumes }))
 }
 
 #[tauri::command]
-fn clear_resume(state: State<AppState>) -> Value {
+fn clear_resume(app: AppHandle, state: State<AppState>) -> Value {
+    let prev_names: Vec<String> = state.storage.get_doc_summaries().0.into_iter().map(|r| r.name).collect();
     let resumes = state.storage.set_resume_doc(None);
+    crate::cloud_vault::spawn_vault_delete_by_names(app, Arc::clone(&state.storage), state.ai.http.clone(), prev_names);
     json!({ "resumes": resumes })
 }
 
@@ -2196,19 +2217,28 @@ async fn pick_reference_files(app: AppHandle, state: State<'_, AppState>) -> Res
     }
 
     let storage = Arc::clone(&state.storage);
-    let refs = tokio::task::spawn_blocking(move || {
+    let (refs, uploads) = tokio::task::spawn_blocking(move || {
         let mut out = Vec::new();
+        let mut up = Vec::new();
         for fp in files {
             if let FilePath::Path(p) = fp {
+                let raw_name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+                let raw_bytes = std::fs::read(&p).ok();
                 if let Ok(doc) = parse_reference_file_path(&p) {
+                    if let Some(b) = raw_bytes {
+                        if !raw_name.is_empty() { up.push((raw_name, b)); }
+                    }
                     out.push(doc);
                 }
             }
         }
-        storage.add_reference_docs(out)
+        (storage.add_reference_docs(out), up)
     })
     .await
     .map_err(|e| e.to_string())?;
+    for (uname, ubytes) in uploads {
+        crate::cloud_vault::spawn_vault_upload(app.clone(), Arc::clone(&state.storage), state.ai.http.clone(), uname, ubytes);
+    }
     let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingNames": Vec::<String>::new() }));
 
     spawn_rag_indexing(app, Arc::clone(&state.storage));
@@ -2231,13 +2261,15 @@ async fn upload_reference_base64(
         }),
     );
     let storage = Arc::clone(&state.storage);
-    let refs = tokio::task::spawn_blocking(move || {
+    let name_up = name.clone();
+    let (refs, decoded_bytes) = tokio::task::spawn_blocking(move || {
         let bytes = decode_base64_payload(&base64_data)?;
         let parsed = parse_reference_bytes(&name, &bytes);
-        Ok::<Vec<ReferenceDocSummary>, String>(storage.add_reference_docs(vec![parsed]))
+        Ok::<(Vec<ReferenceDocSummary>, Vec<u8>), String>((storage.add_reference_docs(vec![parsed]), bytes))
     })
     .await
     .map_err(|e| e.to_string())??;
+    crate::cloud_vault::spawn_vault_upload(app.clone(), Arc::clone(&state.storage), state.ai.http.clone(), name_up, decoded_bytes);
     let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingNames": Vec::<String>::new() }));
     spawn_rag_indexing(app, Arc::clone(&state.storage));
     Ok(json!({ "refs": refs }))
@@ -2245,7 +2277,11 @@ async fn upload_reference_base64(
 
 #[tauri::command]
 fn remove_reference_doc(app: AppHandle, state: State<AppState>, index: usize) -> Vec<ReferenceDocSummary> {
+    let removed_name = state.storage.get_doc_summaries().1.get(index).map(|r| r.name.clone());
     let refs = state.storage.remove_reference_doc(index);
+    if let Some(name) = removed_name {
+        crate::cloud_vault::spawn_vault_delete_by_names(app.clone(), Arc::clone(&state.storage), state.ai.http.clone(), vec![name]);
+    }
     let _ = app.emit(
         "rag-index-status",
         json!({
@@ -2265,7 +2301,9 @@ fn toggle_reference_doc(state: State<AppState>, index: usize, enabled: bool) -> 
 
 #[tauri::command]
 fn clear_reference_docs(app: AppHandle, state: State<AppState>) -> Vec<ReferenceDocSummary> {
+    let prev_names: Vec<String> = state.storage.get_doc_summaries().1.into_iter().map(|r| r.name).collect();
     let refs = state.storage.clear_reference_docs();
+    crate::cloud_vault::spawn_vault_delete_by_names(app.clone(), Arc::clone(&state.storage), state.ai.http.clone(), prev_names);
     let _ = app.emit(
         "rag-index-status",
         json!({

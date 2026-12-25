@@ -1806,10 +1806,13 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("id=\"simpleModelLocksHint\""));
     assert!(ctrl_html.contains("id=\"simpleModelLockAlert\""));
     assert!(ctrl_html.contains("selectedModelLockError"));
-    assert!(ctrl_html.contains("id=\"tab-dash\""));
+    assert!(ctrl_html.contains("id=\"vaultSyncBtn\""));
+    assert!(ctrl_html.contains("id=\"vaultStatusStrip\""));
+    assert!(!ctrl_html.contains("id=\"tab-dash\""));
     assert!(ctrl_html.contains("syncCloudVault"));
     assert!(lib_rs.contains("selected_model_lock_error"));
     assert!(lib_rs.contains("sync_cloud_files_to_kb"));
+    assert!(lib_rs.contains("HTTP/1.1 302 Found\\r\\nLocation: {dash_url}"));
     assert!(ov_html.contains("visibleOverlayModels"));
     assert!(ov_html.contains("e.label || labelMap.get(val) || e.id"));
     assert!(ov_html.contains("Paid / Plan users"));

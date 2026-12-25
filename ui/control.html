@@ -855,10 +855,9 @@
     </div>
   </div>
 
-  <!-- 6 CALM STUDIO TABS (Dashboard landing screen first) -->
+  <!-- 5 CALM STUDIO TABS -->
   <div class="tabs">
-    <button class="tab-btn active" id="tabBtnDash" onclick="switchTab('dash', this)">🏠 Dashboard</button>
-    <button class="tab-btn" id="tabBtnLive" onclick="switchTab('live', this)">▶ Interview</button>
+    <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live', this)">▶ Interview</button>
     <button class="tab-btn" id="tabBtnPractice" onclick="switchTab('practice', this)">🎯 Practice Studio</button>
     <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)" style="display:none;">🤖 AI Models &amp; STT</button>
     <button class="tab-btn" id="tabBtnLook" onclick="switchTab('look', this)">📚 History</button>
@@ -867,70 +866,9 @@
 
   <div class="main">
     <!-- ══════════════════════════════════════════════════════════════════ -->
-    <!-- TAB 0: 🏠 DASHBOARD (Plan, Remaining Quota & Cloud Vault 0–10)     -->
-    <!-- ══════════════════════════════════════════════════════════════════ -->
-    <div class="tab-pane active" id="tab-dash">
-      <div class="card">
-        <div class="card-title">
-          <div class="row" style="gap:9px; align-items:center;">
-            <div id="dashAvatar" style="width:32px; height:32px; border-radius:50%; background:rgba(16,185,129,0.18); color:#34d399; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px; overflow:hidden;">U</div>
-            <div class="col" style="gap:1px;">
-              <span id="dashUserName" style="font-size:13.5px; font-weight:800;">Welcome</span>
-              <span id="dashUserEmail" style="font-size:10.5px; color:var(--text3);">Sign in to view your plan &amp; files</span>
-            </div>
-          </div>
-          <div class="row" style="gap:6px;">
-            <span class="badge" id="dashProviderBadge">Account</span>
-            <button type="button" class="btn btn-sm" onclick="openWebDashboard()">Web Dashboard ↗</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="switchTab('live', $('tabBtnLive'))">▶ Go to Interview</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">
-          <span>⏱ My Plan &amp; Remaining Quota</span>
-          <span class="badge" id="dashPlanBadge">Free Plan</span>
-        </div>
-        <div style="display:flex; align-items:baseline; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-          <div id="dashQuotaRemaining" style="font-size:26px; font-weight:800; font-variant-numeric:tabular-nums;">10:00 left today</div>
-          <span id="dashQuotaSub" style="font-size:11.5px; color:var(--text3);">Resets 00:00 UTC</span>
-        </div>
-        <div style="width:100%; height:8px; background:var(--bg); border:1px solid var(--border); border-radius:999px; overflow:hidden;">
-          <div id="dashQuotaBar" style="height:100%; width:100%; background:linear-gradient(90deg,#10b981,#34d399); border-radius:999px; transition:width .25s ease;"></div>
-        </div>
-        <div id="dashQuotaMeta" style="font-size:11.5px; color:var(--text3); line-height:1.45;">10 free minutes every day · Paid plan hours never expire.</div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">
-          <span>☁ My Cloud Vault Files (Resumes &amp; Study Docs)</span>
-          <div class="row" style="gap:6px;">
-            <span class="badge" id="dashVaultCountBadge">0 / 10 files</span>
-            <button type="button" class="btn btn-sm" id="dashVaultSyncBtn" onclick="syncCloudVault(true)">↻ Sync Now</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="$('dashVaultFileInput').click()">+ Upload File</button>
-          </div>
-        </div>
-        <div id="dashStorageInfoBox" style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:8px 10px; display:flex; flex-direction:column; gap:4px;">
-          <div id="dashStorageLabel" style="font-size:12px; font-weight:700; color:var(--text2);">Checking cloud vault…</div>
-          <div id="dashStorageNote" style="font-size:10.5px; color:var(--text3); line-height:1.45;">Max 10 files (5 MB each). Files uploaded here or on your web Dashboard sync automatically and are used in interviews &amp; Practice Studio.</div>
-          <div id="dashReconnectWrap" style="display:none; margin-top:4px;">
-            <button type="button" class="btn btn-sm" id="dashReconnectBtn" style="border-color:rgba(245,158,11,0.55); color:#fcd34d;" onclick="reconnectStorageOAuth()">Reconnect Storage →</button>
-          </div>
-        </div>
-        <div id="dashVaultMsg" style="display:none; font-size:11.5px; padding:6px 9px; border-radius:8px;"></div>
-        <div class="drop-zone" id="dashDropZone" onclick="$('dashVaultFileInput').click()">
-          📎 Click or drag &amp; drop a resume / study doc here (max 10 files · 5 MB max · PDF, DOCX, TXT, MD, CSV, XLSX, PPTX)
-          <input type="file" id="dashVaultFileInput" accept=".pdf,.docx,.doc,.txt,.md,.csv,.json,.rtf,.xlsx,.pptx" style="display:none;" onchange="handleDashFilePick(this)">
-        </div>
-        <div id="dashVaultFileList" class="col" style="gap:6px;"></div>
-      </div>
-    </div>
-
-    <!-- ══════════════════════════════════════════════════════════════════ -->
     <!-- TAB 1: ▶ INTERVIEW (Start & Practice, Job Context, Files & Rules)  -->
     <!-- ══════════════════════════════════════════════════════════════════ -->
-    <div class="tab-pane" id="tab-live">
+    <div class="tab-pane active" id="tab-live">
       <div class="card">
         <div class="card-title">
           <span>🎙️ Start Interview &amp; Test AI Models</span>
@@ -1014,11 +952,18 @@
       <div class="card">
         <div class="card-title">
           <span>📁 Your Resume &amp; Study Files</span>
-          <div class="row" style="gap:6px;">
-            <span class="badge" id="ragStrategyBadge">0 files</span>
+          <div class="row" style="gap:6px; flex-wrap:wrap;">
+            <span class="badge" id="ragStrategyBadge">0 / 10 active</span>
+            <button class="btn btn-sm" type="button" id="vaultSyncBtn" onclick="syncCloudVault(true)" title="Sync resumes and study files with your Web Dashboard">↻ Sync</button>
+            <button class="btn btn-sm" type="button" onclick="openWebDashboard()" title="Open your Web Dashboard (plan, quota & files)">Dashboard ↗</button>
             <button class="btn btn-danger btn-sm" id="clearRefDocsBtn" style="display:none;" onclick="clearAllRefDocs()">Clear Files</button>
           </div>
         </div>
+        <div id="vaultStatusStrip" style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:6px 9px; font-size:11px; color:var(--text3);">
+          <span id="vaultStatusLabel">☁ Syncs both ways with Web Dashboard (max 10 files · 5 MB each)</span>
+          <button type="button" class="btn btn-sm" id="vaultReconnectBtn" style="display:none; padding:2px 8px; font-size:10.5px; border-color:rgba(245,158,11,0.55); color:#fcd34d;" onclick="reconnectStorageOAuth()">Reconnect Storage →</button>
+        </div>
+        <div id="vaultStatusMsg" style="display:none; font-size:11px; padding:5px 8px; border-radius:7px;"></div>
 
         <div class="col">
           <label class="lbl">Your Resume (PDF, Word DOCX, or Text)</label>
@@ -1858,9 +1803,7 @@ function switchTab(name, btn) {
   if (prevTab === 'practice' && name !== 'practice') {
     stopPracticeOnTabLeave();
   }
-  if (name === 'dash') {
-    refreshCloudVaultView();
-  } else if (name === 'practice') {
+  if (name === 'practice') {
     updatePracticeStudioVisibility(settings);
   } else if (name === 'look') {
     loadSessions();
@@ -3419,27 +3362,14 @@ function syncAuthGateUi(s) {
       ? `Signed in (${provLbl})`
       : 'Sign-In Required';
   }
-  if ($('dashUserName')) {
-    $('dashUserName').textContent = hasTok ? (s.authUserName || s.authUserEmail || 'Welcome') : 'Welcome';
-    $('dashUserEmail').textContent = hasTok ? (s.authUserEmail || '') : 'Sign in to view your plan & cloud vault';
-    const provLbl = s.authUserProvider === 'github' ? 'GitHub' : (s.authUserProvider === 'email' ? 'Email' : 'Gmail');
-    $('dashProviderBadge').textContent = hasTok ? provLbl : 'Signed Out';
-    const av = $('dashAvatar');
-    if (av) {
-      if (hasTok && s.authUserAvatar) {
-        av.innerHTML = `<img src="${esc(s.authUserAvatar)}" alt="" style="width:100%;height:100%;object-fit:cover;">`;
-      } else {
-        av.textContent = hasTok ? (s.authUserName || s.authUserEmail || 'U')[0].toUpperCase() : 'U';
-      }
-    }
-  }
   if (typeof loadAccountInfo === 'function') loadAccountInfo();
 }
 
 let lastCloudVaultStorage = null;
+let lastVaultSyncAt = 0;
 
-function setDashVaultMsg(type, text) {
-  const el = $('dashVaultMsg');
+function setVaultStatusMsg(type, text) {
+  const el = $('vaultStatusMsg');
   if (!el) return;
   if (!text) { el.style.display = 'none'; el.textContent = ''; return; }
   el.style.display = 'block';
@@ -3459,13 +3389,6 @@ function setDashVaultMsg(type, text) {
   el.textContent = text;
 }
 
-function fmtVaultBytes(n) {
-  const b = Number(n || 0);
-  if (b < 1024) return `${b} B`;
-  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
-  return `${(b / (1024 * 1024)).toFixed(2)} MB`;
-}
-
 function openWebDashboard() {
   const base = (settings?.authPortalUrl || 'https://talently-ai-portal.talently-ai.workers.dev').replace(/\/+$/, '');
   invoke('open_external_url', { url: `${base}/dashboard` }).catch(() => {});
@@ -3480,156 +3403,44 @@ function reconnectStorageOAuth() {
 
 function renderCloudVaultPayload(data) {
   if (!data) return;
-  const maxF = Number(data.maxFiles || 10);
-  const files = Array.isArray(data.files) ? data.files : [];
-  const refs = Array.isArray(data.refs) ? data.refs : (lastDocData?.refs || []);
   lastCloudVaultStorage = data.storage || lastCloudVaultStorage;
-  const count = files.length > 0 ? files.length : refs.length;
-  if ($('dashVaultCountBadge')) $('dashVaultCountBadge').textContent = `${count} / ${maxF} files`;
   if (lastCloudVaultStorage) {
-    if ($('dashStorageLabel')) $('dashStorageLabel').textContent = lastCloudVaultStorage.label || 'Cloud Vault';
-    if ($('dashStorageNote')) $('dashStorageNote').textContent = lastCloudVaultStorage.note || '';
-    const rw = $('dashReconnectWrap');
-    const rb = $('dashReconnectBtn');
-    if (rw && rb) {
+    if ($('vaultStatusLabel')) {
+      const lbl = lastCloudVaultStorage.label || 'Cloud Vault';
+      $('vaultStatusLabel').textContent = `☁ ${lbl} · Max ${Number(data.maxFiles || 10)} files (two-way sync)`;
+    }
+    const rb = $('vaultReconnectBtn');
+    if (rb) {
       if (lastCloudVaultStorage.needsReauth && (lastCloudVaultStorage.provider === 'google' || lastCloudVaultStorage.provider === 'github')) {
-        rw.style.display = 'block';
-        rb.textContent = `Reconnect ${lastCloudVaultStorage.provider === 'google' ? 'Google (Drive App Folder)' : 'GitHub (Private Vault)'} →`;
+        rb.style.display = 'inline-flex';
+        rb.textContent = `Reconnect ${lastCloudVaultStorage.provider === 'google' ? 'Google Drive' : 'GitHub'} →`;
       } else {
-        rw.style.display = 'none';
+        rb.style.display = 'none';
       }
     }
-  }
-  const list = $('dashVaultFileList');
-  if (!list) return;
-  list.innerHTML = '';
-  const items = files.length > 0
-    ? files.map(f => ({ id: f.id, name: f.filename, sub: `${fmtVaultBytes(f.sizeBytes)} · Synced in vault`, isCloud: true }))
-    : refs.map((r, i) => ({ id: '', idx: i, name: r.name, sub: `${r.chunkCount || 0} sections · Local on device`, isCloud: false }));
-  if (!items.length) {
-    list.innerHTML = '<div style="font-size:11.5px; color:var(--text3); text-align:center; padding:12px; border:1px solid var(--border); border-radius:10px; background:var(--bg);">No files uploaded yet. Upload your resume or study docs above (max 10 files).</div>';
-    return;
-  }
-  const localNames = new Set(refs.map(r => (r.name || '').toLowerCase()));
-  items.forEach(it => {
-    const row = document.createElement('div');
-    row.className = 'doc-item';
-    const readyTag = it.isCloud ? (localNames.has(it.name.toLowerCase()) ? ' · ✓ Ready in App' : ' · Cloud') : '';
-    row.innerHTML = `
-      <div style="min-width:0; flex:1;">
-        <div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">📄 ${esc(it.name)}</div>
-        <div style="font-size:10px; color:var(--text3);">${esc(it.sub + readyTag)}</div>
-      </div>
-      <button type="button" class="btn btn-danger btn-sm">Delete</button>`;
-    row.querySelector('button').onclick = async () => {
-      try {
-        if (it.isCloud) {
-          await invoke('delete_cloud_file', { fileId: it.id, filename: it.name });
-        } else {
-          await invoke('remove_reference_doc', { index: it.idx });
-        }
-        setDashVaultMsg('ok', `Deleted "${it.name}".`);
-        await refreshDocSummaries();
-        await refreshCloudVaultView();
-      } catch (e) {
-        setDashVaultMsg('err', String(e));
-      }
-    };
-    list.appendChild(row);
-  });
-}
-
-async function refreshCloudVaultView() {
-  if (!settings?.authSessionToken) return;
-  try {
-    const data = await invoke('list_cloud_files');
-    renderCloudVaultPayload(data);
-  } catch (e) {
-    setDashVaultMsg('warn', String(e));
   }
 }
 
 async function syncCloudVault(manual = false) {
   if (!settings?.authSessionToken) return;
-  const btn = $('dashVaultSyncBtn');
-  if (btn) { btn.disabled = true; btn.textContent = '⏳ Syncing…'; }
+  const now = Date.now();
+  if (!manual && now - lastVaultSyncAt < 30000) return;
+  lastVaultSyncAt = now;
+  const btn = $('vaultSyncBtn');
+  if (btn && manual) { btn.disabled = true; btn.textContent = '⏳ Syncing…'; }
   try {
     const data = await invoke('sync_cloud_files_to_kb');
     renderCloudVaultPayload(data);
     await refreshDocSummaries();
     if (manual || (data && data.syncedCount > 0)) {
-      setDashVaultMsg('ok', data.syncedCount > 0
-        ? `Synced ${data.syncedCount} new file(s) from your cloud vault into Talently AI.`
-        : 'All vault files are up to date.');
+      setVaultStatusMsg('ok', data.syncedCount > 0
+        ? `Synced ${data.syncedCount} new file(s) from your Web Dashboard.`
+        : 'All resume & study files are synced with your Web Dashboard.');
     }
   } catch (e) {
-    if (manual) setDashVaultMsg('warn', String(e));
+    if (manual) setVaultStatusMsg('warn', String(e));
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = '↻ Sync Now'; }
-  }
-}
-
-async function handleDashFileUpload(name, b64) {
-  setDashVaultMsg('warn', `Uploading "${name}"…`);
-  try {
-    const res = await invoke('upload_cloud_file_base64', { name, base64Data: b64 });
-    if (res && res.warning) setDashVaultMsg('warn', res.warning);
-    else if (res && res.cloudSynced) setDashVaultMsg('ok', `Uploaded "${name}" to your cloud vault & added to Talently AI.`);
-    else setDashVaultMsg('ok', `Added "${name}" locally (max 10 files). Sign in with Google or GitHub for cloud sync.`);
-    await refreshDocSummaries();
-    await refreshCloudVaultView();
-  } catch (e) {
-    setDashVaultMsg('err', String(e));
-  }
-}
-
-function handleDashFilePick(input) {
-  const f = input?.files?.[0];
-  if (!f) return;
-  const reader = new FileReader();
-  reader.onload = () => handleDashFileUpload(f.name, String(reader.result || ''));
-  reader.readAsDataURL(f);
-  input.value = '';
-}
-
-setupDropZone('dashDropZone', (name, b64) => handleDashFileUpload(name, b64));
-
-function updateDashboardQuotaCard(data) {
-  const badge = $('dashPlanBadge');
-  const remEl = $('dashQuotaRemaining');
-  const subEl = $('dashQuotaSub');
-  const bar = $('dashQuotaBar');
-  const meta = $('dashQuotaMeta');
-  if (!badge || !remEl || !bar || !meta || !data) return;
-  if (data.unlimited || data.planId === 'admin') {
-    badge.textContent = 'Admin Plan';
-    remEl.textContent = '∞ Unlimited';
-    if (subEl) subEl.textContent = 'Full access';
-    bar.style.width = '100%';
-    bar.style.background = 'linear-gradient(90deg,#10b981,#34d399)';
-    meta.textContent = 'Administrator account · no daily or purchased time limit.';
-    return;
-  }
-  const isPaid = Boolean(data.isPaid);
-  const planName = data.planName || (isPaid ? 'Pro' : 'Free');
-  const lim = Math.max(1, Number(isPaid ? (data.purchasedSeconds || data.limitSeconds) : (data.limitSeconds || 600)));
-  const rem = Math.max(0, Number(data.remainingSeconds ?? lim));
-  const used = Math.max(0, Number(data.usedSeconds || 0));
-  const pct = Math.max(0, Math.min(100, Math.round((rem / lim) * 100)));
-  bar.style.width = pct + '%';
-  bar.style.background = pct <= 10
-    ? 'linear-gradient(90deg,#ef4444,#f87171)'
-    : (pct <= 30 ? 'linear-gradient(90deg,#f59e0b,#fbbf24)' : 'linear-gradient(90deg,#10b981,#34d399)');
-  if (isPaid) {
-    badge.textContent = `${planName} Plan`;
-    remEl.textContent = `${fmtQuotaClock(rem)} left`;
-    if (subEl) subEl.textContent = 'Never expires';
-    meta.textContent = `${fmtQuotaHoursLabel(lim)} purchased · ${fmtQuotaClock(used)} used`;
-  } else {
-    badge.textContent = 'Free Plan';
-    remEl.textContent = `${fmtQuotaClock(rem)} left today`;
-    if (subEl) subEl.textContent = 'Resets 00:00 UTC';
-    meta.textContent = `${Math.round(lim / 60)} free min/day · ${fmtQuotaClock(used)} used today`;
+    if (btn) { btn.disabled = false; btn.textContent = '↻ Sync'; }
   }
 }
 
@@ -3644,10 +3455,10 @@ async function startDesktopOAuth(provider) {
   try {
     await invoke('start_desktop_oauth_login', { provider });
     if ($('authLockStatus')) $('authLockStatus').textContent = '';
-    setStatus('✅ Signed in successfully!');
-    switchTab('dash', $('tabBtnDash'));
+    setStatus('✅ Signed in! Your Web Dashboard opened in the browser.');
+    switchTab('live', $('tabBtnLive'));
     checkDesktopHeartbeat();
-    syncCloudVault(false);
+    syncCloudVault(true);
   } catch (e) {
     if ($('authLockStatus')) $('authLockStatus').textContent = '⚠ ' + e;
   }
@@ -3682,7 +3493,6 @@ function updateDailyQuotaPill(q) {
     pill.style.color = '#6ee7b7';
     pill.style.borderColor = 'rgba(16, 185, 129, 0.35)';
     pill.title = 'Admin account · Unlimited interview time';
-    updateDashboardQuotaCard(data);
     return;
   }
   const isPaid = Boolean(data.isPaid);
@@ -3720,7 +3530,6 @@ function updateDailyQuotaPill(q) {
       pill.style.borderColor = running ? 'rgba(56, 189, 248, 0.45)' : 'rgba(16, 185, 129, 0.28)';
     }
   }
-  updateDashboardQuotaCard(data);
 }
 
 async function logoutDesktop() {
@@ -4037,7 +3846,10 @@ async function initControl() {
     refreshCatalogThrottled(true);
   });
   window.addEventListener('focus', () => {
-    if (lastAuthSignedIn) refreshCatalogThrottled(false);
+    if (lastAuthSignedIn) {
+      refreshCatalogThrottled(false);
+      syncCloudVault(false);
+    }
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && lastAuthSignedIn) refreshCatalogThrottled(false);

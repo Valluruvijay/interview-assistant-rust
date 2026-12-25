@@ -1430,7 +1430,7 @@ export function createWorkerHandler(deps = {}) {
             cb.searchParams.set('provider', user.provider);
             cb.searchParams.set('avatar', user.avatarUrl || '');
             cb.searchParams.set('is_admin', String(adminEmailSet.has(String(user.email || '').toLowerCase())));
-            return redirectResp(cb.toString());
+            return redirectResp(cb.toString(), [buildCookie(USER_COOKIE, token, { secure: isHttps })]);
           }
           const targetNext = (!saved.next_path || saved.next_path === '/') ? '/dashboard' : saved.next_path;
           return redirectResp(targetNext, [buildCookie(USER_COOKIE, token, { secure: isHttps })]);
@@ -1487,7 +1487,9 @@ export function createWorkerHandler(deps = {}) {
           cb.searchParams.set('provider', 'email');
           cb.searchParams.set('avatar', '');
           cb.searchParams.set('is_admin', String(adminEmails.has(email)));
-          return jsonResp({ ok: true, user, redirectUrl: cb.toString() }, 201);
+          return jsonResp({ ok: true, user, redirectUrl: cb.toString() }, 201, {
+            'Set-Cookie': buildCookie(USER_COOKIE, token, { secure: isHttps })
+          });
         }
         return jsonResp({ ok: true, user, quota: await getUserQuota(db, user.id, adminEmails.has(email)) }, 201, {
           'Set-Cookie': buildCookie(USER_COOKIE, token, { secure: isHttps })
@@ -1536,7 +1538,9 @@ export function createWorkerHandler(deps = {}) {
           cb.searchParams.set('provider', user.provider);
           cb.searchParams.set('avatar', user.avatarUrl || '');
           cb.searchParams.set('is_admin', String(isAdm));
-          return jsonResp({ ok: true, user, redirectUrl: cb.toString() }, 200);
+          return jsonResp({ ok: true, user, redirectUrl: cb.toString() }, 200, {
+            'Set-Cookie': buildCookie(USER_COOKIE, token, { secure: isHttps })
+          });
         }
         return jsonResp({ ok: true, user, quota: await getUserQuota(db, user.id, isAdm) }, 200, {
           'Set-Cookie': buildCookie(USER_COOKIE, token, { secure: isHttps })

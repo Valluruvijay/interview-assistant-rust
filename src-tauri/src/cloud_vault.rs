@@ -291,13 +291,19 @@ pub async fn sync_cloud_files_to_kb(
         .unwrap_or_default();
     let storage_info = list_body.get("storage").cloned().unwrap_or(json!({}));
 
-    let local_names: Vec<String> = state
+    let mut local_names: Vec<String> = state
         .storage
         .get_doc_summaries()
         .1
         .into_iter()
         .map(|r| r.name.to_ascii_lowercase())
         .collect();
+    for res_doc in state.storage.get_doc_summaries().0 {
+        let low = res_doc.name.to_ascii_lowercase();
+        if !local_names.contains(&low) {
+            local_names.push(low);
+        }
+    }
     let mut synced_count = 0usize;
     let mut downloaded = Vec::new();
 
@@ -361,6 +367,93 @@ pub async fn sync_cloud_files_to_kb(
     });
     let _ = app.emit("cloud-files-synced", &out);
     Ok(out)
+}
+
+pub(crate) fn spawn_vault_upload(
+    app: AppHandle,
+    storage: Arc<crate::storage::StorageManager>,
+    http: reqwest::Client,
+    name: String,
+    bytes: Vec<u8>,
+) {
+    let settings = storage.get_settings();
+    if !can_use_cloud_vault(&settings) || bytes.is_empty() || bytes.len() > MAX_VAULT_FILE_BYTES {
+        return;
+    }
+    let Some(base) = portal_base(&settings) else { return; };
+    let token = settings.auth_session_token.trim().to_string();
+    tauri::async_runtime::spawn(async move {
+        let encoded = B64.encode(&bytes);
+        let resp = http
+            .post(format!("{base}/api/user/files"))
+            .bearer_auth(&token)
+            .json(&json!({ "filename": name, "base64Data": encoded }))
+            .timeout(std::time::Duration::from_secs(25))
+            .send()
+            .await;
+        if let Ok(r) = resp {
+            if let Ok(mut body) = r.json::<Value>().await {
+                if let Some(obj) = body.as_object_mut() {
+                    obj.insert("refs".to_string(), json!(storage.get_doc_summaries().1));
+                }
+                let _ = app.emit("cloud-files-synced", &body);
+            }
+        }
+    });
+}
+
+pub(crate) fn spawn_vault_delete_by_names(
+    app: AppHandle,
+    storage: Arc<crate::storage::StorageManager>,
+    http: reqwest::Client,
+    names: Vec<String>,
+) {
+    let settings = storage.get_settings();
+    if !can_use_cloud_vault(&settings) || names.is_empty() {
+        return;
+    }
+    let Some(base) = portal_base(&settings) else { return; };
+    let token = settings.auth_session_token.trim().to_string();
+    let targets: Vec<String> = names.into_iter().map(|n| n.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect();
+    if targets.is_empty() {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let Ok(list_resp) = http
+            .get(format!("{base}/api/user/files"))
+            .bearer_auth(&token)
+            .timeout(std::time::Duration::from_secs(10))
+            .send()
+            .await
+        else {
+            return;
+        };
+        let Ok(list_body) = list_resp.json::<Value>().await else {
+            return;
+        };
+        if let Some(files) = list_body.get("files").and_then(|v| v.as_array()) {
+            for f in files {
+                let fid = f.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let fname = f.get("filename").and_then(|v| v.as_str()).unwrap_or("").to_ascii_lowercase();
+                if !fid.is_empty() && targets.iter().any(|t| t == &fname) {
+                    let _ = http
+                        .delete(format!("{base}/api/user/files/{}", urlencoding::encode(fid)))
+                        .bearer_auth(&token)
+                        .timeout(std::time::Duration::from_secs(15))
+                        .send()
+                        .await;
+                }
+            }
+        }
+        if let Ok(r2) = http.get(format!("{base}/api/user/files")).bearer_auth(&token).timeout(std::time::Duration::from_secs(10)).send().await {
+            if let Ok(mut b2) = r2.json::<Value>().await {
+                if let Some(obj) = b2.as_object_mut() {
+                    obj.insert("refs".to_string(), json!(storage.get_doc_summaries().1));
+                }
+                let _ = app.emit("cloud-files-synced", &b2);
+            }
+        }
+    });
 }
 
 #[cfg(test)]

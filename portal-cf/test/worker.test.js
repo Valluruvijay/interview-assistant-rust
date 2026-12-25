@@ -97,6 +97,7 @@ test('Cloudflare Worker + D1 full OAuth, downloads, heartbeat, blocking & admin 
   const gState = new URL(gStart.headers.get('location')).searchParams.get('state');
   const gCb = await worker.fetch(new Request(`https://talently.example.workers.dev/auth/google/callback?code=cust&state=${encodeURIComponent(gState)}`), env);
   assert.equal(gCb.status, 302);
+  assert.ok((gCb.headers.get('set-cookie') || '').includes('talently_session='), 'desktop OAuth must also set web dashboard session cookie');
   const deskCb = new URL(gCb.headers.get('location'));
   assert.equal(deskCb.searchParams.get('email'), 'cust@gmail.com');
   const custToken = deskCb.searchParams.get('token');

@@ -504,7 +504,9 @@ function createPortalServer(options = {}) {
         cb.searchParams.set('name', user.name);
         cb.searchParams.set('provider', user.provider);
         cb.searchParams.set('avatar', user.avatarUrl || '');
-        return redirect(res, cb.toString());
+        return redirect(res, cb.toString(), {
+          'Set-Cookie': buildCookie(USER_COOKIE, token, { secure: isHttps })
+        });
       }
 
       const targetNext = (!saved.nextPath || saved.nextPath === '/') ? '/dashboard' : saved.nextPath;
@@ -665,7 +667,9 @@ function createPortalServer(options = {}) {
           cb.searchParams.set('provider', user.provider);
           cb.searchParams.set('avatar', user.avatarUrl || '');
           cb.searchParams.set('is_admin', String(isAdm));
-          return sendJson(res, 200, { ok: true, user, redirectUrl: cb.toString() });
+          return sendJson(res, 200, { ok: true, user, redirectUrl: cb.toString() }, {
+            'Set-Cookie': buildCookie(USER_COOKIE, token, { secure: isHttps })
+          });
         }
         return sendJson(res, 200, { ok: true, user, quota: db.getUserQuota(user.id, isAdm) }, {
           'Set-Cookie': buildCookie(USER_COOKIE, token, { secure: isHttps })

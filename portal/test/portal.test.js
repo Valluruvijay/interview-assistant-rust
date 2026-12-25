@@ -86,6 +86,7 @@ test('Portal OAuth callbacks, downloads, heartbeat, blocking, admin auth & CSV e
 
     const gCb = await fetch(`${base}/auth/google/callback?code=alice&state=${encodeURIComponent(gState)}`, { redirect: 'manual' });
     assert.equal(gCb.status, 302);
+    assert.ok((gCb.headers.get('set-cookie') || '').includes('talently_session='), 'desktop OAuth must also set web dashboard session cookie');
     const deskCb = new URL(gCb.headers.get('location'));
     assert.equal(deskCb.origin, 'http://127.0.0.1:54321');
     assert.equal(deskCb.searchParams.get('state'), 'nonce123');
