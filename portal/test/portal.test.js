@@ -599,11 +599,16 @@ test('Portal model relabeling and Free/Paid tier locking', async () => {
     });
 
     const freeCat = await (await fetch(`${base}/api/desktop/llm-models`, { headers: { Cookie: freeCookie } })).json();
-    assert.equal(freeCat.llmModels.models.find((m) => m.provider === 'gemini' && m.id === 'gemini-3.5-flash-lite').label, 'Daily Fast');
-    assert.ok(!freeCat.llmModels.models.some((m) => m.provider === 'gemini2' && m.id === 'gemini-4-hydrogen'));
+    const freeFlash = freeCat.llmModels.models.find((m) => m.provider === 'gemini' && m.id === 'gemini-3.5-flash-lite');
+    const freePaid = freeCat.llmModels.models.find((m) => m.provider === 'gemini2' && m.id === 'gemini-4-hydrogen');
+    assert.equal(freeFlash.label, 'Daily Fast');
+    assert.equal(freeFlash.locked, false);
+    assert.ok(freePaid && freePaid.locked === true && freePaid.tierAccess === 'paid' && freePaid.label === 'Pro Brain');
 
     const paidCat = await (await fetch(`${base}/api/desktop/llm-models`, { headers: { Cookie: paidCookie } })).json();
-    assert.equal(paidCat.llmModels.models.find((m) => m.provider === 'gemini2' && m.id === 'gemini-4-hydrogen').label, 'Pro Brain');
+    const paidPro = paidCat.llmModels.models.find((m) => m.provider === 'gemini2' && m.id === 'gemini-4-hydrogen');
+    assert.equal(paidPro.label, 'Pro Brain');
+    assert.equal(paidPro.locked, false);
     assert.ok(!paidCat.llmModels.models.some((m) => m.provider === 'gemini' && m.id === 'gemini-3.5-flash-lite'));
 
     const blockedFree = await fetch(`${base}/api/ai/stream`, {

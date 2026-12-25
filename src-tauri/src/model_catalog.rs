@@ -308,6 +308,7 @@ pub async fn discover_live_models(http: &reqwest::Client, settings: &AppSettings
                     id,
                     enabled: true,
                     tier_access: "all".to_string(),
+                    locked: false,
                     source: "discovered".to_string(),
                 })
                 .collect::<Vec<_>>()
@@ -339,6 +340,7 @@ pub fn merge_discovered_local(
             label: if d.label.is_empty() { d.id.clone() } else { d.label.clone() },
             enabled: auto_enable_new,
             tier_access: if d.tier_access.is_empty() { "all".to_string() } else { d.tier_access.clone() },
+            locked: false,
             source: "discovered".to_string(),
         });
     }
@@ -374,7 +376,7 @@ pub fn enforce_catalog(
         let allowed = settings
             .llm_catalog
             .iter()
-            .any(|e| e.provider == provider && e.id == req && e.enabled);
+            .any(|e| e.provider == provider && e.id == req && e.enabled && !e.locked);
         if allowed {
             return None;
         }
@@ -382,14 +384,14 @@ pub fn enforce_catalog(
     if let Some(e) = settings
         .llm_catalog
         .iter()
-        .find(|e| e.provider == provider && e.enabled)
+        .find(|e| e.provider == provider && e.enabled && !e.locked)
     {
         return Some((provider.to_string(), e.id.clone()));
     }
     settings
         .llm_catalog
         .iter()
-        .find(|e| e.enabled)
+        .find(|e| e.enabled && !e.locked)
         .map(|e| (e.provider.clone(), e.id.clone()))
 }
 
@@ -571,6 +573,7 @@ mod tests {
             label: id.to_string(),
             enabled,
             tier_access: "all".to_string(),
+            locked: false,
             source: "builtin".to_string(),
         }
     }
@@ -644,6 +647,22 @@ mod tests {
         let catalog = vec![entry("deepseek", "deepseek-flash", false)];
         assert!(enforce_catalog(&settings_with(&catalog, true), "deepseek", Some("deepseek-flash")).is_none());
         assert!(enforce_catalog(&settings_with(&[], false), "deepseek", Some("deepseek-flash")).is_none());
+    }
+
+    #[test]
+    fn enforcement_skips_locked_paid_models() {
+        let mut paid_locked = entry("gemini2", "gemini-4-hydrogen", true);
+        paid_locked.tier_access = "paid".to_string();
+        paid_locked.locked = true;
+        let free_ok = entry("gemini", "gemini-3.5-flash-lite", true);
+        let catalog = vec![paid_locked, free_ok];
+        let s = settings_with(&catalog, false);
+        assert_eq!(
+            enforce_catalog(&s, "gemini2", Some("gemini-4-hydrogen")),
+            Some(("gemini".to_string(), "gemini-3.5-flash-lite".to_string()))
+        );
+        // Admin still bypasses locked entries
+        assert!(enforce_catalog(&settings_with(&catalog, true), "gemini2", Some("gemini-4-hydrogen")).is_none());
     }
 
     #[test]

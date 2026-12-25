@@ -219,6 +219,8 @@ pub struct LlmCatalogEntry {
     #[serde(default = "default_tier_all")]
     pub tier_access: String,
     #[serde(default)]
+    pub locked: bool,
+    #[serde(default)]
     pub source: String,
 }
 

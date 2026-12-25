@@ -710,19 +710,25 @@ test('Cloudflare Worker model relabeling and Free/Paid tier locking', async () =
   }), env)).json();
   assert.equal(admCat.llmModels.models.find((m) => m.id === 'gemini-4-hydrogen').tierAccess, 'paid');
 
-  // Free user sees relabeled "all" + "free" models, NOT "paid"
+  // Free user sees relabeled "all" + "free" unlocked, and "paid" marked locked: true
   const freeCat = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/llm-models', {
     headers: { Authorization: `Bearer ${freeTok}` }
   }), env)).json();
-  assert.equal(freeCat.llmModels.models.find((m) => m.provider === 'gemini' && m.id === 'gemini-3.5-flash-lite').label, 'Starter Fast');
-  assert.ok(freeCat.llmModels.models.some((m) => m.provider === 'gemini' && m.id === 'gemini-3.1-flash-lite'));
-  assert.ok(!freeCat.llmModels.models.some((m) => m.provider === 'gemini2' && m.id === 'gemini-4-hydrogen'));
+  const freeFlash = freeCat.llmModels.models.find((m) => m.provider === 'gemini' && m.id === 'gemini-3.5-flash-lite');
+  const freeOnly = freeCat.llmModels.models.find((m) => m.provider === 'gemini' && m.id === 'gemini-3.1-flash-lite');
+  const freePaid = freeCat.llmModels.models.find((m) => m.provider === 'gemini2' && m.id === 'gemini-4-hydrogen');
+  assert.equal(freeFlash.label, 'Starter Fast');
+  assert.equal(freeFlash.locked, false);
+  assert.ok(freeOnly && freeOnly.locked === false);
+  assert.ok(freePaid && freePaid.locked === true && freePaid.tierAccess === 'paid' && freePaid.label === 'Talently Pro Max');
 
-  // Paid user sees relabeled "all" + "paid" models, NOT "free"
+  // Paid user sees relabeled "all" + "paid" unlocked, NOT "free"
   const paidCat = await (await worker.fetch(new Request('https://talently.example.workers.dev/api/desktop/llm-models', {
     headers: { Authorization: `Bearer ${paidTok}` }
   }), env)).json();
-  assert.equal(paidCat.llmModels.models.find((m) => m.provider === 'gemini2' && m.id === 'gemini-4-hydrogen').label, 'Talently Pro Max');
+  const paidPro = paidCat.llmModels.models.find((m) => m.provider === 'gemini2' && m.id === 'gemini-4-hydrogen');
+  assert.equal(paidPro.label, 'Talently Pro Max');
+  assert.equal(paidPro.locked, false);
   assert.ok(!paidCat.llmModels.models.some((m) => m.provider === 'gemini' && m.id === 'gemini-3.1-flash-lite'));
 
   // Free user blocked from calling Paid-only model (403 PLAN_UPGRADE_REQUIRED)

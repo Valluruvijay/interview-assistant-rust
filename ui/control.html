@@ -2573,26 +2573,53 @@ function applyVoicePreset(db, ms) {
   setStatus(`Voice sensitivity updated (${db} dB / ${ms} ms)`);
 }
 
+function isModelLockedForUser(e, s) {
+  if (!e || (s && s.is_admin)) return false;
+  if (e.locked === true) return true;
+  if (normalizeTierAccess(e.tierAccess) === 'paid' && latestQuotaSnapshot && !latestQuotaSnapshot.unlimited && !latestQuotaSnapshot.isPaid) {
+    return true;
+  }
+  return false;
+}
+
+function formatModelOptionText(e, s) {
+  const base = e.label || e.id;
+  if (isModelLockedForUser(e, s)) {
+    return `🔒 ${base} (Paid / Plan users)`;
+  }
+  const tierSuffix = (s && s.is_admin) ? tierBadgeSuffix(e.tierAccess) : '';
+  const offSuffix = (s && s.is_admin && e.enabled === false) ? ' (off for users)' : '';
+  return base + tierSuffix + offSuffix;
+}
+
 function populateSimpleModelSelect() {
   const sel = $('simpleModelSelect');
   if (!sel) return;
   sel.innerHTML = '';
   // Admin-curated catalog first; falls back to the builtin list until the
   // first portal sync lands (offline installs keep working).
-  const entries = visibleUserModels(settings);
+  // Unlocked models appear first; locked paid-tier models stay visible with 🔒.
+  const entries = [...visibleUserModels(settings)].sort((a, b) => Number(isModelLockedForUser(a, settings)) - Number(isModelLockedForUser(b, settings)));
   entries.forEach(e => {
+    const locked = isModelLockedForUser(e, settings);
     const opt = document.createElement('option');
     opt.value = e.id;
-    opt.textContent = e.label || e.id;
+    opt.dataset.provider = e.provider || '';
+    opt.disabled = locked;
+    opt.textContent = formatModelOptionText(e, settings);
+    if (locked) opt.title = 'Upgrade to a Paid / Plan account to unlock this model.';
     sel.appendChild(opt);
   });
-  // Set current value
+  // Set current value (skip locked/disabled options)
   const currentProv = settings.provider === 'zai' ? 'cerebras' : (settings.provider || 'chatgpt');
   const savedModel = settings[currentProv + 'Model'] || (PROVIDERS[currentProv]?.models[0]?.id);
-  if (savedModel && Array.from(sel.options).some(o => o.value === savedModel)) {
-    sel.value = savedModel;
-  } else if (sel.options.length > 0) {
-    sel.value = sel.options[0].value;
+  const enabledOpts = Array.from(sel.options).filter(o => !o.disabled);
+  const exactMatch = enabledOpts.find(o => o.value === savedModel && (!o.dataset.provider || o.dataset.provider === currentProv));
+  const idMatch = exactMatch || enabledOpts.find(o => o.value === savedModel);
+  if (idMatch) {
+    sel.value = idMatch.value;
+  } else if (enabledOpts.length > 0) {
+    sel.value = enabledOpts[0].value;
   }
 }
 
@@ -2614,17 +2641,21 @@ function renderProviderSection(prov) {
   // list is the fallback before the first portal sync.
   const catalogModels = modelsForProviderView(prov, settings);
   catalogModels.forEach(m => {
+    const locked = isModelLockedForUser(m, settings);
     const opt = document.createElement('option');
     opt.value = m.id;
-    const tierSuffix = settings.is_admin ? tierBadgeSuffix(m.tierAccess) : '';
-    const offSuffix = (settings.is_admin && m.enabled === false) ? ' (off for users)' : '';
-    opt.textContent = (m.label || m.id) + tierSuffix + offSuffix;
+    opt.disabled = locked;
+    opt.textContent = formatModelOptionText(m, settings);
+    if (locked) opt.title = 'Upgrade to a Paid / Plan account to unlock this model.';
     sel.appendChild(opt);
   });
   const savedModel = settings[prov + 'Model'];
-  if (savedModel && catalogModels.some(m => m.id === savedModel)) {
+  const enabledModels = catalogModels.filter(m => !isModelLockedForUser(m, settings));
+  if (savedModel && enabledModels.some(m => m.id === savedModel)) {
     sel.value = savedModel;
-  } else {
+  } else if (enabledModels.length > 0) {
+    sel.value = enabledModels[0].id;
+  } else if (catalogModels.length > 0) {
     sel.value = catalogModels[0].id;
   }
 
@@ -2644,15 +2675,19 @@ function syncPracticeProviderModels(prov, selectedModel) {
   const models = modelsForProviderView(prov, settings);
   mSel.innerHTML = '';
   models.forEach(m => {
+    const locked = isModelLockedForUser(m, settings);
     const opt = document.createElement('option');
     opt.value = m.id;
-    opt.textContent = m.label || m.id;
+    opt.disabled = locked;
+    opt.textContent = formatModelOptionText(m, settings);
+    if (locked) opt.title = 'Upgrade to a Paid / Plan account to unlock this model.';
     mSel.appendChild(opt);
   });
   const candidate = selectedModel || settings[prov + 'Model'];
-  mSel.value = (candidate && models.some(m => m.id === candidate))
+  const enabledModels = models.filter(m => !isModelLockedForUser(m, settings));
+  mSel.value = (candidate && enabledModels.some(m => m.id === candidate))
     ? candidate
-    : models[0].id;
+    : (enabledModels[0]?.id || models[0]?.id || '');
 }
 
 function handlePracticeProviderChange(prov) {
@@ -2693,13 +2728,27 @@ function saveAiModel() {
 }
 
 function saveSimpleModel() {
-  const model = $('simpleModelSelect').value;
-  // Find which provider this model belongs to (catalog first, builtins second)
-  let prov = null;
+  const sel = $('simpleModelSelect');
+  const opt = sel?.selectedOptions?.[0];
+  if (opt && opt.disabled) {
+    setStatus('🔒 This model is for Paid / Plan users. Upgrade your plan to unlock it.');
+    populateSimpleModelSelect();
+    return;
+  }
+  const model = sel.value;
+  // Find which provider this model belongs to (selected option first, catalog second, builtins third)
+  let prov = opt?.dataset?.provider || null;
   const cat = llmCatalogEntries(settings);
   if (cat) {
-    const hit = cat.find(e => e.id === model && e.enabled !== false);
-    if (hit) prov = hit.provider;
+    const hit = cat.find(e => e.id === model && (!prov || e.provider === prov) && e.enabled !== false);
+    if (hit) {
+      if (isModelLockedForUser(hit, settings)) {
+        setStatus('🔒 This model is for Paid / Plan users. Upgrade your plan to unlock it.');
+        populateSimpleModelSelect();
+        return;
+      }
+      prov = hit.provider;
+    }
   }
   if (!prov) {
     Object.entries(PROVIDERS).forEach(([p, cfg]) => {

@@ -885,8 +885,10 @@ function applySettingsToUi(s) {
   const prov = s.provider === 'zai' ? 'cerebras' : (s.provider || 'chatgpt');
   const modelId = s[prov + 'Model'] || '';
   const visible = visibleOverlayModels(s);
-  const match = visible.find(m => m.value === `${prov}:${modelId}`)
-    || visible.find(m => m.value.startsWith(prov + ':'))
+  const unlocked = visible.filter(m => !m.locked);
+  const match = unlocked.find(m => m.value === `${prov}:${modelId}`)
+    || unlocked.find(m => m.value.startsWith(prov + ':'))
+    || unlocked[0]
     || visible[0]
     || null;
   if (match) {
@@ -905,16 +907,23 @@ function visibleOverlayModels(s) {
     : null;
   if (!cat) {
     return cloudFilter
-      ? OVERLAY_MODELS.filter(m => cloudFilter.has(m.value.split(':')[0].toLowerCase()))
-      : OVERLAY_MODELS;
+      ? OVERLAY_MODELS.filter(m => cloudFilter.has(m.value.split(':')[0].toLowerCase())).map(m => ({ ...m, locked: false }))
+      : OVERLAY_MODELS.map(m => ({ ...m, locked: false }));
   }
   const isAdmin = !!(s && s.is_admin);
   const labelMap = new Map(OVERLAY_MODELS.map(m => [m.value, m.label]));
   const rows = isAdmin ? cat : cat.filter(e => e.enabled !== false && (!cloudFilter || cloudFilter.has(String(e.provider || '').toLowerCase())));
-  return rows.map(e => {
+  const mapped = rows.map(e => {
     const val = `${e.provider}:${e.id}`;
-    return { value: val, label: e.label || labelMap.get(val) || e.id };
+    const locked = !isAdmin && e.locked === true;
+    const baseLabel = e.label || labelMap.get(val) || e.id;
+    return {
+      value: val,
+      locked,
+      label: locked ? `🔒 ${baseLabel} (Paid / Plan users)` : baseLabel
+    };
   });
+  return mapped.sort((a, b) => Number(a.locked) - Number(b.locked));
 }
 
 function buildModelMenu(activeVal) {
@@ -923,8 +932,18 @@ function buildModelMenu(activeVal) {
   visibleOverlayModels(settings).forEach(m => {
     const item = document.createElement('div');
     item.className = 'model-item' + (m.value === activeVal ? ' active' : '');
+    if (m.locked) {
+      item.style.opacity = '0.68';
+      item.style.cursor = 'not-allowed';
+      item.title = 'Paid / Plan users only — upgrade your plan to unlock.';
+    }
     item.textContent = m.label;
     item.onclick = async () => {
+      if (m.locked) {
+        menu.style.display = 'none';
+        showToast('🔒 Paid / Plan users only — upgrade to unlock');
+        return;
+      }
       menu.style.display = 'none';
       const [provider, model] = m.value.split(':');
       $('overlayModelSelect').textContent = m.label;

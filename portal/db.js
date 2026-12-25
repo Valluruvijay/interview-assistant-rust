@@ -314,7 +314,7 @@ function createPortalDb(dbPath, defaults = {}) {
       : all.filter((m) => (
         m.enabled
         && (!cloudSet || cloudSet.has(String(m.provider || '').toLowerCase()))
-        && (!tierFilter || m.tierAccess === 'all' || m.tierAccess === tierFilter)
+        && (tierFilter !== 'paid' || m.tierAccess === 'all' || m.tierAccess === 'paid')
       ));
     return {
       adminView: Boolean(adminView),
@@ -326,6 +326,7 @@ function createPortalDb(dbPath, defaults = {}) {
         label: m.label,
         enabled: adminView ? m.enabled : true,
         tierAccess: m.tierAccess,
+        locked: Boolean(!adminView && tierFilter === 'free' && m.tierAccess === 'paid'),
         source: m.source
       }))
     };
