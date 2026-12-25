@@ -303,6 +303,13 @@ function createPortalDb(dbPath, defaults = {}) {
     };
   }
 
+  function isModelEnabled(provider, modelId) {
+    ensureLlmModelsSeeded();
+    const row = db.prepare('SELECT enabled FROM llm_models WHERE provider = ? AND model_id = ? LIMIT 1')
+      .get(String(provider || '').trim().toLowerCase(), String(modelId || '').trim());
+    return Boolean(row && Number(row.enabled) === 1);
+  }
+
   function getConfig() {
     const rows = db.prepare('SELECT key, value FROM app_config').all();
     const map = {};
@@ -863,6 +870,7 @@ function createPortalDb(dbPath, defaults = {}) {
     saveLlmCatalog,
     addDiscoveredLlmModels,
     buildLlmCatalogPayload,
+    isModelEnabled,
     close: () => db.close()
   };
 }

@@ -823,12 +823,14 @@ impl AudioSttEngine {
         let is_gemini_stt = engine_id.contains("gemini");
 
         let api_key = resolve_stt_api_key(&settings, is_gemini_stt);
+        let has_cloud_session = !settings.auth_portal_url.trim().is_empty()
+            && !settings.auth_session_token.trim().is_empty();
 
-        if api_key.is_empty() {
+        if api_key.is_empty() && !has_cloud_session {
             let msg = if is_gemini_stt {
-                "Missing Gemini Live STT API key. Add your Gemini key in AI Models & STT settings."
+                "Missing Gemini Live STT API key. Sign in to Talently AI or add your Gemini key in AI Models & STT settings."
             } else {
-                "Missing Deepgram API key. Add your Deepgram key in AI Models & STT settings."
+                "Missing Deepgram API key. Sign in to Talently AI or add your Deepgram key in AI Models & STT settings."
             };
             self.emit_status(&app, &storage, msg);
             return Err(msg.to_string());
@@ -1600,6 +1602,23 @@ impl AudioSttEngine {
                 }
                 flush_stale_audio(&mut audio_rx);
 
+                let s_now = storage.get_settings();
+                let stt_key_name = if is_gemini { "gemini" } else { "deepgram" };
+                let portal = s_now.auth_portal_url.trim().trim_end_matches('/');
+                let auth_tok = s_now.auth_session_token.trim();
+                let server_has_stt = s_now
+                    .cloud_relay_stt
+                    .iter()
+                    .any(|e| e.eq_ignore_ascii_case(stt_key_name));
+                let use_cloud_stt = !portal.is_empty()
+                    && !auth_tok.is_empty()
+                    && (server_has_stt || api_key.trim().is_empty());
+                let relay_ws_url = if use_cloud_stt {
+                    Some((portal_stt_ws_url(portal, stt_key_name), auth_tok.to_string()))
+                } else {
+                    None
+                };
+
                 let res = if is_gemini {
                     run_gemini_live_session(
                         &engine,
@@ -1612,6 +1631,7 @@ impl AudioSttEngine {
                         use_minimal_setup,
                         &mut resume_handle,
                         &api_key,
+                        relay_ws_url.as_ref().map(|(u, t)| (u.as_str(), t.as_str())),
                         &mut audio_rx,
                         &mut stop_rx,
                     )
@@ -1624,6 +1644,7 @@ impl AudioSttEngine {
                         &mobile,
                         &role,
                         &api_key,
+                        relay_ws_url.as_ref().map(|(u, t)| (u.as_str(), t.as_str())),
                         &mut audio_rx,
                         &mut stop_rx,
                     )
@@ -1743,6 +1764,18 @@ pub(crate) fn deepgram_ws_url() -> &'static str {
     "wss://api.deepgram.com/v1/listen?model=nova-3&language=en&smart_format=true&punctuate=true&interim_results=true&endpointing=250&utterance_end_ms=1000&encoding=linear16&sample_rate=16000&channels=1"
 }
 
+pub(crate) fn portal_stt_ws_url(portal_url: &str, engine: &str) -> String {
+    let base = portal_url.trim().trim_end_matches('/');
+    let ws_base = if let Some(rest) = base.strip_prefix("https://") {
+        format!("wss://{rest}")
+    } else if let Some(rest) = base.strip_prefix("http://") {
+        format!("ws://{rest}")
+    } else {
+        format!("wss://{base}")
+    };
+    format!("{ws_base}/api/stt/ws?engine={}", urlencoding::encode(engine))
+}
+
 fn ws_handshake_error(err: tokio_tungstenite::tungstenite::Error, provider: &str) -> SessionErr {
     if let tokio_tungstenite::tungstenite::Error::Http(resp) = &err {
         let status = resp.status().as_u16();
@@ -1751,10 +1784,19 @@ fn ws_handshake_error(err: tokio_tungstenite::tungstenite::Error, provider: &str
             .get("dg-error")
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
+        if status == 402 {
+            return SessionErr::Fatal("Plan time limit reached (0:00 remaining). Upgrade or wait for daily reset.".to_string());
+        }
         if status == 401 || status == 403 {
             return SessionErr::Fatal(format!(
-                "{} authentication rejected (HTTP {}). Check your API key.",
+                "{} authentication rejected (HTTP {}). Check your sign-in or API key.",
                 provider, status
+            ));
+        }
+        if status == 503 {
+            return SessionErr::Fatal(format!(
+                "{} cloud key is not configured on the server yet.",
+                provider
             ));
         }
         if status == 400 {
@@ -1797,17 +1839,29 @@ async fn run_deepgram_session(
     mobile: &MobileMirror,
     role: &str,
     api_key: &str,
+    cloud_relay: Option<(&str, &str)>,
     audio_rx: &mut mpsc::Receiver<Vec<u8>>,
     stop_rx: &mut watch::Receiver<bool>,
 ) -> Result<(), SessionErr> {
     ensure_tls_crypto_provider();
-    let url = deepgram_ws_url();
-    let mut req = url
-        .into_client_request()
-        .map_err(|e| SessionErr::Fatal(e.to_string()))?;
-    let auth_val = HeaderValue::from_str(&format!("Token {}", api_key))
-        .map_err(|e| SessionErr::Fatal(e.to_string()))?;
-    req.headers_mut().insert("Authorization", auth_val);
+    let req = if let Some((relay_url, auth_tok)) = cloud_relay {
+        let mut r = relay_url
+            .into_client_request()
+            .map_err(|e| SessionErr::Fatal(e.to_string()))?;
+        let auth_val = HeaderValue::from_str(&format!("Bearer {}", auth_tok))
+            .map_err(|e| SessionErr::Fatal(e.to_string()))?;
+        r.headers_mut().insert("Authorization", auth_val);
+        r
+    } else {
+        let url = deepgram_ws_url();
+        let mut r = url
+            .into_client_request()
+            .map_err(|e| SessionErr::Fatal(e.to_string()))?;
+        let auth_val = HeaderValue::from_str(&format!("Token {}", api_key))
+            .map_err(|e| SessionErr::Fatal(e.to_string()))?;
+        r.headers_mut().insert("Authorization", auth_val);
+        r
+    };
 
     let (ws, _) = tokio_tungstenite::connect_async(req)
         .await
@@ -2046,17 +2100,30 @@ async fn run_gemini_live_session(
     minimal_setup: bool,
     resume_handle: &mut Option<String>,
     api_key: &str,
+    cloud_relay: Option<(&str, &str)>,
     audio_rx: &mut mpsc::Receiver<Vec<u8>>,
     stop_rx: &mut watch::Receiver<bool>,
 ) -> Result<(), SessionErr> {
     ensure_tls_crypto_provider();
     let candidates = gemini_live_model_candidates(engine_id);
-    let url = format!(
-        "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key={}",
-        urlencoding::encode(api_key)
-    );
+    let req = if let Some((relay_url, auth_tok)) = cloud_relay {
+        let mut r = relay_url
+            .into_client_request()
+            .map_err(|e| SessionErr::Fatal(e.to_string()))?;
+        let auth_val = HeaderValue::from_str(&format!("Bearer {}", auth_tok))
+            .map_err(|e| SessionErr::Fatal(e.to_string()))?;
+        r.headers_mut().insert("Authorization", auth_val);
+        r
+    } else {
+        let url = format!(
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key={}",
+            urlencoding::encode(api_key)
+        );
+        url.into_client_request()
+            .map_err(|e| SessionErr::Fatal(e.to_string()))?
+    };
 
-    let (ws, _) = tokio_tungstenite::connect_async(&url)
+    let (ws, _) = tokio_tungstenite::connect_async(req)
         .await
         .map_err(|e| ws_handshake_error(e, "Gemini Live STT"))?;
 

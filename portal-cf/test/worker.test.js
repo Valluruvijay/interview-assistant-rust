@@ -485,3 +485,162 @@ test('Cloudflare Worker admin-curated LLM catalog: seed, user filtering, discove
   assert.equal(rm.status, 200);
   assert.ok(!((await rm.json()).llmModels.models.some((m) => m.id === 'llama-4-scout')));
 });
+
+test('Cloudflare Worker cloud AI/STT relays enforce auth, blocked, quota, and admin model gates', async () => {
+  const seenCalls = [];
+  const makeFakeWs = () => {
+    const handlers = {};
+    return {
+      sent: [],
+      accepted: false,
+      closed: null,
+      accept() { this.accepted = true; },
+      send(data) { this.sent.push(data); },
+      close(code, reason) { this.closed = { code, reason }; if (handlers.close) handlers.close({ code, reason }); },
+      addEventListener(ev, fn) { handlers[ev] = fn; },
+      emitMessage(data) { if (handlers.message) handlers.message({ data }); }
+    };
+  };
+  let lastPair = null;
+  let lastUpstreamWs = null;
+
+  const worker = createWorkerHandler({
+    fetch: async (targetUrl, opts = {}) => {
+      seenCalls.push({ url: String(targetUrl), headers: opts.headers || {}, body: opts.body });
+      if (String(opts.headers?.Upgrade || '').toLowerCase() === 'websocket') {
+        lastUpstreamWs = makeFakeWs();
+        return { status: 101, webSocket: lastUpstreamWs };
+      }
+      return new Response('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8' }
+      });
+    },
+    createWsPair: () => {
+      lastPair = [makeFakeWs(), makeFakeWs()];
+      return { 0: lastPair[0], 1: lastPair[1] };
+    }
+  });
+
+  const env = {
+    DB: createMockD1(),
+    ASSETS: createMockAssets(),
+    BASE_URL: 'https://talently.example.workers.dev',
+    SESSION_SECRET: 'cf-relay-test-secret',
+    ADMIN_EMAILS: 'boss@gmail.com',
+    OPENAI_API_KEY: 'sk-test-server-only-openai',
+    GEMINI_API_KEY: 'gm-test-server-only-gemini',
+    DEEPGRAM_API_KEY: 'dg-test-server-only-deepgram'
+  };
+
+  // Seed active user, blocked user, and admin
+  await env.DB.prepare("INSERT INTO users (id, provider, provider_user_id, email, name, avatar_url, status, first_login_at, last_login_at, login_count) VALUES ('u1','email','u1@x.com','u1@x.com','U1','','active','2026-01-01','2026-01-01',1)").run();
+  await env.DB.prepare("INSERT INTO users (id, provider, provider_user_id, email, name, avatar_url, status, first_login_at, last_login_at, login_count) VALUES ('ub','email','ub@x.com','ub@x.com','UB','','blocked','2026-01-01','2026-01-01',1)").run();
+  await env.DB.prepare("INSERT INTO users (id, provider, provider_user_id, email, name, avatar_url, status, first_login_at, last_login_at, login_count) VALUES ('adm','google','g-adm','boss@gmail.com','Boss','','active','2026-01-01','2026-01-01',1)").run();
+
+  const uTok = await createJwt({ sub: 'u1', email: 'u1@x.com', provider: 'email' }, env.SESSION_SECRET, 300);
+  const bTok = await createJwt({ sub: 'ub', email: 'ub@x.com', provider: 'email' }, env.SESSION_SECRET, 300);
+  const aTok = await createJwt({ sub: 'adm', email: 'boss@gmail.com', provider: 'google' }, env.SESSION_SECRET, 300);
+
+  // /auth/status advertises configured key names only (never values)
+  const stRes = await worker.fetch(new Request('https://talently.example.workers.dev/auth/status'), env);
+  const stText = await stRes.text();
+  assert.ok(!stText.includes('sk-test-server-only-openai'));
+  assert.ok(!stText.includes('dg-test-server-only-deepgram'));
+  const stJson = JSON.parse(stText);
+  assert.deepEqual(stJson.cloudKeys.providers.sort(), ['chatgpt', 'gemini', 'gemini2']);
+  assert.deepEqual(stJson.cloudKeys.stt.sort(), ['deepgram', 'gemini']);
+
+  // Gate 1: unauthorized & blocked rejected before touching upstream
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/ai/stream', { method: 'POST', body: '{}' }), env)).status, 401);
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/ai/stream', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${bTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: 'chatgpt', model: 'gpt-6-luna', body: { model: 'gpt-6-luna' } })
+  }), env)).status, 403);
+  assert.equal(seenCalls.length, 0);
+
+  // Gate 3: admin disables gpt-6-luna -> regular user gets 403 MODEL_DISABLED, admin bypasses
+  await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/llm-models', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${aTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ models: [{ provider: 'chatgpt', id: 'gpt-6-luna', enabled: false }] })
+  }), env);
+  const disabledRes = await worker.fetch(new Request('https://talently.example.workers.dev/api/ai/stream', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${uTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: 'chatgpt', model: 'gpt-6-luna', body: { model: 'gpt-6-luna' } })
+  }), env);
+  assert.equal(disabledRes.status, 403);
+  assert.equal((await disabledRes.json()).code, 'MODEL_DISABLED');
+  assert.equal(seenCalls.length, 0);
+
+  // Admin can still call disabled model with server secret injected
+  const admStream = await worker.fetch(new Request('https://talently.example.workers.dev/api/ai/stream', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${aTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: 'chatgpt', model: 'gpt-6-luna', responsesApi: true, body: { model: 'gpt-6-luna' } })
+  }), env);
+  assert.equal(admStream.status, 200);
+  assert.equal(admStream.headers.get('x-talently-relay'), '1');
+  assert.equal(seenCalls[0].url, 'https://api.openai.com/v1/responses');
+  assert.equal(seenCalls[0].headers.Authorization, 'Bearer sk-test-server-only-openai');
+
+  // Unconfigured provider returns 503 PROVIDER_KEY_NOT_CONFIGURED (triggers BYOK fallback on client)
+  await worker.fetch(new Request('https://talently.example.workers.dev/api/admin/llm-models', {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${aTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ models: [{ provider: 'chatgpt', id: 'gpt-6-luna', enabled: true }] })
+  }), env);
+  const missingKeyRes = await worker.fetch(new Request('https://talently.example.workers.dev/api/ai/stream', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${uTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: 'deepseek', model: 'deepseek-flash', body: { model: 'deepseek-flash' } })
+  }), env);
+  assert.equal(missingKeyRes.status, 503);
+  assert.equal((await missingKeyRes.json()).code, 'PROVIDER_KEY_NOT_CONFIGURED');
+
+  // Valid user request streams back with Gemini x-goog-api-key injected
+  const okGem = await worker.fetch(new Request('https://talently.example.workers.dev/api/ai/stream', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${uTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: 'gemini', model: 'gemini-3.5-flash-lite', body: { contents: [] } })
+  }), env);
+  assert.equal(okGem.status, 200);
+  const lastCall = seenCalls[seenCalls.length - 1];
+  assert.ok(lastCall.url.includes('generativelanguage.googleapis.com'));
+  assert.equal(lastCall.headers['x-goog-api-key'], 'gm-test-server-only-gemini');
+
+  // Gate 2: exhausted quota blocks both /api/ai/stream and /api/stt/ws with 402
+  const today = new Date().toISOString().slice(0, 10);
+  await env.DB.prepare('INSERT INTO daily_usage (user_id, day, used_seconds, updated_at) VALUES (?, ?, 600, ?)')
+    .bind('u1', today, '2026-01-01').run();
+  const q402 = await worker.fetch(new Request('https://talently.example.workers.dev/api/ai/stream', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${uTok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: 'gemini', model: 'gemini-3.5-flash-lite', body: { contents: [] } })
+  }), env);
+  assert.equal(q402.status, 402);
+  assert.equal((await q402.json()).code, 'QUOTA_EXHAUSTED');
+
+  const ws402 = await worker.fetch(new Request('https://talently.example.workers.dev/api/stt/ws?engine=deepgram', {
+    headers: { Authorization: `Bearer ${uTok}`, Upgrade: 'websocket' }
+  }), env);
+  assert.equal(ws402.status, 402);
+
+  // Admin WebSocket STT relay connects with server Deepgram Token & bridges messages
+  // Wait: Node's Response doesn't accept status 101, so assert it tried upstream with Token header & pair accepted
+  await assert.rejects(
+    worker.fetch(new Request('https://talently.example.workers.dev/api/stt/ws?engine=deepgram', {
+      headers: { Authorization: `Bearer ${aTok}`, Upgrade: 'websocket' }
+    }), env)
+  );
+  const dgCall = seenCalls.find((c) => c.url.includes('api.deepgram.com'));
+  assert.ok(dgCall);
+  assert.equal(dgCall.headers.Authorization, 'Token dg-test-server-only-deepgram');
+  assert.ok(lastPair && lastPair[1].accepted && lastUpstreamWs.accepted);
+  lastPair[1].emitMessage('audio-chunk');
+  assert.deepEqual(lastUpstreamWs.sent, ['audio-chunk']);
+  lastUpstreamWs.emitMessage('{"channel":{}}');
+  assert.deepEqual(lastPair[1].sent, ['{"channel":{}}']);
+});

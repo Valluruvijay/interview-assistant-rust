@@ -36,3 +36,11 @@ MAC_DMG_URL = ""
 #   npx wrangler secret put GOOGLE_CLIENT_SECRET
 #   npx wrangler secret put GITHUB_CLIENT_ID
 #   npx wrangler secret put GITHUB_CLIENT_SECRET
+# Optional cloud AI & STT relay keys (users log in with zero local API keys):
+#   npx wrangler secret put OPENAI_API_KEY
+#   npx wrangler secret put GEMINI_API_KEY
+#   npx wrangler secret put GROQ_API_KEY
+#   npx wrangler secret put DEEPSEEK_API_KEY
+#   npx wrangler secret put CEREBRAS_API_KEY
+#   npx wrangler secret put SARVAM_API_KEY
+#   npx wrangler secret put DEEPGRAM_API_KEY

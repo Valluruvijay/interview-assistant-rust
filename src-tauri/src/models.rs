@@ -113,6 +113,10 @@ pub struct AppSettings {
     pub llm_catalog_updated_at: String,
     #[serde(default = "default_true", rename = "llm_auto_enable_new")]
     pub llm_auto_enable_new: bool,
+    #[serde(default)]
+    pub cloud_relay_providers: Vec<String>,
+    #[serde(default)]
+    pub cloud_relay_stt: Vec<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
 }
@@ -189,6 +193,8 @@ impl Default for AppSettings {
             llm_catalog: Vec::new(),
             llm_catalog_updated_at: String::new(),
             llm_auto_enable_new: true,
+            cloud_relay_providers: Vec::new(),
+            cloud_relay_stt: Vec::new(),
             extra: HashMap::new(),
         }
     }

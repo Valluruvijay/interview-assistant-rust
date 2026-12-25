@@ -209,8 +209,10 @@ impl AiOrchestrator {
         }
 
         let api_key = resolve_provider_key(&settings, &provider);
-        if api_key.trim().is_empty() {
-            let err_chunk = format!("⚠ **Missing API Key**\nPlease enter your {} API key in the AI Models tab or turn on Test Mode.", provider.to_uppercase());
+        let has_cloud_session = !settings.auth_portal_url.trim().is_empty()
+            && !settings.auth_session_token.trim().is_empty();
+        if api_key.trim().is_empty() && !has_cloud_session {
+            let err_chunk = format!("⚠ **Missing API Key**\nSign in to Talently AI to use cloud keys, or enter your {} API key in the AI Models tab.", provider.to_uppercase());
             let _ = app.emit("answer-chunk", &err_chunk);
             mobile.on_answer_chunk(&err_chunk);
             let _ = app.emit("answer-done", json!({ "error": "Missing API key" }));
@@ -399,7 +401,16 @@ impl AiOrchestrator {
 
             let mut param_retries = 0u8;
             loop {
-                let req_fut = self.send_spec_request(&endpoint, &body, api_key, auth_mode);
+                let req_fut = self.send_spec_request_routed(
+                    settings,
+                    provider,
+                    model,
+                    &endpoint,
+                    &body,
+                    api_key,
+                    auth_mode,
+                    true,
+                );
                 let stream_res = tokio::time::timeout(
                     std::time::Duration::from_millis(attempt_timeout),
                     req_fut,
@@ -469,6 +480,60 @@ impl AiOrchestrator {
             builder.bearer_auth(api_key)
         };
         builder.json(body).send().await.map_err(|e| e.to_string())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn send_spec_request_routed(
+        &self,
+        settings: &AppSettings,
+        provider: &str,
+        model: &str,
+        endpoint: &str,
+        body: &Value,
+        local_api_key: &str,
+        gemini_auth: bool,
+        stream: bool,
+    ) -> Result<reqwest::Response, String> {
+        let portal = settings.auth_portal_url.trim().trim_end_matches('/');
+        let token = settings.auth_session_token.trim();
+        let prov_lc = provider.trim().to_lowercase();
+        let server_has_key = settings
+            .cloud_relay_providers
+            .iter()
+            .any(|p| p.eq_ignore_ascii_case(&prov_lc));
+        let use_relay = !portal.is_empty()
+            && !token.is_empty()
+            && (server_has_key || local_api_key.trim().is_empty());
+
+        if use_relay {
+            let relay_url = format!("{portal}/api/ai/stream");
+            let payload = json!({
+                "provider": prov_lc,
+                "model": model,
+                "body": body,
+                "responsesApi": prov_lc == "chatgpt" && settings.chatgpt_responses,
+                "stream": stream
+            });
+            let resp = self
+                .http
+                .post(&relay_url)
+                .bearer_auth(token)
+                .json(&payload)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+
+            // If Cloudflare doesn't have this provider's key yet and user has a local BYOK key, fall back seamlessly.
+            if resp.status().as_u16() == 503 && !local_api_key.trim().is_empty() {
+                return self
+                    .send_spec_request(endpoint, body, local_api_key, gemini_auth)
+                    .await;
+            }
+            return Ok(resp);
+        }
+
+        self.send_spec_request(endpoint, body, local_api_key, gemini_auth)
+            .await
     }
 }
 
@@ -889,9 +954,11 @@ impl AiOrchestrator {
                 None => (provider, model),
             };
         let api_key = resolve_provider_key(&s, &provider);
-        if api_key.trim().is_empty() {
+        let has_cloud_session =
+            !s.auth_portal_url.trim().is_empty() && !s.auth_session_token.trim().is_empty();
+        if api_key.trim().is_empty() && !has_cloud_session {
             return Err(format!(
-                "Missing {} API key. Add your key in AI Models & STT settings.",
+                "Missing {} API key. Sign in to Talently AI or add your key in AI Models & STT settings.",
                 provider.to_uppercase()
             ));
         }
@@ -922,7 +989,16 @@ impl AiOrchestrator {
         loop {
             let res = tokio::time::timeout(
                 std::time::Duration::from_secs(35),
-                self.send_spec_request(&endpoint, &body, &api_key, gemini_auth),
+                self.send_spec_request_routed(
+                    &s,
+                    &provider,
+                    &model,
+                    &endpoint,
+                    &body,
+                    &api_key,
+                    gemini_auth,
+                    false,
+                ),
             )
             .await
             .map_err(|_| format!("{model} analytics request timed out"))?

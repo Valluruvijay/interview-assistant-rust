@@ -12,6 +12,74 @@ const PLAN_CATALOG = {
   pro: { id: 'pro', label: 'Pro', hours: 7, seconds: 25200, neverExpires: true },
   pro_max: { id: 'pro_max', label: 'Pro Max', hours: 12, seconds: 43200, neverExpires: true }
 };
+const LLM_PROVIDER_ENV_KEY = {
+  chatgpt: 'OPENAI_API_KEY',
+  gemini: 'GEMINI_API_KEY',
+  gemini2: 'GEMINI_API_KEY',
+  deepseek: 'DEEPSEEK_API_KEY',
+  sarvam: 'SARVAM_API_KEY',
+  cerebras: 'CEREBRAS_API_KEY',
+  groq: 'GROQ_API_KEY'
+};
+const SAFE_MODEL_ID_RE = /^[a-zA-Z0-9._:/-]{1,140}$/;
+
+function getCloudKeysSummary(env) {
+  const providers = [];
+  for (const [prov, envName] of Object.entries(LLM_PROVIDER_ENV_KEY)) {
+    if (String(env?.[envName] || '').trim()) providers.push(prov);
+  }
+  const stt = [];
+  if (String(env?.DEEPGRAM_API_KEY || '').trim()) stt.push('deepgram');
+  if (String(env?.GEMINI_API_KEY || '').trim()) stt.push('gemini');
+  return { providers, stt };
+}
+
+function buildUpstreamLlmSpec(provider, model, { responsesApi = false, stream = true } = {}, env = {}) {
+  const p = String(provider || '').trim().toLowerCase();
+  const m = String(model || '').trim();
+  const envName = LLM_PROVIDER_ENV_KEY[p];
+  if (!envName) return { error: 'Unsupported provider', status: 400, code: 'UNSUPPORTED_PROVIDER' };
+  if (!SAFE_MODEL_ID_RE.test(m) || m.includes('..')) {
+    return { error: 'Invalid model identifier', status: 400, code: 'INVALID_MODEL' };
+  }
+  const apiKey = String(env?.[envName] || '').trim();
+  if (!apiKey) {
+    return { error: `Cloud key for ${p} is not configured on the server.`, status: 503, code: 'PROVIDER_KEY_NOT_CONFIGURED' };
+  }
+  if (p === 'gemini' || p === 'gemini2') {
+    const action = stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
+    return {
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:${action}`,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey
+      }
+    };
+  }
+  const urlMap = {
+    groq: 'https://api.groq.com/openai/v1/chat/completions',
+    cerebras: 'https://api.cerebras.ai/v1/chat/completions',
+    deepseek: 'https://api.deepseek.com/chat/completions',
+    sarvam: 'https://api.sarvam.ai/v1/chat/completions',
+    chatgpt: responsesApi ? 'https://api.openai.com/v1/responses' : 'https://api.openai.com/v1/chat/completions'
+  };
+  return {
+    url: urlMap[p],
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`
+    }
+  };
+}
+
+async function isModelEnabledForUser(db, provider, model) {
+  await ensureLlmCatalogReady(db);
+  const p = String(provider || '').trim().toLowerCase();
+  const m = String(model || '').trim();
+  const row = await db.prepare('SELECT enabled FROM llm_models WHERE provider = ? AND model_id = ? LIMIT 1')
+    .bind(p, m).first();
+  return Boolean(row && Number(row.enabled) === 1);
+}
 
 function bytesToHex(bytes) {
   return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -807,12 +875,13 @@ export function createWorkerHandler(deps = {}) {
       const googleConfigured = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
       const githubConfigured = Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET);
 
-      async function getAuthUser() {
+      async function getAuthUser({ allowQueryToken = false } = {}) {
         const cookies = parseCookies(request.headers.get('cookie'));
         const authHdr = String(request.headers.get('authorization') || '');
+        const queryTok = allowQueryToken ? String(url.searchParams.get('token') || '').trim() : '';
         const token = authHdr.toLowerCase().startsWith('bearer ')
           ? authHdr.slice(7).trim()
-          : (cookies[USER_COOKIE] || '');
+          : (queryTok || cookies[USER_COOKIE] || '');
         if (!token) return null;
         const payload = await verifyJwt(token, secret);
         if (!payload || !payload.sub) return null;
@@ -864,6 +933,7 @@ export function createWorkerHandler(deps = {}) {
           quota: user && user.status === 'active' ? await getUserQuota(db, user.id, admin.ok) : null,
           isAdmin: admin.ok,
           adminVia: admin.via,
+          cloudKeys: getCloudKeysSummary(env),
           installers: {
             windowsExeAvailable: Boolean(cfg.winExeUrl),
             windowsMsiAvailable: Boolean(cfg.winMsiUrl),
@@ -1140,10 +1210,136 @@ export function createWorkerHandler(deps = {}) {
           user: await getUserById(db, user.id, adminEmailSet),
           updateInfo: await buildUpdateInfo(body.appVersion || '0.0.0'),
           quota: await getUserQuota(db, user.id, admin.ok),
+          cloudKeys: getCloudKeysSummary(env),
           // Admin-curated LLM catalog: admins get every entry with toggle state,
           // users get only the enabled models (server-side filtered).
           llmModels: await buildLlmCatalogPayload(db, { adminView: admin.ok })
         });
+      }
+
+      // ── Cloud AI Streaming Relay (/api/ai/stream) ─────────────────────────
+      // Automatic 3-step gate: (1) signed in & not blocked, (2) minutes left
+      // (unless admin), (3) requested model enabled by Admin (unless admin).
+      if (method === 'POST' && pathname === '/api/ai/stream') {
+        const user = await getAuthUser();
+        if (!user) return jsonResp({ error: 'Invalid or expired session token', code: 'UNAUTHORIZED' }, 401);
+        if (user.status === 'blocked') return jsonResp({ error: 'Account blocked by administrator', code: 'BLOCKED' }, 403);
+        const admin = await checkIsAdmin(user);
+        if (!admin.ok) {
+          const quota = await getUserQuota(db, user.id, false);
+          if (quota.exhausted) {
+            const msg = quota.isPaid
+              ? `Your ${quota.planName} plan balance is used up (0:00 remaining).`
+              : 'Daily 10-minute free limit reached for today. Resets at 00:00 UTC.';
+            return jsonResp({ error: msg, code: 'QUOTA_EXHAUSTED', quota }, 402);
+          }
+        }
+        const reqBody = await request.json().catch(() => null);
+        if (!reqBody || typeof reqBody !== 'object') {
+          return jsonResp({ error: 'Invalid JSON request body', code: 'BAD_REQUEST' }, 400);
+        }
+        const provider = String(reqBody.provider || '').trim().toLowerCase();
+        const model = String(reqBody.model || '').trim();
+        const upstreamBody = reqBody.body;
+        const responsesApi = Boolean(reqBody.responsesApi);
+        const stream = reqBody.stream !== false;
+        if (!upstreamBody || typeof upstreamBody !== 'object') {
+          return jsonResp({ error: 'Missing provider request body', code: 'BAD_REQUEST' }, 400);
+        }
+        if (!LLM_PROVIDER_ENV_KEY[provider]) {
+          return jsonResp({ error: `Unsupported provider: ${provider}`, code: 'UNSUPPORTED_PROVIDER' }, 400);
+        }
+        if (!admin.ok) {
+          const allowed = await isModelEnabledForUser(db, provider, model);
+          if (!allowed) {
+            return jsonResp({
+              error: `Model "${model}" is not enabled by the administrator.`,
+              code: 'MODEL_DISABLED'
+            }, 403);
+          }
+        }
+        const spec = buildUpstreamLlmSpec(provider, model, { responsesApi, stream }, env);
+        if (spec.error) {
+          return jsonResp({ error: spec.error, code: spec.code }, spec.status || 400);
+        }
+        const upstream = await fetchImpl(spec.url, {
+          method: 'POST',
+          headers: spec.headers,
+          body: JSON.stringify(upstreamBody)
+        });
+        const ct = upstream.headers.get('content-type') || (stream ? 'text/event-stream; charset=utf-8' : 'application/json');
+        return new Response(upstream.body, {
+          status: upstream.status,
+          headers: {
+            'Content-Type': ct,
+            'Cache-Control': 'no-cache, no-store',
+            'X-Talently-Relay': '1'
+          }
+        });
+      }
+
+      // ── Cloud STT WebSocket Relay (/api/stt/ws) ───────────────────────────
+      // Relays Deepgram Nova-3 / Gemini Live audio with server-side keys.
+      if (method === 'GET' && pathname === '/api/stt/ws') {
+        const user = await getAuthUser({ allowQueryToken: true });
+        if (!user) return jsonResp({ error: 'Invalid or expired session token', code: 'UNAUTHORIZED' }, 401);
+        if (user.status === 'blocked') return jsonResp({ error: 'Account blocked by administrator', code: 'BLOCKED' }, 403);
+        const admin = await checkIsAdmin(user);
+        if (!admin.ok) {
+          const quota = await getUserQuota(db, user.id, false);
+          if (quota.exhausted) {
+            const msg = quota.isPaid
+              ? `Your ${quota.planName} plan balance is used up (0:00 remaining).`
+              : 'Daily 10-minute free limit reached for today. Resets at 00:00 UTC.';
+            return jsonResp({ error: msg, code: 'QUOTA_EXHAUSTED', quota }, 402);
+          }
+        }
+        const upgradeHdr = String(request.headers.get('upgrade') || '').toLowerCase();
+        if (upgradeHdr !== 'websocket') {
+          return jsonResp({ error: 'Expected WebSocket Upgrade header', code: 'UPGRADE_REQUIRED' }, 426);
+        }
+        const engine = String(url.searchParams.get('engine') || 'deepgram').trim().toLowerCase();
+        let upstreamUrl = '';
+        let upstreamHeaders = { Upgrade: 'websocket' };
+        if (engine === 'gemini') {
+          const key = String(env.GEMINI_API_KEY || '').trim();
+          if (!key) return jsonResp({ error: 'Gemini STT key is not configured on the server.', code: 'STT_KEY_NOT_CONFIGURED' }, 503);
+          upstreamUrl = `https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(key)}`;
+        } else if (engine === 'deepgram') {
+          const key = String(env.DEEPGRAM_API_KEY || '').trim();
+          if (!key) return jsonResp({ error: 'Deepgram STT key is not configured on the server.', code: 'STT_KEY_NOT_CONFIGURED' }, 503);
+          upstreamUrl = 'https://api.deepgram.com/v1/listen?model=nova-3&language=en&smart_format=true&punctuate=true&interim_results=true&endpointing=250&utterance_end_ms=1000&encoding=linear16&sample_rate=16000&channels=1';
+          upstreamHeaders.Authorization = `Token ${key}`;
+        } else {
+          return jsonResp({ error: `Unsupported STT engine: ${engine}`, code: 'UNSUPPORTED_STT' }, 400);
+        }
+
+        const upResp = await fetchImpl(upstreamUrl, { headers: upstreamHeaders });
+        const upstreamWs = upResp && upResp.webSocket;
+        if (!upstreamWs) {
+          return jsonResp({ error: `Upstream ${engine} WebSocket handshake failed (HTTP ${upResp?.status || 502})`, code: 'UPSTREAM_WS_FAILED' }, 502);
+        }
+        // eslint-disable-next-line no-undef
+        const pair = deps.createWsPair ? deps.createWsPair() : new WebSocketPair();
+        const [clientWs, serverWs] = Object.values(pair);
+        serverWs.accept();
+        upstreamWs.accept();
+
+        const safeClose = (ws, code = 1000, reason = '') => {
+          try { ws.close(code, String(reason || '').slice(0, 120)); } catch (_) {}
+        };
+        serverWs.addEventListener('message', (ev) => {
+          try { upstreamWs.send(ev.data); } catch (_) { safeClose(upstreamWs, 1011, 'relay error'); }
+        });
+        upstreamWs.addEventListener('message', (ev) => {
+          try { serverWs.send(ev.data); } catch (_) { safeClose(serverWs, 1011, 'relay error'); }
+        });
+        serverWs.addEventListener('close', (ev) => safeClose(upstreamWs, ev.code || 1000, ev.reason || 'client closed'));
+        upstreamWs.addEventListener('close', (ev) => safeClose(serverWs, ev.code || 1000, ev.reason || 'upstream closed'));
+        serverWs.addEventListener('error', () => safeClose(upstreamWs, 1011, 'client error'));
+        upstreamWs.addEventListener('error', () => safeClose(serverWs, 1011, 'upstream error'));
+
+        return new Response(null, { status: 101, webSocket: clientWs });
       }
 
       // Daily 10-minute free quota (admins bypass with unlimited: true)

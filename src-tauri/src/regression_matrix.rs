@@ -1741,6 +1741,13 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(!ctrl_html.contains("+ New Session"));
     assert!(ctrl_html.contains(">Hide</button>"));
     assert!(ov_html.contains(">Hide</button>"));
+    assert!(lib_rs.contains("cloudRelayProviders"));
+    let ai_rs = include_str!("ai_stream.rs");
+    let stt_rs = include_str!("audio_stt.rs");
+    assert!(ai_rs.contains("/api/ai/stream"));
+    assert!(ai_rs.contains("send_spec_request_routed"));
+    assert!(stt_rs.contains("/api/stt/ws?engine="));
+    assert!(stt_rs.contains("portal_stt_ws_url"));
 
     // Verify Customer OAuth Login Gate, Heartbeat & Portal Files
     assert!(ctrl_html.contains("id=\"authLockOverlay\""));

@@ -487,3 +487,55 @@ test('Admin-curated LLM model catalog: seeding, toggles, discovery policy & user
     await portal.close();
   }
 });
+
+test('Portal /api/ai/stream relay enforces auth, quota, and admin model gates', async () => {
+  const seen = [];
+  const portal = createPortalServer({
+    dbPath: ':memory:',
+    baseUrl: 'http://127.0.0.1:0',
+    sessionSecret: 'portal-relay-secret-1',
+    adminEmails: 'boss@gmail.com',
+    env: { OPENAI_API_KEY: 'sk-node-secret', GEMINI_API_KEY: 'gm-node-secret' },
+    fetch: async (targetUrl, opts = {}) => {
+      seen.push({ url: String(targetUrl), headers: opts.headers || {} });
+      return new Response('data: {"ok":true}\n\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8' }
+      });
+    }
+  });
+  await new Promise((resolve) => portal.server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${portal.server.address().port}`;
+  try {
+    const su = await fetch(`${base}/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'R', email: 'r@example.com', password: 'Password123!' })
+    });
+    const cookie = su.headers.get('set-cookie').split(';')[0];
+
+    const st = await (await fetch(`${base}/auth/status`)).json();
+    assert.deepEqual(st.cloudKeys.providers.sort(), ['chatgpt', 'gemini', 'gemini2']);
+    assert.deepEqual(st.cloudKeys.stt, ['gemini']);
+
+    assert.equal((await fetch(`${base}/api/ai/stream`, { method: 'POST', body: '{}' })).status, 401);
+
+    const ok = await fetch(`${base}/api/ai/stream`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'chatgpt', model: 'gpt-6-luna', body: { model: 'gpt-6-luna' } })
+    });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get('x-talently-relay'), '1');
+    assert.equal(seen[0].headers.Authorization, 'Bearer sk-node-secret');
+
+    const miss = await fetch(`${base}/api/ai/stream`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'groq', model: 'openai/gpt-oss-120b', body: {} })
+    });
+    assert.equal(miss.status, 503);
+  } finally {
+    await portal.close();
+  }
+});

@@ -1215,6 +1215,14 @@ async fn check_desktop_auth_heartbeat(
                 apply_quota_state(&app, &state, q);
             }
             let mut patch = json!({ "is_admin": is_admin });
+            if let Some(ck) = body.get("cloudKeys") {
+                if let Some(provs) = ck.get("providers").and_then(|v| v.as_array()) {
+                    patch["cloudRelayProviders"] = Value::Array(provs.clone());
+                }
+                if let Some(stts) = ck.get("stt").and_then(|v| v.as_array()) {
+                    patch["cloudRelayStt"] = Value::Array(stts.clone());
+                }
+            }
             // Piggybacked admin-curated LLM catalog: cache it locally so the
             // model dropdowns and answer-time enforcement stay fresh whenever
             // the app is online (users receive enabled models only).
@@ -1235,6 +1243,7 @@ async fn check_desktop_auth_heartbeat(
                 "user": user_val,
                 "updateInfo": body.get("updateInfo").cloned().unwrap_or(Value::Null),
                 "quota": body.get("quota").cloned().unwrap_or(Value::Null),
+                "cloudKeys": body.get("cloudKeys").cloned().unwrap_or(Value::Null),
                 "llmModels": body.get("llmModels").cloned().unwrap_or(Value::Null)
             }))
         }
@@ -1249,7 +1258,9 @@ async fn check_desktop_auth_heartbeat(
                 "authUserEmail": "",
                 "authUserName": "",
                 "authUserProvider": "",
-                "authUserAvatar": ""
+                "authUserAvatar": "",
+                "cloudRelayProviders": [],
+                "cloudRelayStt": []
             }))?;
             let _ = app.emit("settings-updated", &cleared);
             let _ = app.emit("auth-state-changed", json!({ "authenticated": false, "error": err_msg }));
@@ -1423,7 +1434,9 @@ fn logout_desktop_account(app: AppHandle, state: State<AppState>) -> Result<AppS
         "authUserEmail": "",
         "authUserName": "",
         "authUserProvider": "",
-        "authUserAvatar": ""
+        "authUserAvatar": "",
+        "cloudRelayProviders": [],
+        "cloudRelayStt": []
     }))?;
     let _ = app.emit("settings-updated", &cleared);
     let _ = app.emit("auth-state-changed", json!({ "authenticated": false }));
