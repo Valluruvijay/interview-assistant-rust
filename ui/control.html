@@ -881,6 +881,8 @@
             <label class="lbl">AI Model</label>
             <select id="simpleModelSelect" onchange="saveSimpleModel()"></select>
             <span style="font-size:10.5px; color:var(--text3); margin-top:2px; display:block;">Available models chosen by admin</span>
+            <div id="simpleModelLocksHint" style="display:none; flex-wrap:wrap; gap:5px; margin-top:5px;"></div>
+            <div id="simpleModelLockAlert" style="display:none; margin-top:6px; padding:7px 9px; border-radius:8px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); color:#fcd34d; font-size:11px; line-height:1.4;"></div>
           </div>
         </div>
 
@@ -2592,6 +2594,49 @@ function formatModelOptionText(e, s) {
   return base + tierSuffix + offSuffix;
 }
 
+function selectedModelLockError(s) {
+  if (!s || s.is_admin) return null;
+  const cat = llmCatalogEntries(s);
+  if (!cat || !cat.length) return null;
+  const enabledEntries = cat.filter(e => e.enabled !== false);
+  if (!enabledEntries.length) return null;
+  if (!enabledEntries.some(e => !isModelLockedForUser(e, s))) {
+    return '🔒 All available AI models require a Paid / Plan account. Upgrade your plan before entering interview mode.';
+  }
+  const prov = s.provider === 'zai' ? 'cerebras' : (s.provider || 'chatgpt');
+  const savedModel = s[prov + 'Model'] || '';
+  const hit = (savedModel && enabledEntries.find(e => e.provider === prov && e.id === savedModel))
+    || enabledEntries.find(e => e.provider === prov);
+  if (hit && isModelLockedForUser(hit, s)) {
+    return `🔒 "${hit.label || hit.id}" is locked for Paid / Plan users. Choose an unlocked model or upgrade your plan before entering interview mode.`;
+  }
+  return null;
+}
+
+function syncStartInterviewLockUi(s) {
+  const lockMsg = selectedModelLockError(s || settings);
+  const alertEl = $('simpleModelLockAlert');
+  if (alertEl) {
+    alertEl.style.display = lockMsg ? 'block' : 'none';
+    alertEl.textContent = lockMsg || '';
+  }
+  const btn = $('listenBtn');
+  if (btn && !isListening) {
+    btn.disabled = !!lockMsg;
+    btn.title = lockMsg || '';
+    if (lockMsg) {
+      btn.textContent = '🔒 Model Locked — Select Unlocked Model';
+    } else if (!mockRecordingActive) {
+      btn.textContent = (s || settings).practiceMode ? '🧪 Start Mic Test (Overlay AI)' : '▶ Start Interview';
+    }
+  }
+  const pBtn = $('practiceDeckGenBtn');
+  if (pBtn && !mockRecordingActive) {
+    pBtn.disabled = !!lockMsg;
+    pBtn.title = lockMsg || '';
+  }
+}
+
 function populateSimpleModelSelect() {
   const sel = $('simpleModelSelect');
   if (!sel) return;
@@ -2600,8 +2645,10 @@ function populateSimpleModelSelect() {
   // first portal sync lands (offline installs keep working).
   // Unlocked models appear first; locked paid-tier models stay visible with 🔒.
   const entries = [...visibleUserModels(settings)].sort((a, b) => Number(isModelLockedForUser(a, settings)) - Number(isModelLockedForUser(b, settings)));
+  const lockedEntries = [];
   entries.forEach(e => {
     const locked = isModelLockedForUser(e, settings);
+    if (locked) lockedEntries.push(e);
     const opt = document.createElement('option');
     opt.value = e.id;
     opt.dataset.provider = e.provider || '';
@@ -2610,17 +2657,42 @@ function populateSimpleModelSelect() {
     if (locked) opt.title = 'Upgrade to a Paid / Plan account to unlock this model.';
     sel.appendChild(opt);
   });
-  // Set current value (skip locked/disabled options)
+
+  // Always show locked paid models as visible pills below the selector too
+  const hint = $('simpleModelLocksHint');
+  if (hint) {
+    hint.innerHTML = '';
+    if (lockedEntries.length > 0) {
+      hint.style.display = 'flex';
+      lockedEntries.forEach(e => {
+        const chip = document.createElement('span');
+        chip.style.cssText = 'font-size:10.5px; color:#fcd34d; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.38); padding:2px 7px; border-radius:999px; font-weight:600;';
+        chip.textContent = `🔒 ${e.label || e.id} — Paid / Plan users`;
+        hint.appendChild(chip);
+      });
+    } else {
+      hint.style.display = 'none';
+    }
+  }
+
+  // Set current value: if the user's saved model is currently locked, keep it
+  // visibly selected so the lock warning and Start Interview block are crystal clear.
   const currentProv = settings.provider === 'zai' ? 'cerebras' : (settings.provider || 'chatgpt');
   const savedModel = settings[currentProv + 'Model'] || (PROVIDERS[currentProv]?.models[0]?.id);
-  const enabledOpts = Array.from(sel.options).filter(o => !o.disabled);
-  const exactMatch = enabledOpts.find(o => o.value === savedModel && (!o.dataset.provider || o.dataset.provider === currentProv));
-  const idMatch = exactMatch || enabledOpts.find(o => o.value === savedModel);
-  if (idMatch) {
-    sel.value = idMatch.value;
-  } else if (enabledOpts.length > 0) {
-    sel.value = enabledOpts[0].value;
+  const allOpts = Array.from(sel.options);
+  const savedExact = allOpts.find(o => o.value === savedModel && (!o.dataset.provider || o.dataset.provider === currentProv));
+  const enabledOpts = allOpts.filter(o => !o.disabled);
+  if (savedExact && savedExact.disabled) {
+    savedExact.selected = true;
+  } else if (savedExact) {
+    sel.value = savedExact.value;
+  } else {
+    const idMatch = enabledOpts.find(o => o.value === savedModel);
+    if (idMatch) sel.value = idMatch.value;
+    else if (enabledOpts.length > 0) sel.value = enabledOpts[0].value;
+    else if (allOpts.length > 0) allOpts[0].selected = true;
   }
+  syncStartInterviewLockUi(settings);
 }
 
 function renderProviderSection(prov) {
@@ -2864,6 +2936,13 @@ async function refreshAudioDevices() {
 async function toggleListening() {
   try {
     if (!isListening) {
+      const lockMsg = selectedModelLockError(settings);
+      if (lockMsg) {
+        syncStartInterviewLockUi(settings);
+        setStatus(lockMsg);
+        alert(lockMsg);
+        return;
+      }
       if (mockRecordingActive || mockMediaStream) {
         await stopPracticeSilently();
       }
@@ -3715,6 +3794,7 @@ async function initControl() {
     else if (isListening) setStatus(settings.practiceMode
       ? '🧪 Mic AI Test Active (Speak to Test Live Overlay AI)'
       : '🎙️ Live Interview Active');
+    syncStartInterviewLockUi(settings);
   });
 
   await listen('audio-level', (e) => {
@@ -3833,6 +3913,13 @@ let practiceDeckIdx = 0;
 let analyticsSessionIdx = 0;
 
 async function startPracticeSession() {
+  const lockMsg = selectedModelLockError(settings);
+  if (lockMsg) {
+    syncStartInterviewLockUi(settings);
+    $('practiceOverlayStatusText').textContent = lockMsg;
+    setStatus(lockMsg);
+    return;
+  }
   if (isListening) {
     setStatus('⚠ End your active Live Interview / Mic Test on the ▶ Interview tab before starting Practice.');
     return;

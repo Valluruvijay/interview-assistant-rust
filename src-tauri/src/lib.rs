@@ -833,6 +833,11 @@ fn save_overlay_bounds(app: AppHandle, state: State<AppState>) -> Result<(), Str
 
 #[tauri::command]
 fn show_overlay(app: AppHandle, state: State<AppState>) -> bool {
+    let s = state.storage.get_settings();
+    if let Some(msg) = crate::model_catalog::selected_model_lock_error(&s) {
+        let _ = app.emit("ai-status", &msg);
+        return false;
+    }
     if state.overlay_collapsed.load(Ordering::Relaxed) {
         let _ = set_overlay_dot_mode(&app, &state, false);
     }
@@ -847,6 +852,13 @@ fn hide_overlay(app: AppHandle, state: State<AppState>) -> bool {
 #[tauri::command]
 fn toggle_overlay(app: AppHandle, state: State<AppState>) -> bool {
     let is_vis = state.overlay_visible.load(Ordering::Relaxed);
+    if !is_vis {
+        let s = state.storage.get_settings();
+        if let Some(msg) = crate::model_catalog::selected_model_lock_error(&s) {
+            let _ = app.emit("ai-status", &msg);
+            return false;
+        }
+    }
     if !is_vis && state.overlay_collapsed.load(Ordering::Relaxed) {
         let _ = set_overlay_dot_mode(&app, &state, false);
         return toggle_overlay_visibility_impl(&app, &state, Some(true));
@@ -1848,6 +1860,10 @@ async fn get_daily_quota(app: AppHandle, state: State<'_, AppState>) -> Result<V
 #[tauri::command]
 async fn start_listening(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let s = state.storage.get_settings();
+    if let Some(msg) = crate::model_catalog::selected_model_lock_error(&s) {
+        let _ = app.emit("ai-status", &msg);
+        return Err(msg);
+    }
     if !s.is_admin && !s.auth_session_token.trim().is_empty() {
         let portal = s.auth_portal_url.trim().trim_end_matches('/');
         let url = format!("{portal}/api/desktop/quota");
@@ -2490,11 +2506,18 @@ async fn generate_practice_deck(
     difficulty: Option<String>,
     count: Option<usize>,
 ) -> Result<PracticeDeckPayload, String> {
+    if let Some(msg) = crate::model_catalog::selected_model_lock_error(&state.storage.get_settings()) {
+        return Err(msg);
+    }
     generate_practice_deck_with_ai(&state.storage, &state.ai, topic, difficulty, count).await
 }
 
 #[tauri::command]
 fn practice_test_in_overlay(app: AppHandle, state: State<AppState>, question: String) -> Result<(), String> {
+    if let Some(msg) = crate::model_catalog::selected_model_lock_error(&state.storage.get_settings()) {
+        let _ = app.emit("ai-status", &msg);
+        return Err(msg);
+    }
     let q = question.trim().to_string();
     if q.is_empty() {
         return Err("Enter or generate a question to test on the Overlay.".to_string());
@@ -2540,6 +2563,10 @@ fn show_practice_qa_in_overlay(
 ) -> Result<(), String> {
     let q = question.trim().to_string();
     let a = answer.trim().to_string();
+    if let Some(msg) = crate::model_catalog::selected_model_lock_error(&state.storage.get_settings()) {
+        let _ = app.emit("ai-status", &msg);
+        return Err(msg);
+    }
     if q.is_empty() {
         return Err("Practice question is empty.".to_string());
     }

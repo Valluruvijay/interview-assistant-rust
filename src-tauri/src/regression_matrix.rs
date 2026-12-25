@@ -1800,6 +1800,10 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("admin-model-tier-select"));
     assert!(ctrl_html.contains("tierAccess"));
     assert!(ctrl_html.contains("Paid / Plan users"));
+    assert!(ctrl_html.contains("id=\"simpleModelLocksHint\""));
+    assert!(ctrl_html.contains("id=\"simpleModelLockAlert\""));
+    assert!(ctrl_html.contains("selectedModelLockError"));
+    assert!(lib_rs.contains("selected_model_lock_error"));
     assert!(ov_html.contains("visibleOverlayModels"));
     assert!(ov_html.contains("e.label || labelMap.get(val) || e.id"));
     assert!(ov_html.contains("Paid / Plan users"));

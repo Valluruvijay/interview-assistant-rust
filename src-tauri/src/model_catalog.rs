@@ -395,6 +395,60 @@ pub fn enforce_catalog(
         .map(|e| (e.provider.clone(), e.id.clone()))
 }
 
+/// Returns a user-facing error message when a non-admin user tries to enter
+/// interview mode / open the overlay while their selected model is locked
+/// (or when all enabled catalog models require a paid plan).
+pub fn selected_model_lock_error(settings: &AppSettings) -> Option<String> {
+    if settings.is_admin || settings.llm_catalog.is_empty() {
+        return None;
+    }
+    let prov = if settings.provider == "zai" {
+        "cerebras"
+    } else if settings.provider.trim().is_empty() {
+        "chatgpt"
+    } else {
+        settings.provider.trim()
+    };
+    let req = settings
+        .extra
+        .get(format!("{prov}Model").as_str())
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let enabled_entries: Vec<&LlmCatalogEntry> = settings
+        .llm_catalog
+        .iter()
+        .filter(|e| e.enabled)
+        .collect();
+    if enabled_entries.is_empty() {
+        return None;
+    }
+    if !enabled_entries.iter().any(|e| !e.locked) {
+        return Some(
+            "🔒 All available AI models require a Paid / Plan account. Upgrade your plan before entering interview mode."
+                .to_string(),
+        );
+    }
+
+    let selected_entry = req
+        .and_then(|m| enabled_entries.iter().copied().find(|e| e.provider == prov && e.id == m))
+        .or_else(|| enabled_entries.iter().copied().find(|e| e.provider == prov));
+    if let Some(entry) = selected_entry {
+        if entry.locked {
+            let label = if entry.label.trim().is_empty() {
+                entry.id.as_str()
+            } else {
+                entry.label.as_str()
+            };
+            return Some(format!(
+                "🔒 \"{label}\" is locked for Paid / Plan users. Choose an unlocked model or upgrade your plan before entering interview mode."
+            ));
+        }
+    }
+    None
+}
+
 // ── Tauri commands ──────────────────────────────────────────────────────────
 
 fn cached_catalog_payload(settings: &AppSettings) -> Value {
@@ -663,6 +717,37 @@ mod tests {
         );
         // Admin still bypasses locked entries
         assert!(enforce_catalog(&settings_with(&catalog, true), "gemini2", Some("gemini-4-hydrogen")).is_none());
+    }
+
+    #[test]
+    fn blocks_entering_interview_with_locked_model() {
+        let mut paid_locked = entry("chatgpt", "gpt-6-luna", true);
+        paid_locked.label = "GPT-6 Luna".to_string();
+        paid_locked.tier_access = "paid".to_string();
+        paid_locked.locked = true;
+        let free_ok = entry("gemini", "gemini-3.5-flash-lite", true);
+
+        // Free user with locked model selected -> blocked
+        let mut s_locked = settings_with(&[paid_locked.clone(), free_ok.clone()], false);
+        s_locked.provider = "chatgpt".to_string();
+        s_locked.extra.insert("chatgptModel".into(), json!("gpt-6-luna"));
+        let err = selected_model_lock_error(&s_locked).expect("must block locked model");
+        assert!(err.contains("GPT-6 Luna") && err.contains("Paid / Plan users"));
+
+        // Free user switched to unlocked model -> allowed
+        let mut s_free = s_locked.clone();
+        s_free.provider = "gemini".to_string();
+        s_free.extra.insert("geminiModel".into(), json!("gemini-3.5-flash-lite"));
+        assert!(selected_model_lock_error(&s_free).is_none());
+
+        // Admin with locked model selected -> allowed
+        let mut s_admin = s_locked.clone();
+        s_admin.is_admin = true;
+        assert!(selected_model_lock_error(&s_admin).is_none());
+
+        // Only locked models in catalog -> blocked regardless of selection
+        let s_all_locked = settings_with(&[paid_locked], false);
+        assert!(selected_model_lock_error(&s_all_locked).is_some());
     }
 
     #[test]
