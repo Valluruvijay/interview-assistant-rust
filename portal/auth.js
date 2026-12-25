@@ -138,6 +138,36 @@ function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
 }
 
+function deriveVaultKey(secret) {
+  return crypto.createHash('sha256').update(`talently-vault-key:${String(secret || '')}`).digest();
+}
+
+function encryptVaultToken(plaintext, secret) {
+  if (!plaintext || !secret) return '';
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', deriveVaultKey(secret), iv);
+  const enc = Buffer.concat([cipher.update(String(plaintext), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `v1:${iv.toString('hex')}:${Buffer.concat([enc, tag]).toString('hex')}`;
+}
+
+function decryptVaultToken(blob, secret) {
+  try {
+    const parts = String(blob || '').split(':');
+    if (parts.length !== 3 || parts[0] !== 'v1' || !secret) return null;
+    const iv = Buffer.from(parts[1], 'hex');
+    const combined = Buffer.from(parts[2], 'hex');
+    if (iv.length !== 12 || combined.length < 17) return null;
+    const data = combined.subarray(0, combined.length - 16);
+    const tag = combined.subarray(combined.length - 16);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', deriveVaultKey(secret), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
 async function exchangeGoogleCode({ code, clientId, clientSecret, redirectUri }) {
   const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -170,7 +200,10 @@ async function exchangeGoogleCode({ code, clientId, clientSecret, redirectUri })
     providerUserId: String(profile.sub),
     email: String(profile.email).toLowerCase(),
     name: String(profile.name || profile.email.split('@')[0]),
-    avatarUrl: String(profile.picture || '')
+    avatarUrl: String(profile.picture || ''),
+    storageToken: String(tok.refresh_token || tok.access_token || ''),
+    storageTokenKind: tok.refresh_token ? 'refresh' : 'access',
+    storageScope: String(tok.scope || '')
   };
 }
 
@@ -223,7 +256,11 @@ async function exchangeGitHubCode({ code, clientId, clientSecret, redirectUri })
     providerUserId: String(user.id),
     email: email || `${user.login}@users.noreply.github.com`,
     name: String(user.name || user.login || 'GitHub User'),
-    avatarUrl: String(user.avatar_url || '')
+    avatarUrl: String(user.avatar_url || ''),
+    storageToken: String(tok.access_token || ''),
+    storageTokenKind: 'access',
+    storageScope: String(tok.scope || ''),
+    repoOwner: String(user.login || '')
   };
 }
 
@@ -239,6 +276,8 @@ module.exports = {
   hashPassword,
   verifyPassword,
   isValidEmail,
+  encryptVaultToken,
+  decryptVaultToken,
   exchangeGoogleCode,
   exchangeGitHubCode
 };

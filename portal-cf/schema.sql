@@ -91,6 +91,35 @@ CREATE TABLE IF NOT EXISTS user_plans (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
+-- Encrypted OAuth tokens for per-user cloud vault (Google Drive appDataFolder / GitHub private repo).
+CREATE TABLE IF NOT EXISTS user_storage_tokens (
+  user_id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  encrypted_token TEXT NOT NULL,
+  token_kind TEXT NOT NULL DEFAULT 'access',
+  repo_owner TEXT NOT NULL DEFAULT '',
+  repo_name TEXT NOT NULL DEFAULT '',
+  scope TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- Metadata-only index of user vault files (max 10 per user; bytes live in user's Drive or private GitHub repo).
+CREATE TABLE IF NOT EXISTS user_files (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  remote_id TEXT NOT NULL,
+  filename TEXT NOT NULL,
+  mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  sha256 TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_files_user ON user_files(user_id, created_at DESC);
+
 INSERT OR IGNORE INTO app_config (key, value) VALUES
   ('latest_version', '2.0.0'),
   ('min_required_version', '2.0.0'),

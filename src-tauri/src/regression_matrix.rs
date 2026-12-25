@@ -385,6 +385,9 @@ fn contract_ui_commands_args_events_and_mobile_actions_match_rust() {
     if let Ok(model_cat_rs) = std::fs::read_to_string(src_dir.join("model_catalog.rs")) {
         signatures.extend(extract_command_signatures(&model_cat_rs));
     }
+    if let Ok(cloud_vault_rs) = std::fs::read_to_string(src_dir.join("cloud_vault.rs")) {
+        signatures.extend(extract_command_signatures(&cloud_vault_rs));
+    }
     assert!(
         registered.len() >= 40,
         "Expected >=40 registered Tauri commands, found {}",
@@ -1803,7 +1806,10 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("id=\"simpleModelLocksHint\""));
     assert!(ctrl_html.contains("id=\"simpleModelLockAlert\""));
     assert!(ctrl_html.contains("selectedModelLockError"));
+    assert!(ctrl_html.contains("id=\"tab-dash\""));
+    assert!(ctrl_html.contains("syncCloudVault"));
     assert!(lib_rs.contains("selected_model_lock_error"));
+    assert!(lib_rs.contains("sync_cloud_files_to_kb"));
     assert!(ov_html.contains("visibleOverlayModels"));
     assert!(ov_html.contains("e.label || labelMap.get(val) || e.id"));
     assert!(ov_html.contains("Paid / Plan users"));

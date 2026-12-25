@@ -17,6 +17,8 @@ const {
   hashPassword,
   verifyPassword,
   isValidEmail,
+  encryptVaultToken,
+  decryptVaultToken,
   exchangeGoogleCode,
   exchangeGitHubCode
 } = require('./auth');
@@ -198,6 +200,84 @@ function findLocalBundleFile(platform, bundleDir = DEFAULT_BUNDLE_DIR) {
   return entries[0] || null;
 }
 
+const MAX_USER_FILES = 10;
+const MAX_USER_FILE_BYTES = 5 * 1024 * 1024;
+const GITHUB_VAULT_REPO = 'talently-ai-vault';
+const ALLOWED_VAULT_EXTS = new Set(['pdf', 'docx', 'doc', 'txt', 'md', 'csv', 'json', 'rtf', 'xlsx', 'pptx']);
+
+function sanitizeVaultFilename(rawName) {
+  const base = String(rawName || '').replace(/\\/g, '/').split('/').pop() || '';
+  const clean = base.replace(/[\r\n\t\0<>:"|?*]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!clean || clean === '.' || clean === '..') return null;
+  const parts = clean.split('.');
+  const ext = parts.length > 1 ? parts.pop().toLowerCase() : '';
+  if (!ALLOWED_VAULT_EXTS.has(ext)) return null;
+  return clean;
+}
+
+function guessMimeType(filename, provided) {
+  const p = String(provided || '').trim();
+  if (p && p !== 'application/octet-stream' && /^[a-zA-Z0-9.+/-]{3,100}$/.test(p)) return p;
+  const ext = String(filename || '').split('.').pop().toLowerCase();
+  const map = {
+    pdf: 'application/pdf',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    doc: 'application/msword',
+    txt: 'text/plain',
+    md: 'text/markdown',
+    csv: 'text/csv',
+    json: 'application/json',
+    rtf: 'application/rtf',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+  };
+  return map[ext] || 'application/octet-stream';
+}
+
+function buildStorageInfo(user, tokRow) {
+  if (user.provider === 'google') {
+    const hasScope = Boolean(tokRow && String(tokRow.scope || '').includes('drive.appdata'));
+    const connected = Boolean(tokRow && tokRow.encrypted_token && hasScope);
+    return {
+      provider: 'google',
+      connected,
+      needsReauth: !connected,
+      appOnly: true,
+      label: 'Google Drive (Hidden App Folder)',
+      note: 'Stored inside your personal Google Drive appDataFolder. Hidden from normal Drive view — Talently AI cannot see any other Drive files.'
+    };
+  }
+  if (user.provider === 'github') {
+    const scopeStr = String(tokRow?.scope || '');
+    const hasScope = !scopeStr || scopeStr.split(/[,\s]+/).includes('repo');
+    const connected = Boolean(tokRow && tokRow.encrypted_token && hasScope);
+    return {
+      provider: 'github',
+      connected,
+      needsReauth: !connected,
+      appOnly: false,
+      repoName: tokRow?.repo_name || GITHUB_VAULT_REPO,
+      label: `GitHub Private Repo (${tokRow?.repo_name || GITHUB_VAULT_REPO})`,
+      note: 'Stored inside your own private GitHub repository talently-ai-vault (max 10 files). Uses GitHub repo permission.'
+    };
+  }
+  return {
+    provider: 'email',
+    connected: false,
+    needsReauth: false,
+    appOnly: true,
+    label: 'Local Only (Sign in with Google or GitHub for cloud sync)',
+    note: 'Email/Password accounts store up to 10 files locally on this device.'
+  };
+}
+
+function decodeBase64Buf(input) {
+  let raw = String(input || '').trim();
+  const commaIdx = raw.indexOf(',');
+  if (raw.startsWith('data:') && commaIdx > 0) raw = raw.slice(commaIdx + 1);
+  return Buffer.from(raw.replace(/\s+/g, ''), 'base64');
+}
+
 function createPortalServer(options = {}) {
   const env = options.env || process.env;
   const baseUrl = String(options.baseUrl || env.BASE_URL || `http://localhost:${env.PORT || 3456}`).replace(/\/+$/, '');
@@ -366,16 +446,17 @@ function createPortalServer(options = {}) {
       authUrl.searchParams.set('client_id', googleClientId);
       authUrl.searchParams.set('redirect_uri', redirectUri);
       authUrl.searchParams.set('response_type', 'code');
-      authUrl.searchParams.set('scope', 'openid email profile');
+      authUrl.searchParams.set('scope', 'openid email profile https://www.googleapis.com/auth/drive.appdata');
+      authUrl.searchParams.set('access_type', 'offline');
       authUrl.searchParams.set('state', state);
-      authUrl.searchParams.set('prompt', 'select_account');
+      authUrl.searchParams.set('prompt', 'consent select_account');
       return redirect(res, authUrl.toString());
     }
 
     const ghUrl = new URL('https://github.com/login/oauth/authorize');
     ghUrl.searchParams.set('client_id', githubClientId);
     ghUrl.searchParams.set('redirect_uri', redirectUri);
-    ghUrl.searchParams.set('scope', 'read:user user:email');
+    ghUrl.searchParams.set('scope', 'read:user user:email repo');
     ghUrl.searchParams.set('state', state);
     return redirect(res, ghUrl.toString());
   }
@@ -402,6 +483,17 @@ function createPortalServer(options = {}) {
       if (user.status === 'blocked') {
         return sendHtml(res, 403, messagePage('Account Blocked', '<p>Your Talently AI account has been paused by the administrator.</p>'));
       }
+      if (profile.storageToken) {
+        const encryptedToken = encryptVaultToken(profile.storageToken, sessionSecret);
+        db.saveStorageToken(user.id, {
+          provider: user.provider,
+          encryptedToken,
+          tokenKind: profile.storageTokenKind || (user.provider === 'google' ? 'refresh' : 'access'),
+          repoOwner: profile.repoOwner || '',
+          repoName: user.provider === 'github' ? GITHUB_VAULT_REPO : '',
+          scope: profile.storageScope || (user.provider === 'google' ? 'https://www.googleapis.com/auth/drive.appdata' : 'repo')
+        });
+      }
 
       const token = createJwt({ sub: user.id, email: user.email, provider: user.provider }, sessionSecret);
       if (saved.flow === 'desktop' && saved.desktopPort) {
@@ -415,7 +507,8 @@ function createPortalServer(options = {}) {
         return redirect(res, cb.toString());
       }
 
-      return redirect(res, saved.nextPath || '/', {
+      const targetNext = (!saved.nextPath || saved.nextPath === '/') ? '/dashboard' : saved.nextPath;
+      return redirect(res, targetNext, {
         'Set-Cookie': buildCookie(USER_COOKIE, token, { secure: isHttps })
       });
     } catch (err) {
@@ -435,6 +528,9 @@ function createPortalServer(options = {}) {
       }
       if (method === 'GET' && pathname === '/admin') {
         return serveStatic(res, path.join(PUBLIC_DIR, 'admin.html'), 'text/html; charset=utf-8');
+      }
+      if (method === 'GET' && pathname === '/dashboard') {
+        return serveStatic(res, path.join(PUBLIC_DIR, 'dashboard.html'), 'text/html; charset=utf-8');
       }
       if (method === 'GET' && pathname === '/assets/talently-logo.png') {
         return serveStatic(res, path.join(PUBLIC_DIR, 'assets', 'talently-logo.png'), 'image/png');
@@ -713,6 +809,245 @@ function createPortalServer(options = {}) {
         if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator' });
         const admin = checkIsAdmin(req, user);
         return sendJson(res, 200, { quota: db.getUserQuota(user.id, admin.ok) });
+      }
+
+      // ── Per-User Cloud Vault (Google Drive appDataFolder / GitHub private repo, max 10 files) ──
+      const fetchImpl = options.fetch || fetch;
+      const getGoogleAccessTokenNode = async (tokRow) => {
+        const stored = decryptVaultToken(tokRow.encrypted_token, sessionSecret);
+        if (!stored) return { error: 'Stored Google vault token could not be read. Please reconnect Google.', code: 'STORAGE_REAUTH_REQUIRED' };
+        if (tokRow.token_kind !== 'refresh') return { accessToken: stored };
+        const tr = await fetchImpl('https://oauth2.googleapis.com/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            client_id: googleClientId,
+            client_secret: googleClientSecret,
+            refresh_token: stored,
+            grant_type: 'refresh_token'
+          })
+        });
+        if (!tr.ok) return { error: 'Google Drive session expired. Please reconnect Google.', code: 'STORAGE_REAUTH_REQUIRED' };
+        const td = await tr.json();
+        return td.access_token ? { accessToken: td.access_token } : { error: 'Google did not issue an access token.', code: 'STORAGE_REAUTH_REQUIRED' };
+      };
+      const ensureGhRepoNode = async (ghToken, ownerHint) => {
+        const headers = { Authorization: `Bearer ${ghToken}`, Accept: 'application/vnd.github+json', 'User-Agent': 'Talently-AI-Portal' };
+        let owner = String(ownerHint || '').trim();
+        if (!owner) {
+          const me = await fetchImpl('https://api.github.com/user', { headers });
+          if (me.status === 401) return { error: 'GitHub token expired. Please reconnect GitHub.', code: 'STORAGE_REAUTH_REQUIRED', status: 409 };
+          if (!me.ok) return { error: `GitHub user lookup failed (HTTP ${me.status})`, code: 'STORAGE_UPLOAD_FAILED', status: 502 };
+          owner = String((await me.json()).login || '').trim();
+        }
+        const check = await fetchImpl(`https://api.github.com/repos/${encodeURIComponent(owner)}/${GITHUB_VAULT_REPO}`, { headers });
+        if (check.status === 200) return { owner, repo: GITHUB_VAULT_REPO, headers };
+        if (check.status === 401) return { error: 'GitHub token expired. Please reconnect GitHub.', code: 'STORAGE_REAUTH_REQUIRED', status: 409 };
+        if (check.status === 404) {
+          const cr = await fetchImpl('https://api.github.com/user/repos', {
+            method: 'POST',
+            headers: { ...headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: GITHUB_VAULT_REPO, private: true, auto_init: true, description: 'Talently AI private resume & study files vault (max 10 files).' })
+          });
+          if (cr.status === 401 || cr.status === 403) return { error: 'GitHub private repo permission missing. Please reconnect GitHub.', code: 'STORAGE_REAUTH_REQUIRED', status: 409 };
+          if (!cr.ok && cr.status !== 422) return { error: `Could not create GitHub vault repo (HTTP ${cr.status})`, code: 'STORAGE_UPLOAD_FAILED', status: 502 };
+          return { owner, repo: GITHUB_VAULT_REPO, headers };
+        }
+        return { error: `GitHub repo check failed (HTTP ${check.status})`, code: 'STORAGE_UPLOAD_FAILED', status: 502 };
+      };
+      const ghDeleteNode = async (headers, owner, repo, remotePath) => {
+        const enc = remotePath.split('/').map(encodeURIComponent).join('/');
+        const info = await fetchImpl(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${enc}`, { headers });
+        if (info.status === 404) return true;
+        if (!info.ok) return false;
+        const meta = await info.json().catch(() => ({}));
+        if (!meta.sha) return false;
+        const del = await fetchImpl(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${enc}`, {
+          method: 'DELETE',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: `Remove ${remotePath.split('/').pop()} from Talently AI vault`, sha: meta.sha })
+        });
+        return del.ok || del.status === 404;
+      };
+
+      if (method === 'GET' && pathname === '/api/user/files') {
+        const user = getAuthUser(req);
+        if (!user) return sendJson(res, 401, { error: 'Invalid or expired session token', code: 'UNAUTHORIZED' });
+        if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator', code: 'BLOCKED' });
+        const tokRow = db.getStorageToken(user.id);
+        return sendJson(res, 200, {
+          maxFiles: MAX_USER_FILES,
+          maxFileBytes: MAX_USER_FILE_BYTES,
+          storage: buildStorageInfo(user, tokRow),
+          files: db.listUserFiles(user.id).map(({ remoteId, ...pub }) => pub)
+        });
+      }
+
+      if (method === 'POST' && pathname === '/api/user/files') {
+        const user = getAuthUser(req);
+        if (!user) return sendJson(res, 401, { error: 'Invalid or expired session token', code: 'UNAUTHORIZED' });
+        if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator', code: 'BLOCKED' });
+        const tokRow = db.getStorageToken(user.id);
+        const storage = buildStorageInfo(user, tokRow);
+        if (!storage.connected) {
+          return sendJson(res, 409, {
+            error: storage.needsReauth
+              ? `Please reconnect ${user.provider === 'google' ? 'Google (Gmail)' : 'GitHub'} to grant app vault permission.`
+              : 'Sign in with Google (Gmail) or GitHub to sync files to your personal cloud vault.',
+            code: storage.needsReauth ? 'STORAGE_REAUTH_REQUIRED' : 'STORAGE_NOT_CONNECTED',
+            storage
+          });
+        }
+        const body = await readJsonBody(req, 12 * 1024 * 1024);
+        const filename = sanitizeVaultFilename(body.filename || body.name);
+        if (!filename) {
+          return sendJson(res, 400, { error: 'Unsupported or invalid filename. Allowed: PDF, DOCX, DOC, TXT, MD, CSV, JSON, RTF, XLSX, PPTX.', code: 'INVALID_FILE_TYPE' });
+        }
+        const buf = decodeBase64Buf(body.base64Data || body.contentBase64 || '');
+        if (!buf.length) return sendJson(res, 400, { error: 'File is empty.', code: 'BAD_REQUEST' });
+        if (buf.length > MAX_USER_FILE_BYTES) return sendJson(res, 413, { error: 'File exceeds the 5 MB per-file limit.', code: 'FILE_TOO_LARGE' });
+        const replaceTarget = db.getUserFileByName(user.id, filename);
+        const existingFiles = db.listUserFiles(user.id);
+        if (!replaceTarget && existingFiles.length >= MAX_USER_FILES) {
+          return sendJson(res, 409, { error: `Maximum ${MAX_USER_FILES} files allowed. Delete a file to upload another.`, code: 'FILE_LIMIT_REACHED' });
+        }
+        const fileId = replaceTarget ? replaceTarget.id : crypto.randomUUID();
+        const mimeType = guessMimeType(filename, body.mimeType);
+        const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+        let remoteId = '';
+        if (user.provider === 'google') {
+          const auth = await getGoogleAccessTokenNode(tokRow);
+          if (auth.error) return sendJson(res, 409, { error: auth.error, code: auth.code });
+          const boundary = `talently_${crypto.randomBytes(12).toString('hex')}`;
+          const multi = Buffer.concat([
+            Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: filename, parents: ['appDataFolder'] })}\r\n`),
+            Buffer.from(`--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`),
+            buf,
+            Buffer.from(`\r\n--${boundary}--`)
+          ]);
+          const up = await fetchImpl('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${auth.accessToken}`, 'Content-Type': `multipart/related; boundary=${boundary}` },
+            body: multi
+          });
+          if (up.status === 401 || up.status === 403) return sendJson(res, 409, { error: 'Google Drive access revoked. Please reconnect Google.', code: 'STORAGE_REAUTH_REQUIRED' });
+          if (!up.ok) return sendJson(res, 502, { error: `Google Drive upload failed (HTTP ${up.status})`, code: 'STORAGE_UPLOAD_FAILED' });
+          const upJson = await up.json();
+          remoteId = String(upJson.id || '');
+          if (replaceTarget?.remoteId && replaceTarget.remoteId !== remoteId) {
+            await fetchImpl(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(replaceTarget.remoteId)}`, {
+              method: 'DELETE',
+              headers: { Authorization: `Bearer ${auth.accessToken}` }
+            }).catch(() => {});
+          }
+        } else {
+          const ghToken = decryptVaultToken(tokRow.encrypted_token, sessionSecret);
+          if (!ghToken) return sendJson(res, 409, { error: 'Stored GitHub token could not be read. Please reconnect GitHub.', code: 'STORAGE_REAUTH_REQUIRED' });
+          const repoInfo = await ensureGhRepoNode(ghToken, tokRow.repo_owner);
+          if (repoInfo.error) return sendJson(res, repoInfo.status || 502, { error: repoInfo.error, code: repoInfo.code });
+          const safeSlug = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+          remoteId = `files/${fileId}__${safeSlug}`;
+          const enc = remoteId.split('/').map(encodeURIComponent).join('/');
+          let existingSha = '';
+          const metaRes = await fetchImpl(`https://api.github.com/repos/${encodeURIComponent(repoInfo.owner)}/${encodeURIComponent(repoInfo.repo)}/contents/${enc}`, { headers: repoInfo.headers });
+          if (metaRes.ok) existingSha = String((await metaRes.json().catch(() => ({}))).sha || '');
+          const putBody = { message: `${replaceTarget ? 'Update' : 'Add'} ${filename} via Talently AI`, content: buf.toString('base64') };
+          if (existingSha) putBody.sha = existingSha;
+          const putRes = await fetchImpl(`https://api.github.com/repos/${encodeURIComponent(repoInfo.owner)}/${encodeURIComponent(repoInfo.repo)}/contents/${enc}`, {
+            method: 'PUT',
+            headers: { ...repoInfo.headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify(putBody)
+          });
+          if (putRes.status === 401 || putRes.status === 403) return sendJson(res, 409, { error: 'GitHub repo write permission revoked. Please reconnect GitHub.', code: 'STORAGE_REAUTH_REQUIRED' });
+          if (!putRes.ok) return sendJson(res, 502, { error: `GitHub upload failed (HTTP ${putRes.status})`, code: 'STORAGE_UPLOAD_FAILED' });
+          if (replaceTarget?.remoteId && replaceTarget.remoteId !== remoteId) {
+            await ghDeleteNode(repoInfo.headers, repoInfo.owner, repoInfo.repo, replaceTarget.remoteId).catch(() => {});
+          }
+          if (repoInfo.owner !== tokRow.repo_owner) {
+            db.db.prepare('UPDATE user_storage_tokens SET repo_owner = ?, repo_name = ? WHERE user_id = ?').run(repoInfo.owner, GITHUB_VAULT_REPO, user.id);
+          }
+        }
+        const saved = db.upsertUserFile(user.id, { id: fileId, provider: user.provider, remoteId, filename, mimeType, sizeBytes: buf.length, sha256 });
+        const { remoteId: _omit, ...pubFile } = saved;
+        return sendJson(res, replaceTarget ? 200 : 201, {
+          file: pubFile,
+          files: db.listUserFiles(user.id).map(({ remoteId: _r, ...p }) => p),
+          maxFiles: MAX_USER_FILES,
+          storage
+        });
+      }
+
+      const fileMatch = pathname.match(/^\/api\/user\/files\/([^/]+)$/);
+      if (fileMatch && (method === 'GET' || method === 'DELETE')) {
+        const user = getAuthUser(req);
+        if (!user) return sendJson(res, 401, { error: 'Invalid or expired session token', code: 'UNAUTHORIZED' });
+        if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator', code: 'BLOCKED' });
+        const fileId = decodeURIComponent(fileMatch[1]);
+        const row = db.getUserFileById(user.id, fileId);
+        if (!row) return sendJson(res, 404, { error: 'File not found.', code: 'FILE_NOT_FOUND' });
+        const tokRow = db.getStorageToken(user.id);
+        if (method === 'DELETE') {
+          if (tokRow?.encrypted_token) {
+            if (row.provider === 'google') {
+              const auth = await getGoogleAccessTokenNode(tokRow);
+              if (auth.accessToken) {
+                await fetchImpl(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(row.remoteId)}`, {
+                  method: 'DELETE',
+                  headers: { Authorization: `Bearer ${auth.accessToken}` }
+                }).catch(() => {});
+              }
+            } else if (row.provider === 'github') {
+              const ghToken = decryptVaultToken(tokRow.encrypted_token, sessionSecret);
+              if (ghToken && tokRow.repo_owner) {
+                const headers = { Authorization: `Bearer ${ghToken}`, Accept: 'application/vnd.github+json', 'User-Agent': 'Talently-AI-Portal' };
+                await ghDeleteNode(headers, tokRow.repo_owner, tokRow.repo_name || GITHUB_VAULT_REPO, row.remoteId).catch(() => {});
+              }
+            }
+          }
+          db.deleteUserFileRow(user.id, fileId);
+          return sendJson(res, 200, { ok: true, files: db.listUserFiles(user.id).map(({ remoteId, ...p }) => p), maxFiles: MAX_USER_FILES });
+        }
+        if (!tokRow?.encrypted_token) return sendJson(res, 409, { error: 'Reconnect Google or GitHub to download this file.', code: 'STORAGE_REAUTH_REQUIRED' });
+        let buf;
+        if (row.provider === 'google') {
+          const auth = await getGoogleAccessTokenNode(tokRow);
+          if (auth.error) return sendJson(res, 409, { error: auth.error, code: auth.code });
+          const dl = await fetchImpl(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(row.remoteId)}?alt=media`, {
+            headers: { Authorization: `Bearer ${auth.accessToken}` }
+          });
+          if (dl.status === 404) {
+            db.deleteUserFileRow(user.id, fileId);
+            return sendJson(res, 404, { error: 'File was deleted from Google Drive.', code: 'FILE_NOT_FOUND' });
+          }
+          if (!dl.ok) return sendJson(res, 502, { error: `Google Drive download failed (HTTP ${dl.status})`, code: 'STORAGE_DOWNLOAD_FAILED' });
+          buf = Buffer.from(await dl.arrayBuffer());
+        } else {
+          const ghToken = decryptVaultToken(tokRow.encrypted_token, sessionSecret);
+          if (!ghToken) return sendJson(res, 409, { error: 'Reconnect GitHub to download this file.', code: 'STORAGE_REAUTH_REQUIRED' });
+          const enc = String(row.remoteId || '').split('/').map(encodeURIComponent).join('/');
+          const dl = await fetchImpl(`https://api.github.com/repos/${encodeURIComponent(tokRow.repo_owner)}/${encodeURIComponent(tokRow.repo_name || GITHUB_VAULT_REPO)}/contents/${enc}`, {
+            headers: { Authorization: `Bearer ${ghToken}`, Accept: 'application/vnd.github+json', 'User-Agent': 'Talently-AI-Portal' }
+          });
+          if (dl.status === 404) {
+            db.deleteUserFileRow(user.id, fileId);
+            return sendJson(res, 404, { error: 'File was deleted from your GitHub vault repo.', code: 'FILE_NOT_FOUND' });
+          }
+          if (!dl.ok) return sendJson(res, 502, { error: `GitHub download failed (HTTP ${dl.status})`, code: 'STORAGE_DOWNLOAD_FAILED' });
+          buf = decodeBase64Buf((await dl.json()).content || '');
+        }
+        const { remoteId: _omit, ...pubRow } = row;
+        if (urlObj.searchParams.get('format') === 'json') {
+          return sendJson(res, 200, { file: pubRow, base64Data: buf.toString('base64') });
+        }
+        const safeDlName = String(row.filename || 'file').replace(/["\r\n]/g, '_');
+        res.writeHead(200, {
+          'Content-Type': row.mimeType || 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${safeDlName}"`,
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'no-store'
+        });
+        res.end(buf);
+        return;
       }
 
       if (method === 'POST' && pathname === '/api/desktop/usage') {

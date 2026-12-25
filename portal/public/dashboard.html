@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Talently AI — My Dashboard</title>
+<style>
+  :root {
+    --bg: #070a10;
+    --bg2: #0d131f;
+    --card: #111927;
+    --border: #223047;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #10b981;
+    --accent-dim: rgba(16, 185, 129, 0.14);
+    --warn: #f59e0b;
+    --warn-dim: rgba(245, 158, 11, 0.14);
+    --danger: #ef4444;
+    --danger-dim: rgba(239, 68, 68, 0.14);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background:
+      radial-gradient(circle at 15% 10%, rgba(16, 185, 129, 0.10), transparent 36%),
+      radial-gradient(circle at 85% 88%, rgba(56, 189, 248, 0.08), transparent 36%),
+      var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding: 20px 16px 40px;
+  }
+  .wrap { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: rgba(17, 25, 39, 0.92); border: 1px solid var(--border); border-radius: 16px; padding: 14px 18px;
+  }
+  .brand { display: flex; align-items: center; gap: 11px; text-decoration: none; color: inherit; }
+  .logo-ring { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; border: 1.5px solid rgba(255,255,255,0.2); background: #000; flex-shrink: 0; }
+  .logo-ring img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .brand h1 { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
+  .brand span { font-size: 12px; color: var(--muted); display: block; }
+  .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .user-chip { display: flex; align-items: center; gap: 8px; background: var(--bg2); border: 1px solid var(--border); padding: 5px 10px 5px 6px; border-radius: 999px; font-size: 12.5px; }
+  .avatar { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; background: var(--accent-dim); color: var(--accent); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; }
+  .btn {
+    border: 1px solid var(--border); background: var(--bg2); color: var(--text); border-radius: 10px;
+    padding: 8px 13px; font-size: 12.5px; font-weight: 700; cursor: pointer; text-decoration: none;
+    display: inline-flex; align-items: center; gap: 6px; transition: border-color 0.14s, background 0.14s;
+  }
+  .btn:hover { border-color: rgba(16,185,129,0.5); }
+  .btn-primary { background: linear-gradient(135deg, #10b981, #059669); border-color: transparent; color: #052e16; }
+  .btn-primary:hover { filter: brightness(1.06); }
+  .btn-warn { background: var(--warn-dim); border-color: rgba(245,158,11,0.45); color: #fcd34d; }
+  .btn-danger { background: var(--danger-dim); border-color: rgba(239,68,68,0.45); color: #fca5a5; padding: 6px 10px; font-size: 11.5px; }
+  .btn-sm { padding: 6px 10px; font-size: 11.5px; }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+  .card {
+    background: rgba(17, 25, 39, 0.94); border: 1px solid var(--border); border-radius: 18px;
+    padding: 20px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 18px 46px rgba(0,0,0,0.42);
+  }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .card-title { font-size: 14px; font-weight: 800; letter-spacing: 0.01em; }
+  .pill { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--accent-dim); color: var(--accent); border: 1px solid rgba(16,185,129,0.35); }
+  .pill.warn { background: var(--warn-dim); color: #fcd34d; border-color: rgba(245,158,11,0.4); }
+  .pill.muted { background: var(--bg2); color: var(--muted); border-color: var(--border); }
+  .big-val { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .sub { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+  .bar-track { width: 100%; height: 9px; background: var(--bg2); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+  .bar-fill { height: 100%; background: linear-gradient(90deg, #10b981, #34d399); border-radius: 999px; transition: width 0.25s ease; }
+  .bar-fill.warn { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+  .bar-fill.danger { background: linear-gradient(90deg, #ef4444, #f87171); }
+  .dropzone {
+    border: 1.5px dashed rgba(16,185,129,0.4); background: rgba(16,185,129,0.05); border-radius: 14px;
+    padding: 18px 14px; text-align: center; cursor: pointer; display: flex; flex-direction: column; gap: 5px;
+  }
+  .dropzone.drag { border-color: #34d399; background: rgba(16,185,129,0.12); }
+  .dropzone strong { font-size: 13px; }
+  .dropzone span { font-size: 11.5px; color: var(--muted); }
+  .msg { display: none; padding: 9px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.45; }
+  .msg.ok { display: block; background: var(--accent-dim); border: 1px solid rgba(16,185,129,0.4); color: #6ee7b7; }
+  .msg.err { display: block; background: var(--danger-dim); border: 1px solid rgba(239,68,68,0.4); color: #fca5a5; }
+  .msg.warn { display: block; background: var(--warn-dim); border: 1px solid rgba(245,158,11,0.45); color: #fcd34d; }
+  .file-list { display: flex; flex-direction: column; gap: 8px; }
+  .file-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
+  }
+  .file-meta { min-width: 0; flex: 1; }
+  .file-name { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .file-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .empty { text-align: center; padding: 20px 10px; color: var(--muted); font-size: 12.5px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg2); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a class="brand" href="/">
+      <div class="logo-ring"><img src="/assets/talently-logo.png" alt="Talently AI"></div>
+      <div>
+        <h1>Talently AI Dashboard</h1>
+        <span>Plan, remaining quota &amp; personal cloud vault</span>
+      </div>
+    </a>
+    <div class="top-actions">
+      <div class="user-chip" id="userChip" style="display:none;">
+        <div class="avatar" id="userAvatar">U</div>
+        <span id="userLabel">Account</span>
+      </div>
+      <a class="btn btn-sm" id="adminLink" href="/admin" style="display:none;">Admin Panel</a>
+      <button class="btn btn-sm" id="signOutBtn" type="button">Sign Out</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">My Plan &amp; Remaining Quota</span>
+        <span class="pill" id="planBadge">Free Plan</span>
+      </div>
+      <div class="big-val" id="quotaRemaining">—</div>
+      <div class="bar-track"><div class="bar-fill" id="quotaBar" style="width:100%;"></div></div>
+      <p class="sub" id="quotaMeta">Loading your plan and balance…</p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:auto;">
+        <a class="btn btn-primary btn-sm" href="/api/download/windows-exe">🪟 Download Windows App</a>
+        <a class="btn btn-sm" href="/api/download/mac-dmg">🍎 macOS App</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">Cloud Vault Storage</span>
+        <span class="pill muted" id="fileCountBadge">0 / 10 files</span>
+      </div>
+      <div style="font-size:15px; font-weight:800;" id="storageLabel">Checking storage…</div>
+      <p class="sub" id="storageNote">Up to 10 app-associated files (max 5 MB each). Files uploaded here sync directly into the Talently AI desktop app.</p>
+      <div id="reconnectBox" style="display:none;">
+        <a class="btn btn-warn btn-sm" id="reconnectBtn" href="/auth/google?flow=web&amp;next=/dashboard">Reconnect Storage →</a>
+      </div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-head">
+      <div>
+        <div class="card-title">My Uploaded Files (Resumes &amp; Study Docs)</div>
+        <div class="sub">Max 10 files · PDF, DOCX, DOC, TXT, MD, CSV, JSON, RTF, XLSX, PPTX · Syncs with desktop app automatically</div>
+      </div>
+      <button class="btn btn-sm" type="button" id="refreshFilesBtn">↻ Refresh</button>
+    </div>
+
+    <div id="vaultMsg" class="msg"></div>
+
+    <div class="dropzone" id="dropZone">
+      <strong>Click or drag &amp; drop a file to upload</strong>
+      <span>Stored securely in your personal Google Drive appDataFolder or private GitHub vault (talently-ai-vault) · Max 5 MB per file</span>
+      <input type="file" id="fileInput" accept=".pdf,.docx,.doc,.txt,.md,.csv,.json,.rtf,.xlsx,.pptx" style="display:none;">
+    </div>
+
+    <div class="file-list" id="fileList">
+      <div class="empty">Loading your files…</div>
+    </div>
+  </section>
+</div>
+
+<script>
+let currentUser = null;
+let currentStorage = null;
+let maxFiles = 10;
+
+function esc(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function fmtClock(totalSecs) {
+  const sec = Math.max(0, Math.floor(Number(totalSecs) || 0));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+function fmtBytes(n) {
+  const b = Number(n || 0);
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+}
+function setMsg(type, text) {
+  const el = document.getElementById('vaultMsg');
+  el.className = 'msg' + (type ? ' ' + type : '');
+  el.textContent = text || '';
+}
+
+function renderQuota(q) {
+  const badge = document.getElementById('planBadge');
+  const remEl = document.getElementById('quotaRemaining');
+  const metaEl = document.getElementById('quotaMeta');
+  const bar = document.getElementById('quotaBar');
+  if (!q) return;
+  if (q.unlimited || q.planId === 'admin') {
+    badge.textContent = 'Admin Plan';
+    remEl.textContent = '∞ Unlimited';
+    metaEl.textContent = 'Administrator account · no time limit';
+    bar.style.width = '100%';
+    bar.className = 'bar-fill';
+    return;
+  }
+  const lim = Math.max(1, Number(q.isPaid ? (q.purchasedSeconds || q.limitSeconds) : (q.limitSeconds || 600)));
+  const rem = Math.max(0, Number(q.remainingSeconds ?? lim));
+  const used = Math.max(0, Number(q.usedSeconds || 0));
+  const pct = Math.max(0, Math.min(100, Math.round((rem / lim) * 100)));
+  bar.style.width = pct + '%';
+  bar.className = 'bar-fill' + (pct <= 10 ? ' danger' : (pct <= 30 ? ' warn' : ''));
+  if (q.isPaid) {
+    badge.textContent = `${q.planName || 'Paid'} Plan`;
+    remEl.textContent = `${fmtClock(rem)} left`;
+    metaEl.textContent = `${fmtClock(lim)} purchased · ${fmtClock(used)} used · never expires`;
+  } else {
+    badge.textContent = 'Free Plan';
+    badge.className = 'pill warn';
+    remEl.textContent = `${fmtClock(rem)} left today`;
+    metaEl.textContent = `${Math.round(lim / 60)} free min/day · ${fmtClock(used)} used today · resets 00:00 UTC`;
+  }
+}
+
+function renderFilesPayload(data) {
+  maxFiles = Number(data.maxFiles || 10);
+  const files = Array.isArray(data.files) ? data.files : [];
+  currentStorage = data.storage || null;
+
+  document.getElementById('fileCountBadge').textContent = `${files.length} / ${maxFiles} files`;
+  if (currentStorage) {
+    document.getElementById('storageLabel').textContent = currentStorage.label || 'Cloud Vault';
+    document.getElementById('storageNote').textContent = currentStorage.note || '';
+    const rBox = document.getElementById('reconnectBox');
+    const rBtn = document.getElementById('reconnectBtn');
+    if (currentStorage.needsReauth && (currentStorage.provider === 'google' || currentStorage.provider === 'github')) {
+      rBox.style.display = 'block';
+      rBtn.href = `/auth/${currentStorage.provider}?flow=web&next=/dashboard`;
+      rBtn.textContent = `Reconnect ${currentStorage.provider === 'google' ? 'Google (Drive App Folder)' : 'GitHub (Private Vault)'} →`;
+    } else {
+      rBox.style.display = 'none';
+    }
+  }
+
+  const list = document.getElementById('fileList');
+  if (!files.length) {
+    list.innerHTML = `<div class="empty">${currentStorage && !currentStorage.connected
+      ? (currentStorage.needsReauth ? 'Reconnect your Google or GitHub account above to enable cloud file sync.' : 'Email/Password accounts store files locally in the desktop app (max 10 files).')
+      : 'No files uploaded yet. Upload your resume or study notes above (max 10 files).'}</div>`;
+    return;
+  }
+  list.innerHTML = files.map((f) => `
+    <div class="file-row">
+      <div class="file-meta">
+        <div class="file-name">📄 ${esc(f.filename)}</div>
+        <div class="file-sub">${fmtBytes(f.sizeBytes)} · Uploaded ${new Date(f.createdAt).toLocaleString()}</div>
+      </div>
+      <div class="file-actions">
+        <a class="btn btn-sm" href="/api/user/files/${encodeURIComponent(f.id)}">Download</a>
+        <button class="btn btn-danger" type="button" onclick="deleteVaultFile('${esc(f.id)}', '${esc(f.filename)}')">Delete</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function loadFiles() {
+  const res = await fetch('/api/user/files');
+  if (res.status === 401) { window.location.href = '/login'; return; }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    setMsg('err', data.error || 'Could not load files.');
+    return;
+  }
+  renderFilesPayload(data);
+}
+
+async function uploadFile(file) {
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) {
+    setMsg('err', 'File exceeds the 5 MB per-file limit.');
+    return;
+  }
+  setMsg('warn', `Uploading ${file.name}…`);
+  try {
+    const b64 = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || ''));
+      r.onerror = () => reject(new Error('Could not read file'));
+      r.readAsDataURL(file);
+    });
+    const res = await fetch('/api/user/files', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: file.name, mimeType: file.type || 'application/octet-stream', base64Data: b64 })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setMsg('err', data.error || 'Upload failed.');
+      return;
+    }
+    renderFilesPayload(data);
+    setMsg('ok', `Uploaded "${file.name}". Open Talently AI desktop app to sync & use it immediately.`);
+  } catch (err) {
+    setMsg('err', String(err.message || err));
+  }
+}
+
+async function deleteVaultFile(id, name) {
+  if (!confirm(`Delete "${name}" from your Talently AI vault?`)) return;
+  const res = await fetch(`/api/user/files/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    setMsg('err', data.error || 'Delete failed.');
+    return;
+  }
+  await loadFiles();
+  setMsg('ok', `Deleted "${name}".`);
+}
+
+async function init() {
+  const stRes = await fetch('/auth/status');
+  const st = await stRes.json();
+  if (!st.user) {
+    window.location.href = '/login';
+    return;
+  }
+  currentUser = st.user;
+  document.getElementById('userChip').style.display = 'flex';
+  document.getElementById('userLabel').textContent = `${st.user.name || st.user.email} (${st.user.provider === 'google' ? 'Gmail' : (st.user.provider === 'github' ? 'GitHub' : 'Email')})`;
+  if (st.user.avatarUrl) {
+    const img = document.createElement('img');
+    img.src = st.user.avatarUrl;
+    img.className = 'avatar';
+    document.getElementById('userAvatar').replaceWith(img);
+  } else {
+    document.getElementById('userAvatar').textContent = (st.user.name || st.user.email || 'U')[0].toUpperCase();
+  }
+  if (st.isAdmin) document.getElementById('adminLink').style.display = 'inline-flex';
+  renderQuota(st.quota);
+  await loadFiles();
+}
+
+const dz = document.getElementById('dropZone');
+const fi = document.getElementById('fileInput');
+dz.addEventListener('click', () => fi.click());
+fi.addEventListener('change', () => { if (fi.files?.[0]) uploadFile(fi.files[0]); fi.value = ''; });
+dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('drag'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+dz.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dz.classList.remove('drag');
+  if (e.dataTransfer.files?.[0]) uploadFile(e.dataTransfer.files[0]);
+});
+document.getElementById('refreshFilesBtn').addEventListener('click', loadFiles);
+document.getElementById('signOutBtn').addEventListener('click', async () => {
+  await fetch('/auth/logout', { method: 'POST' });
+  window.location.href = '/login';
+});
+
+init();
+</script>
+</body>
+</html>

@@ -1,6 +1,7 @@
 mod ai_stream;
 mod analytics;
 mod audio_stt;
+mod cloud_vault;
 mod docs_parser;
 mod export;
 mod kb_db;
@@ -39,6 +40,9 @@ use analytics::{
     VideoFrameFeedback, VisionModelsStatus,
 };
 use audio_stt::{list_audio_devices, AudioSttEngine, SttStatusPayload};
+use cloud_vault::{
+    delete_cloud_file, list_cloud_files, sync_cloud_files_to_kb, upload_cloud_file_base64,
+};
 use docs_parser::{decode_base64_payload, parse_reference_bytes, parse_reference_file_path};
 use export::{build_session_export_filename, export_session_to_path};
 use mobile_mirror::{MobileAction, MobileMirror};
@@ -2141,7 +2145,7 @@ fn clear_resume(state: State<AppState>) -> Value {
     json!({ "resumes": resumes })
 }
 
-fn spawn_rag_indexing(app: AppHandle, storage: Arc<StorageManager>) {
+pub(crate) fn spawn_rag_indexing(app: AppHandle, storage: Arc<StorageManager>) {
     tauri::async_runtime::spawn(async move {
         crate::rag_engine::index_storage_embeddings(Some(app), storage).await;
     });
@@ -3496,6 +3500,10 @@ pub fn run() {
             remove_reference_doc,
             toggle_reference_doc,
             clear_reference_docs,
+            list_cloud_files,
+            upload_cloud_file_base64,
+            delete_cloud_file,
+            sync_cloud_files_to_kb,
             reindex_rag_embeddings,
             get_reference_doc_chunks,
             search_rag_knowledge_base,

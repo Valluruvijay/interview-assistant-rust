@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createWorkerHandler, createJwt, verifyJwt } from '../src/index.js';
+import { createWorkerHandler, createJwt, verifyJwt, encryptVaultToken, decryptVaultToken } from '../src/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schemaSql = fs.readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8');
@@ -765,4 +765,178 @@ test('Cloudflare Worker model relabeling and Free/Paid tier locking', async () =
   }), env);
   assert.equal(admFreeOk.status, 200);
   assert.equal(seenCalls.length, 2);
+});
+
+test('Cloudflare Worker cloud vault: AES-GCM tokens, Drive appDataFolder, GitHub private repo, 10-file cap', async () => {
+  // Token encryption roundtrip & tamper rejection
+  const enc = await encryptVaultToken('refresh-token-xyz', 'vault-secret-1');
+  assert.ok(enc.startsWith('v1:') && !enc.includes('refresh-token-xyz'));
+  assert.equal(await decryptVaultToken(enc, 'vault-secret-1'), 'refresh-token-xyz');
+  assert.equal(await decryptVaultToken(enc, 'wrong-secret'), null);
+
+  const driveFiles = new Map();
+  const ghFiles = new Map();
+  let ghRepoExists = false;
+  let ghCreatedPrivate = null;
+  let lastDriveUploadBody = '';
+  let driveSeq = 1;
+
+  const worker = createWorkerHandler({
+    exchangeGoogle: async () => ({
+      provider: 'google',
+      providerUserId: 'g-vault-1',
+      email: 'guser@gmail.com',
+      name: 'GUser',
+      avatarUrl: '',
+      storageToken: 'g-refresh-123',
+      storageTokenKind: 'refresh',
+      storageScope: 'openid email profile https://www.googleapis.com/auth/drive.appdata'
+    }),
+    exchangeGitHub: async () => ({
+      provider: 'github',
+      providerUserId: 'gh-vault-1',
+      email: 'ghuser@users.noreply.github.com',
+      name: 'GHUser',
+      avatarUrl: '',
+      storageToken: 'gh-tok-abc',
+      storageTokenKind: 'access',
+      storageScope: 'read:user user:email repo',
+      repoOwner: 'ghuser'
+    }),
+    fetch: async (targetUrl, opts = {}) => {
+      const u = String(targetUrl);
+      const m = String(opts.method || 'GET').toUpperCase();
+      if (u === 'https://oauth2.googleapis.com/token') {
+        return new Response(JSON.stringify({ access_token: 'g-access-fresh' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (u.startsWith('https://www.googleapis.com/upload/drive/v3/files')) {
+        lastDriveUploadBody = new TextDecoder().decode(opts.body);
+        const id = `drv_${driveSeq++}`;
+        driveFiles.set(id, new TextEncoder().encode('resume-bytes-hello'));
+        return new Response(JSON.stringify({ id, name: 'doc.pdf' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      const drvMatch = u.match(/^https:\/\/www\.googleapis\.com\/drive\/v3\/files\/([^?]+)/);
+      if (drvMatch) {
+        const id = decodeURIComponent(drvMatch[1]);
+        if (m === 'DELETE') { driveFiles.delete(id); return new Response('', { status: 204 }); }
+        if (!driveFiles.has(id)) return new Response('not found', { status: 404 });
+        return new Response(driveFiles.get(id), { status: 200 });
+      }
+      if (u === 'https://api.github.com/repos/ghuser/talently-ai-vault') {
+        return new Response('{}', { status: ghRepoExists ? 200 : 404 });
+      }
+      if (u === 'https://api.github.com/user/repos' && m === 'POST') {
+        const body = JSON.parse(opts.body);
+        ghRepoExists = true;
+        ghCreatedPrivate = body.private === true;
+        return new Response(JSON.stringify({ name: body.name, private: true }), { status: 201, headers: { 'Content-Type': 'application/json' } });
+      }
+      const ghContent = u.match(/^https:\/\/api\.github\.com\/repos\/ghuser\/talently-ai-vault\/contents\/(.+)$/);
+      if (ghContent) {
+        const key = decodeURIComponent(ghContent[1]);
+        if (m === 'PUT') {
+          const body = JSON.parse(opts.body);
+          ghFiles.set(key, { content: body.content, sha: `sha_${key}` });
+          return new Response(JSON.stringify({ content: { sha: `sha_${key}` } }), { status: 201, headers: { 'Content-Type': 'application/json' } });
+        }
+        if (m === 'DELETE') { ghFiles.delete(key); return new Response('{}', { status: 200 }); }
+        if (!ghFiles.has(key)) return new Response('{}', { status: 404 });
+        return new Response(JSON.stringify(ghFiles.get(key)), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      throw new Error(`Unexpected fetch: ${m} ${u}`);
+    }
+  });
+
+  const env = {
+    DB: createMockD1(),
+    ASSETS: createMockAssets(),
+    BASE_URL: 'https://talently.example.workers.dev',
+    SESSION_SECRET: 'vault-secret-1',
+    GOOGLE_CLIENT_ID: 'gid',
+    GOOGLE_CLIENT_SECRET: 'gsec',
+    GITHUB_CLIENT_ID: 'ghid',
+    GITHUB_CLIENT_SECRET: 'ghsec'
+  };
+
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/dashboard'), env)).status, 200);
+
+  const gStart = await worker.fetch(new Request('https://talently.example.workers.dev/auth/google?flow=web&next=/'), env);
+  const gLoc = new URL(gStart.headers.get('location'));
+  assert.ok(gLoc.searchParams.get('scope').includes('https://www.googleapis.com/auth/drive.appdata'));
+  assert.equal(gLoc.searchParams.get('access_type'), 'offline');
+  assert.ok(gLoc.searchParams.get('prompt').includes('consent'));
+  const gCb = await worker.fetch(new Request(`https://talently.example.workers.dev/auth/google/callback?code=c&state=${encodeURIComponent(gLoc.searchParams.get('state'))}`), env);
+  assert.equal(gCb.headers.get('location'), '/dashboard');
+  const gCookie = gCb.headers.get('set-cookie').split(';')[0];
+
+  const ghStart = await worker.fetch(new Request('https://talently.example.workers.dev/auth/github?flow=web&next=/'), env);
+  const ghLoc = new URL(ghStart.headers.get('location'));
+  assert.ok(ghLoc.searchParams.get('scope').split(/\s+/).includes('repo'));
+  const ghCb = await worker.fetch(new Request(`https://talently.example.workers.dev/auth/github/callback?code=c&state=${encodeURIComponent(ghLoc.searchParams.get('state'))}`), env);
+  assert.equal(ghCb.headers.get('location'), '/dashboard');
+  const ghCookie = ghCb.headers.get('set-cookie').split(';')[0];
+
+  assert.equal((await worker.fetch(new Request('https://talently.example.workers.dev/api/user/files', {
+    method: 'POST',
+    headers: { Cookie: gCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: 'evil.exe', base64Data: btoa('x') })
+  }), env)).status, 400);
+
+  const up1 = await worker.fetch(new Request('https://talently.example.workers.dev/api/user/files', {
+    method: 'POST',
+    headers: { Cookie: gCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: 'resume.txt', base64Data: btoa('resume-bytes-hello') })
+  }), env);
+  assert.equal(up1.status, 201);
+  assert.ok(lastDriveUploadBody.includes('"parents":["appDataFolder"]'));
+  const up1Json = await up1.json();
+  const f1Id = up1Json.file.id;
+  assert.equal(up1Json.storage.appOnly, true);
+
+  const rep1 = await worker.fetch(new Request('https://talently.example.workers.dev/api/user/files', {
+    method: 'POST',
+    headers: { Cookie: gCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: 'resume.txt', base64Data: btoa('updated-resume') })
+  }), env);
+  assert.equal(rep1.status, 200);
+  assert.equal((await rep1.json()).files.length, 1);
+
+  for (let i = 2; i <= 10; i++) {
+    const r = await worker.fetch(new Request('https://talently.example.workers.dev/api/user/files', {
+      method: 'POST',
+      headers: { Cookie: gCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: `note${i}.md`, base64Data: btoa(`doc-${i}`) })
+    }), env);
+    assert.equal(r.status, 201);
+  }
+  const over = await worker.fetch(new Request('https://talently.example.workers.dev/api/user/files', {
+    method: 'POST',
+    headers: { Cookie: gCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: 'note11.md', base64Data: btoa('doc-11') })
+  }), env);
+  assert.equal(over.status, 409);
+  assert.equal((await over.json()).code, 'FILE_LIMIT_REACHED');
+
+  assert.equal((await worker.fetch(new Request(`https://talently.example.workers.dev/api/user/files/${f1Id}`, { headers: { Cookie: ghCookie } }), env)).status, 404);
+  assert.equal((await worker.fetch(new Request(`https://talently.example.workers.dev/api/user/files/${f1Id}`, { method: 'DELETE', headers: { Cookie: ghCookie } }), env)).status, 404);
+
+  const dlJson = await (await worker.fetch(new Request(`https://talently.example.workers.dev/api/user/files/${f1Id}?format=json`, { headers: { Cookie: gCookie } }), env)).json();
+  assert.equal(atob(dlJson.base64Data), 'resume-bytes-hello');
+  const del = await worker.fetch(new Request(`https://talently.example.workers.dev/api/user/files/${f1Id}`, { method: 'DELETE', headers: { Cookie: gCookie } }), env);
+  assert.equal(del.status, 200);
+  assert.equal((await del.json()).files.length, 9);
+
+  const ghUp = await worker.fetch(new Request('https://talently.example.workers.dev/api/user/files', {
+    method: 'POST',
+    headers: { Cookie: ghCookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename: 'gh-resume.pdf', base64Data: btoa('gh-pdf-data') })
+  }), env);
+  assert.equal(ghUp.status, 201);
+  assert.equal(ghCreatedPrivate, true);
+  assert.equal(ghFiles.size, 1);
+  const ghFid = (await ghUp.json()).file.id;
+  const ghDl = await (await worker.fetch(new Request(`https://talently.example.workers.dev/api/user/files/${ghFid}?format=json`, { headers: { Cookie: ghCookie } }), env)).json();
+  assert.equal(atob(ghDl.base64Data), 'gh-pdf-data');
+  assert.equal((await worker.fetch(new Request(`https://talently.example.workers.dev/api/user/files/${ghFid}`, { method: 'DELETE', headers: { Cookie: ghCookie } }), env)).status, 200);
+  assert.equal(ghFiles.size, 0);
 });

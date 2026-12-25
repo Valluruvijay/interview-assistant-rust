@@ -128,6 +128,33 @@ function createPortalDb(dbPath, defaults = {}) {
       updated_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS user_storage_tokens (
+      user_id TEXT PRIMARY KEY,
+      provider TEXT NOT NULL,
+      encrypted_token TEXT NOT NULL,
+      token_kind TEXT NOT NULL DEFAULT 'access',
+      repo_owner TEXT NOT NULL DEFAULT '',
+      repo_name TEXT NOT NULL DEFAULT '',
+      scope TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS user_files (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      remote_id TEXT NOT NULL,
+      filename TEXT NOT NULL,
+      mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      sha256 TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_user_files_user ON user_files(user_id, created_at DESC);
   `);
 
   const seedConfig = db.prepare('INSERT OR IGNORE INTO app_config (key, value) VALUES (?, ?)');
@@ -891,6 +918,82 @@ function createPortalDb(dbPath, defaults = {}) {
     };
   }
 
+  function saveStorageToken(userId, { provider, encryptedToken, tokenKind = 'access', repoOwner = '', repoName = '', scope = '' }) {
+    if (!userId || !encryptedToken) return;
+    const now = new Date().toISOString();
+    const existing = db.prepare('SELECT token_kind, encrypted_token FROM user_storage_tokens WHERE user_id = ?').get(String(userId));
+    // Never overwrite a Google refresh token with a short-lived access token
+    if (provider === 'google' && tokenKind !== 'refresh' && existing && existing.token_kind === 'refresh') {
+      return;
+    }
+    db.prepare(`
+      INSERT INTO user_storage_tokens (user_id, provider, encrypted_token, token_kind, repo_owner, repo_name, scope, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        provider = excluded.provider,
+        encrypted_token = excluded.encrypted_token,
+        token_kind = excluded.token_kind,
+        repo_owner = CASE WHEN excluded.repo_owner != '' THEN excluded.repo_owner ELSE user_storage_tokens.repo_owner END,
+        repo_name = CASE WHEN excluded.repo_name != '' THEN excluded.repo_name ELSE user_storage_tokens.repo_name END,
+        scope = excluded.scope,
+        updated_at = excluded.updated_at
+    `).run(String(userId), String(provider), String(encryptedToken), String(tokenKind), String(repoOwner || ''), String(repoName || ''), String(scope || ''), now);
+  }
+
+  function getStorageToken(userId) {
+    if (!userId) return null;
+    const row = db.prepare('SELECT * FROM user_storage_tokens WHERE user_id = ?').get(String(userId));
+    return row || null;
+  }
+
+  function mapUserFile(r) {
+    return {
+      id: r.id,
+      provider: r.provider,
+      remoteId: r.remote_id,
+      filename: r.filename,
+      mimeType: r.mime_type || 'application/octet-stream',
+      sizeBytes: Number(r.size_bytes || 0),
+      sha256: r.sha256 || '',
+      createdAt: r.created_at
+    };
+  }
+
+  function listUserFiles(userId) {
+    if (!userId) return [];
+    return db.prepare('SELECT * FROM user_files WHERE user_id = ? ORDER BY created_at DESC').all(String(userId)).map(mapUserFile);
+  }
+
+  function getUserFileById(userId, fileId) {
+    const row = db.prepare('SELECT * FROM user_files WHERE id = ? AND user_id = ? LIMIT 1').get(String(fileId), String(userId));
+    return row ? mapUserFile(row) : null;
+  }
+
+  function getUserFileByName(userId, filename) {
+    const row = db.prepare('SELECT * FROM user_files WHERE user_id = ? AND LOWER(filename) = LOWER(?) LIMIT 1').get(String(userId), String(filename));
+    return row ? mapUserFile(row) : null;
+  }
+
+  function upsertUserFile(userId, { id, provider, remoteId, filename, mimeType, sizeBytes, sha256 }) {
+    const now = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO user_files (id, user_id, provider, remote_id, filename, mime_type, size_bytes, sha256, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        remote_id = excluded.remote_id,
+        filename = excluded.filename,
+        mime_type = excluded.mime_type,
+        size_bytes = excluded.size_bytes,
+        sha256 = excluded.sha256,
+        created_at = excluded.created_at
+    `).run(String(id), String(userId), String(provider), String(remoteId), String(filename), String(mimeType || 'application/octet-stream'), Number(sizeBytes || 0), String(sha256 || ''), now);
+    return getUserFileById(userId, id);
+  }
+
+  function deleteUserFileRow(userId, fileId) {
+    db.prepare('DELETE FROM user_files WHERE id = ? AND user_id = ?').run(String(fileId), String(userId));
+  }
+
   return {
     db,
     getConfig,
@@ -903,6 +1006,13 @@ function createPortalDb(dbPath, defaults = {}) {
     getUserQuota,
     setUserPlan,
     addUserUsageSeconds,
+    saveStorageToken,
+    getStorageToken,
+    listUserFiles,
+    getUserFileById,
+    getUserFileByName,
+    upsertUserFile,
+    deleteUserFileRow,
     getUserById,
     setUserStatus,
     recordDesktopHeartbeat,

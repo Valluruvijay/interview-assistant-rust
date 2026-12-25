@@ -435,6 +435,9 @@
         </div>
         <div class="quota-meta" id="planMeta">10 free minutes every day · resets 00:00 UTC</div>
       </div>
+      <a class="dl-btn primary" href="/dashboard" style="justify-content:center;">
+        <span>Open My Dashboard &amp; Cloud Vault (0–10 Files) →</span>
+      </a>
     </div>
 
     <!-- Download Section (tracked in Admin Dashboard) -->
@@ -577,7 +580,7 @@ async function submitLogin(e) {
       window.location.href = data.redirectUrl;
       return;
     }
-    window.location.reload();
+    window.location.href = '/dashboard';
   } catch {
     setMsg('err', 'Network error. Please try again.');
   } finally {
@@ -626,7 +629,7 @@ async function submitSignup(e) {
       window.location.href = data.redirectUrl;
       return;
     }
-    window.location.reload();
+    window.location.href = '/dashboard';
   } catch {
     setMsg('err', 'Network error. Please try again.');
   } finally {

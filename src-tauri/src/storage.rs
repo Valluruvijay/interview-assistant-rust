@@ -12,7 +12,7 @@ use crate::models::{
 };
 
 const MAX_SAVED_SESSIONS: usize = 40;
-const MAX_REFERENCE_DOCS: usize = 40;
+const MAX_REFERENCE_DOCS: usize = 10;
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub struct StorageManager {

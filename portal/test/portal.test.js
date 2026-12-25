@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createPortalServer } = require('../server');
-const { createJwt, verifyJwt, csvCell, compareSemver } = require('../auth');
+const { createJwt, verifyJwt, csvCell, compareSemver, encryptVaultToken, decryptVaultToken } = require('../auth');
 
 test('JWT signing, tampering, and semver helpers', () => {
   const secret = 'test-secret-key-123456';
@@ -633,6 +633,94 @@ test('Portal model relabeling and Free/Paid tier locking', async () => {
       body: JSON.stringify({ provider: 'gemini2', model: 'gemini-4-hydrogen', body: {} })
     });
     assert.equal(okPaid.status, 200);
+  } finally {
+    await portal.close();
+  }
+});
+
+test('Portal cloud vault: AES-GCM tokens, /dashboard, Drive appDataFolder, GitHub private repo, 10-file cap', async () => {
+  const enc = encryptVaultToken('node-refresh-123', 'node-vault-sec');
+  assert.ok(enc.startsWith('v1:') && !enc.includes('node-refresh-123'));
+  assert.equal(decryptVaultToken(enc, 'node-vault-sec'), 'node-refresh-123');
+  assert.equal(decryptVaultToken(enc, 'bad-secret'), null);
+
+  const driveFiles = new Map();
+  let driveSeq = 1;
+  let lastDriveUpload = '';
+  const portal = createPortalServer({
+    dbPath: ':memory:',
+    baseUrl: 'http://127.0.0.1:0',
+    sessionSecret: 'node-vault-sec',
+    env: { GOOGLE_CLIENT_ID: 'gid', GOOGLE_CLIENT_SECRET: 'gsec' },
+    exchangeGoogle: async () => ({
+      provider: 'google',
+      providerUserId: 'g-node-v1',
+      email: 'nv@gmail.com',
+      name: 'NodeV',
+      avatarUrl: '',
+      storageToken: 'g-ref-node',
+      storageTokenKind: 'refresh',
+      storageScope: 'openid email profile https://www.googleapis.com/auth/drive.appdata'
+    }),
+    fetch: async (targetUrl, opts = {}) => {
+      const u = String(targetUrl);
+      const m = String(opts.method || 'GET').toUpperCase();
+      if (u === 'https://oauth2.googleapis.com/token') {
+        return new Response(JSON.stringify({ access_token: 'g-acc' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (u.startsWith('https://www.googleapis.com/upload/drive/v3/files')) {
+        lastDriveUpload = Buffer.from(opts.body).toString('utf8');
+        const id = `drv_${driveSeq++}`;
+        driveFiles.set(id, Buffer.from('node-resume-ok'));
+        return new Response(JSON.stringify({ id }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      const match = u.match(/^https:\/\/www\.googleapis\.com\/drive\/v3\/files\/([^?]+)/);
+      if (match) {
+        const id = decodeURIComponent(match[1]);
+        if (m === 'DELETE') { driveFiles.delete(id); return new Response('', { status: 204 }); }
+        return new Response(driveFiles.get(id), { status: driveFiles.has(id) ? 200 : 404 });
+      }
+      throw new Error(`Unexpected fetch ${m} ${u}`);
+    }
+  });
+  await new Promise((resolve) => portal.server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${portal.server.address().port}`;
+  try {
+    assert.equal((await fetch(`${base}/dashboard`)).status, 200);
+    const start = await fetch(`${base}/auth/google?flow=web&next=/`, { redirect: 'manual' });
+    const gLoc = new URL(start.headers.get('location'));
+    assert.ok(gLoc.searchParams.get('scope').includes('drive.appdata'));
+    const cb = await fetch(`${base}/auth/google/callback?code=c&state=${encodeURIComponent(gLoc.searchParams.get('state'))}`, { redirect: 'manual' });
+    assert.equal(cb.headers.get('location'), '/dashboard');
+    const cookie = cb.headers.get('set-cookie').split(';')[0];
+
+    const up = await fetch(`${base}/api/user/files`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'cv.pdf', base64Data: Buffer.from('node-resume-ok').toString('base64') })
+    });
+    assert.equal(up.status, 201);
+    assert.ok(lastDriveUpload.includes('"parents":["appDataFolder"]'));
+    const f1 = (await up.json()).file.id;
+
+    for (let i = 2; i <= 10; i++) {
+      const r = await fetch(`${base}/api/user/files`, {
+        method: 'POST',
+        headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: `n${i}.txt`, base64Data: Buffer.from(`x${i}`).toString('base64') })
+      });
+      assert.equal(r.status, 201);
+    }
+    const over = await fetch(`${base}/api/user/files`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'n11.txt', base64Data: Buffer.from('x11').toString('base64') })
+    });
+    assert.equal(over.status, 409);
+
+    const dl = await (await fetch(`${base}/api/user/files/${f1}?format=json`, { headers: { Cookie: cookie } })).json();
+    assert.equal(Buffer.from(dl.base64Data, 'base64').toString('utf8'), 'node-resume-ok');
+    assert.equal((await fetch(`${base}/api/user/files/${f1}`, { method: 'DELETE', headers: { Cookie: cookie } })).status, 200);
   } finally {
     await portal.close();
   }
