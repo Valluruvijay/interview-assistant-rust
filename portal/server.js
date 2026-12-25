@@ -532,6 +532,27 @@ function createPortalServer(options = {}) {
       if (method === 'GET' && pathname === '/dashboard') {
         return serveStatic(res, path.join(PUBLIC_DIR, 'dashboard.html'), 'text/html; charset=utf-8');
       }
+      if (method === 'GET' && pathname === '/privacy') {
+        return sendHtml(res, 200, messagePage(
+          'Talently AI — Privacy Policy',
+          `<p><strong>Last updated:</strong> December 2026</p>
+           <p><strong>What we collect:</strong> When you sign in with Google, GitHub, or Email, Talently AI stores your name, email address, login provider, plan/quota usage, and download timestamps to operate your account.</p>
+           <p><strong>Google Drive App Data:</strong> When you sign in with Google, Talently AI requests only the non-sensitive <code>https://www.googleapis.com/auth/drive.appdata</code> scope to save up to 10 resumes/study files inside a hidden, app-specific folder (<code>appDataFolder</code>) in your own Google Drive. Talently AI cannot view, modify, or delete any other files in your Drive.</p>
+           <p><strong>GitHub Private Vault:</strong> If you choose GitHub sign-in, Talently AI stores up to 10 uploaded files inside a dedicated private repository (<code>talently-ai-vault</code>) in your GitHub account.</p>
+           <p><strong>Tokens &amp; Security:</strong> OAuth storage tokens are encrypted at rest with AES-256-GCM and never exposed to browsers or third parties. We do not sell user data.</p>
+           <p><strong>Deletion &amp; Contact:</strong> You can delete uploaded files anytime from your <a href="/dashboard" style="color:#6ee7b7;">Dashboard</a>. For account deletion or privacy questions, email <a href="mailto:v.vijay4006@gmail.com" style="color:#6ee7b7;">v.vijay4006@gmail.com</a>.</p>`
+        ));
+      }
+      if (method === 'GET' && pathname === '/terms') {
+        return sendHtml(res, 200, messagePage(
+          'Talently AI — Terms of Service',
+          `<p><strong>Last updated:</strong> December 2026</p>
+           <p>By using Talently AI (web portal and desktop app), you agree to use the service lawfully, keep your account credentials secure, and upload only documents you have the right to store (maximum 10 files, 5 MB each).</p>
+           <p><strong>Plans &amp; Usage:</strong> Free accounts include 10 minutes per day (resetting 00:00 UTC). Paid plans grant non-expiring interview time deducted only while active.</p>
+           <p><strong>Cloud Storage:</strong> Files synced via Google Drive <code>appDataFolder</code> or a private GitHub repository remain owned by you under Google's or GitHub's terms of service.</p>
+           <p><strong>Availability &amp; Termination:</strong> We may update features, supported AI models, or pause accounts that abuse the service. Contact <a href="mailto:v.vijay4006@gmail.com" style="color:#6ee7b7;">v.vijay4006@gmail.com</a> with questions.</p>`
+        ));
+      }
       if (method === 'GET' && pathname === '/assets/talently-logo.png') {
         return serveStatic(res, path.join(PUBLIC_DIR, 'assets', 'talently-logo.png'), 'image/png');
       }
