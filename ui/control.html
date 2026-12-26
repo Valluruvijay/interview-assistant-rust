@@ -1221,8 +1221,7 @@
             <label class="lbl">AI Model</label>
             <select id="simpleModelSelect" onchange="saveSimpleModel()"></select>
             <span style="font-size:10.5px; color:var(--text3); margin-top:2px; display:block;">Available models chosen by admin</span>
-            <div id="simpleModelLocksHint" style="display:none; flex-wrap:wrap; gap:5px; margin-top:5px;"></div>
-            <div id="simpleModelLockAlert" style="display:none; margin-top:6px; padding:7px 9px; border-radius:8px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); color:#fcd34d; font-size:11px; line-height:1.4;"></div>
+            <div id="simpleModelLockAlert" style="display:none; margin-top:6px; padding:7px 9px; border-radius:8px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); color:#d97706; font-size:11px; line-height:1.4;"></div>
           </div>
         </div>
 
@@ -1401,7 +1400,6 @@
           <div class="col">
             <label class="lbl">AI Model</label>
             <select id="practiceModelSelect" onchange="handlePracticeModelChange(this.value)"></select>
-            <div id="practiceModelLocksHint" style="display:none; flex-wrap:wrap; gap:5px; margin-top:4px;"></div>
           </div>
         </div>
 
@@ -3001,12 +2999,10 @@ function populateSimpleModelSelect() {
   sel.innerHTML = '';
   // Admin-curated catalog first; falls back to the builtin list until the
   // first portal sync lands (offline installs keep working).
-  // Unlocked models appear first; locked paid-tier models stay visible with 🔒.
+  // Unlocked models appear first; locked paid-tier models stay visible (disabled with 🔒) inside the dropdown only.
   const entries = [...visibleUserModels(settings)].sort((a, b) => Number(isModelLockedForUser(a, settings)) - Number(isModelLockedForUser(b, settings)));
-  const lockedEntries = [];
   entries.forEach(e => {
     const locked = isModelLockedForUser(e, settings);
-    if (locked) lockedEntries.push(e);
     const opt = document.createElement('option');
     opt.value = e.id;
     opt.dataset.provider = e.provider || '';
@@ -3015,23 +3011,6 @@ function populateSimpleModelSelect() {
     if (locked) opt.title = 'Upgrade to a Paid / Plan account to unlock this model.';
     sel.appendChild(opt);
   });
-
-  // Always show locked paid models as visible pills below the selector too
-  const hint = $('simpleModelLocksHint');
-  if (hint) {
-    hint.innerHTML = '';
-    if (lockedEntries.length > 0) {
-      hint.style.display = 'flex';
-      lockedEntries.forEach(e => {
-        const chip = document.createElement('span');
-        chip.style.cssText = 'font-size:10.5px; color:#fcd34d; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.38); padding:2px 7px; border-radius:999px; font-weight:600;';
-        chip.textContent = `🔒 ${e.label || e.id} — Paid / Plan users`;
-        hint.appendChild(chip);
-      });
-    } else {
-      hint.style.display = 'none';
-    }
-  }
 
   // Set current value: if the user's saved model is currently locked, keep it
   // visibly selected so the lock warning and Start Interview block are crystal clear.
@@ -3100,7 +3079,6 @@ function renderProviderSection(prov) {
 function syncPracticeProviderModels(prov, selectedModel) {
   const pSel = $('practiceProviderSelect');
   const mSel = $('practiceModelSelect');
-  const hint = $('practiceModelLocksHint');
   if (!mSel) return;
   const isAdmin = !!(settings && settings.is_admin);
   if (pSel) pSel.value = prov;
@@ -3109,10 +3087,8 @@ function syncPracticeProviderModels(prov, selectedModel) {
   if (!isAdmin) {
     // Inherit exact admin-approved catalog across providers (no provider exposed to non-admin users).
     const entries = [...visibleUserModels(settings)].sort((a, b) => Number(isModelLockedForUser(a, settings)) - Number(isModelLockedForUser(b, settings)));
-    const lockedEntries = [];
     entries.forEach(e => {
       const locked = isModelLockedForUser(e, settings);
-      if (locked) lockedEntries.push(e);
       const opt = document.createElement('option');
       opt.value = e.id;
       opt.dataset.provider = e.provider || '';
@@ -3121,20 +3097,6 @@ function syncPracticeProviderModels(prov, selectedModel) {
       if (locked) opt.title = 'Upgrade to a Paid / Plan account to unlock this model.';
       mSel.appendChild(opt);
     });
-    if (hint) {
-      hint.innerHTML = '';
-      if (lockedEntries.length > 0) {
-        hint.style.display = 'flex';
-        lockedEntries.forEach(e => {
-          const chip = document.createElement('span');
-          chip.style.cssText = 'font-size:10.5px; color:#fcd34d; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.38); padding:2px 7px; border-radius:999px; font-weight:600;';
-          chip.textContent = `🔒 ${e.label || e.id} — Paid / Plan users`;
-          hint.appendChild(chip);
-        });
-      } else {
-        hint.style.display = 'none';
-      }
-    }
     const currentProv = settings.provider === 'zai' ? 'cerebras' : (settings.provider || 'chatgpt');
     const savedModel = selectedModel || settings[currentProv + 'Model'] || '';
     const allOpts = Array.from(mSel.options);
@@ -3153,7 +3115,6 @@ function syncPracticeProviderModels(prov, selectedModel) {
     return;
   }
 
-  if (hint) { hint.innerHTML = ''; hint.style.display = 'none'; }
   const models = modelsForProviderView(prov, settings);
   models.forEach(m => {
     const locked = isModelLockedForUser(m, settings);
