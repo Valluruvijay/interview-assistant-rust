@@ -21,6 +21,8 @@ portal/data/
 *.pem
 settings.json
 sessions.json
+sessions/
+sessions.json.migrated
 knowledge_base.json
 screenshots/
 *.log

@@ -124,8 +124,11 @@ impl KbDatabase {
             return PersistedKnowledgeBase::default();
         };
 
+        // text_lower is intentionally NOT selected: materializing it would
+        // allocate a full lowercase duplicate of every chunk even though nothing
+        // in RAM needs it (see the note below).
         let Ok(mut chunk_stmt) = guard.prepare(
-            "SELECT heading, text, text_lower, chunk_hash, embedding
+            "SELECT heading, text, chunk_hash, embedding
              FROM kb_chunks
              WHERE kind = ?1 AND doc_id = ?2
              ORDER BY chunk_idx ASC",
@@ -159,27 +162,30 @@ impl KbDatabase {
         for item in doc_iter.flatten() {
             let (kind, mut summary) = item;
             let mut chunks = Vec::with_capacity(summary.chunk_count);
-            let mut chunks_lower = Vec::with_capacity(summary.chunk_count);
             let mut chunk_headings = Vec::with_capacity(summary.chunk_count);
             let mut chunk_hashes = Vec::with_capacity(summary.chunk_count);
             let mut chunk_embeddings = Vec::with_capacity(summary.chunk_count);
 
+            // NOTE: the `text_lower` column is intentionally NOT loaded into RAM.
+            // It is a full byte-for-byte lowercase duplicate of every chunk; keeping
+            // it resident doubled the KB text footprint (up to ~25 MB per max-size
+            // doc, x 11 docs). Both consumers already handle a missing entry:
+            // the RAG bigram scan falls back to lowercasing term-touched chunks
+            // per query, and DB re-writes recompute `to_lowercase()` per chunk.
             if let Ok(c_iter) = chunk_stmt.query_map(params![kind, summary.doc_id], |c| {
-                let blob: Option<Vec<u8>> = c.get(4)?;
+                let blob: Option<Vec<u8>> = c.get(3)?;
                 Ok((
                     c.get::<_, String>(0)?,
                     c.get::<_, String>(1)?,
                     c.get::<_, String>(2)?,
-                    c.get::<_, String>(3)?,
                     blob.map(|b| decode_f32_blob(&b)).unwrap_or_default(),
                 ))
             }) {
                 for ch in c_iter.flatten() {
                     chunk_headings.push(ch.0);
                     chunks.push(ch.1);
-                    chunks_lower.push(ch.2);
-                    chunk_hashes.push(ch.3);
-                    chunk_embeddings.push(ch.4);
+                    chunk_hashes.push(ch.2);
+                    chunk_embeddings.push(ch.3);
                 }
             }
 
@@ -189,7 +195,8 @@ impl KbDatabase {
             let parsed = ParsedReferenceDoc {
                 summary,
                 chunks,
-                chunks_lower,
+                // Empty in RAM: query-time consumers use the on-the-fly fallback.
+                chunks_lower: Vec::new(),
                 chunk_headings,
                 chunk_hashes,
                 chunk_embeddings,
