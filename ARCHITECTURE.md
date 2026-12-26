@@ -49,7 +49,7 @@ flowchart TB
         RAG["rag_engine.rs Hybrid RAG (FTS5 + BM25+ + FastEmbed)"]
         AI["ai_stream.rs AiOrchestrator (7 providers, SSE)"]
         DB[("knowledge_base.db (SQLite + FTS5)")]
-        JSON[("settings.json / sessions.json (atomic)")]
+        JSON[("settings.json / sessions/<id>.json + index.json (atomic)")]
         MOB["mobile_mirror.rs Axum server :47832"]
         AN["analytics.rs delivery + vision ONNX"]
         ST["win32_stealth.rs capture exclusion / click-through"]
@@ -154,13 +154,13 @@ overlay flags (atomics), quota fields, screenshot sequence. Global singletons li
    follow-up + RAG evidence block + question; history = last 2 QA pairs (clipped 450/1100).
    Text-only providers get screenshots OCR'd first (Groq qwen / Gemini Flash).
 6. **Stream**: `execute_streaming_with_fallback()` tries the model chain with 4.5/8 s per-model
-   timeouts (32 s last), auto-heals HTTP 400 via `strip_unsupported_param`, filters `<think>`
+   timeouts (32 s last), auto-heals HTTP 400 via `strip_unsupported_param`, filters `–
    reasoning into separate `reasoning-status` events. Deltas emit **`answer-chunk`** to overlay
    (+ mirrored to mobile), final **`answer-done`**.
 7. **Render** (`overlay.html`): `markdownRenderer.js` renders incrementally; answer cards pager.
 8. **Persist** (`storage.rs`): QA item (question/answer/RAG hits/screenshot data-URI) appended to
-   session; every save re-serializes all sessions (≤40 sessions × ≤300 QA — see §11) via atomic
-   temp-file + rename (3 retries).
+   the session; a save writes just that one `sessions/<id>.json` + tiny `index.json` (≤40 sessions
+   × ≤300 QA — see §7/§11) via atomic temp-file + rename (3 retries).
 9. **Analytics** (`analytics.rs`): `SpeechDeliveryTracker` accumulates per-answer delivery
    (WPM ideal 115–165, fillers, pauses ≥1.5 s, dB stability, db samples capped 1200); optional
    `VideoBehaviorTracker` runs ONNX face/landmark analysis per frame.
@@ -179,7 +179,7 @@ overlay flags (atomics), quota fields, screenshot sequence. Global singletons li
 | `ai_stream.rs` (1.6k) | 7-provider SSE orchestrator, prompt builder, fallback, think-filter, OCR | `AiOrchestrator`, `execute_streaming_with_fallback`, `build_system_prompt_with_intent` |
 | `rag_engine.rs` (1.5k) | Hybrid retrieval, FastEmbed local embeddings, corpus cache, indexing jobs | `retrieve_enterprise_rag_refs`, `index_storage_embeddings`, `build_corpus_index` |
 | `docs_parser.rs` (1.1k) | PDF/DOCX/PPTX/XLSX/HTML/XML/CSV/TSV/MD/TXT parsing (25 MB limit), chunking 950/180 (large 1450/220), ≤2400 chunks/doc | `parse_reference_bytes`, `chunk_structured_sections` |
-| `storage.rs` | Atomic JSON persistence, session pruning, doc enable/disable | `write_file_atomic_sync`, `get_session_qa_by_id` |
+| `storage.rs` | Atomic JSON persistence, per-session files + summary index, session pruning, doc enable/disable | `write_file_atomic_sync`, `get_session_qa_by_id`, `load_session_summaries` |
 | `kb_db.rs` | SQLite KB (WAL): `kb_docs`, `kb_chunks` (embedding BLOB), `kb_chunks_fts` (FTS5 porter) | `KbDatabase::db_path_for`, `apply_doc_embeddings` |
 | `cloud_vault.rs` | Two-way doc sync with the portal's cloud vault (Google Drive appDataFolder / GitHub private repo); 10-file & 5 MB caps; uploads parse straight into the local KB | `list_cloud_files`, `upload_cloud_file_base64`, `sync_cloud_files_to_kb` |
 | `win32_stealth.rs` | Capture exclusion, no-activate, click-through, keep-awake, BitBlt/screencapture | `apply_content_protection`, `capture_screen_to_jpeg` |
@@ -219,7 +219,8 @@ Data dir = Tauri `app_data_dir()` + `interview-assistant-rust/` (Windows:
 | Path | Contents | Bounds |
 |---|---|---|
 | `settings.json` | `AppSettings` (keys, role/JD, theme, RAG flags, catalog cache) | Atomic write |
-| `sessions.json` | ≤ **40** sessions; each ≤ **300** QA items (oldest drained first) | Atomic write (`name.pid.seq.tmp` + rename, 3 retries) |
+| `sessions.json` | Legacy; migrated to per-session files then renamed `.migrated` | Read-only |
+| `sessions/` | Per-session `<id>.json` + summary `index.json`; RAM keeps summaries only | Atomic write per session (`name.pid.seq.tmp` + rename, 3 retries); ≤ **40** sessions; each ≤ **300** QA items (oldest drained first) |
 | `knowledge_base.db` | SQLite WAL: `kb_docs`, `kb_chunks` (`text`, `text_lower`, `chunk_hash`, `embedding` BLOB), `kb_chunks_fts` (FTS5, `porter unicode61`) | Incremental, crash-safe batch writes |
 | `knowledge_base.json` | Legacy; migrated to SQLite then renamed `.migrated` | Read-only |
 | `fastembed_cache/` | MiniLM-L6-q ONNX weights (~23 MB, downloaded once) | — |
@@ -239,7 +240,7 @@ UI refreshes on `cloud-files-synced`.
 ## 8. External services
 
 | Service | Endpoint | Use |
-|---|---|---|
+|---|---|
 | Gemini Transcribe Live 1/3.5/3.8 | `generativelanguage.googleapis.com` WS | STT (default engine) |
 | Deepgram Nova-3 | Deepgram WS | STT option |
 | ChatGPT | `api.openai.com /v1/chat/completions` or `/v1/responses` | Answers |
@@ -261,7 +262,7 @@ Read this section top-down when something misbehaves. Symptom → root cause →
 | Symptom | Root cause | Look at | Fix / mitigation |
 |---|---|---|---|
 | **"Some application is using large RAM"** | The two **WebView processes** (overlay DOM grows per answer card; `activeAnswerRaw` accumulates) plus resident ONNX models + RAG corpus. It is *not* the audio pipeline (hard-bounded ~120 KB). | Task Manager process names (`msedgewebview2`/`WebKitWebView` vs `Talently AI`); `overlay.html` card appends | Prune old overlay cards / cap rendered markdown; see §11 memory list |
-| RAM grows during long interviews, main process | RAG corpus resident copies (`chunks` + `chunks_lower` duplicate + 384-dim f32 embeddings ≈ 1.5 KB/chunk ×4 corpus cache); session re-serialization churn | `models.rs ParsedReferenceDoc`, `rag_engine.rs CorpusCache` | Drop `chunks_lower` (fallback `to_lowercase()` already exists in `rag_engine.rs`); disable `rag_use_ai_embeddings` to use FTS5+BM25 only; unload unused docs |
+| RAM grows during long interviews, main process | RAG corpus resident copies (`chunks` + 384-dim f32 embeddings ≈ 1.5 KB/chunk ×4 corpus cache); the lowercase `chunks_lower` duplicate is **no longer kept resident** (query-time bigram scan lowercases term-touched chunks on the fly) | `models.rs ParsedReferenceDoc`, `rag_engine.rs CorpusCache` | Disable `rag_use_ai_embeddings` to use FTS5+BM25 only; unload unused docs |
 | "STT reconnecting (n/12)" toast | WS drop / network blip | `audio_stt.rs` backoff loop, `sessionResumption`/`goAway` | Self-heals; check network if frequent |
 | "STT disconnected after retries" | Bad/missing STT API key or exhausted quota | `settings.stt_engine`, `gemini_stt_api_key` / `deepgram_api_key` | Re-enter key in Models & STT tab |
 | First question slow / no vector hits (`strategy: bm25_plus_structural`) | FastEmbed ONNX still warming (non-blocking `try_read`), or first-run 23 MB model download. Q1 answers via FTS5+BM25 by design | `rag_engine.rs is_local_embedder_loaded`, `prewarm_local_embedder_async` | Wait one question; ensure `fastembed_cache/` downloaded |
@@ -274,8 +275,9 @@ Read this section top-down when something misbehaves. Symptom → root cause →
 | PDF export saves HTML instead | No Chrome/Edge found for headless print | `export.rs` browser discovery | Install Edge/Chrome; HTML fallback always works |
 | Overlay visible in screen share | Win10 <2004 uses `WDA_MONITOR` (black rect); macOS missing Screen Recording permission | `win32_stealth.rs apply_content_protection` | Update Windows / grant permission; verify with `VERIFY_ALL.bat` stealth probe |
 | No interviewer audio on macOS | No loopback device (macOS has none by default) | README BlackHole note | Install BlackHole 2ch; otherwise falls back to mic |
-| Reasoning models "hang" | Hidden `<think` blocks streamed but filtered — UI shows `reasoning-status` | `consume_sse_stream` think-state machine | Normal; watch reasoning pill |
-| Session save lag spike | Whole 40-session JSON re-serialized per save | `storage.rs save_sessions` | Reduce saved sessions / prune screenshots from old QA |
+| Reasoning models "hang" | Hidden `–
+ blocks streamed but filtered — UI shows `reasoning-status` | `consume_sse_stream` think-state machine | Normal; watch reasoning pill |
+| Session save lag spike | **Fixed** — saves write one `sessions/<id>.json` + tiny `index.json`; the old whole-40-session re-serialization per turn is gone | `storage.rs save_session` | Only relevant for ancient builds |
 | Second app instance does nothing | Single-instance plugin forwards to first | `tauri_plugin_single_instance` | Focus existing window |
 | Cloud file "Saved locally (cloud sync offline)" or vault empty | Portal unreachable, or signed in with email (vault needs Google/GitHub OAuth + session token) | `cloud_vault.rs can_use_cloud_vault`, `spawn_vault_upload` | Re-sign-in with Google/GitHub; retry `sync_cloud_files_to_kb` — local KB keeps working either way |
 | "Maximum 10 files allowed" | Vault cap (`MAX_VAULT_FILES = 10`, 5 MB/file) | `cloud_vault.rs` | Delete a file first (deleting also removes it from the local KB) |
@@ -287,12 +289,14 @@ Read this section top-down when something misbehaves. Symptom → root cause →
 1. **WebView renderer processes** (biggest during long sessions): every answer adds a card +
    raw text; no DOM pruning in `overlay.html`. Lives in `msedgewebview2`/`WebKitWebView`, *not*
    the Rust process — which is why it looks like "another application".
-2. **RAG corpus in RAM**: per doc: `chunks` + **`chunks_lower` (full lowercase duplicate)** +
-   `chunk_embeddings` (384 × f32 ≈ 1.5 KB/chunk) + term/posting corpus index ×4 cache.
+2. **RAG corpus in RAM**: per doc: `chunks` + `chunk_embeddings` (384 × f32 ≈ 1.5 KB/chunk)
+   + term/posting corpus index ×4 cache. The `chunks_lower` lowercase duplicate was removed
+   from RAM (recomputed transiently for term-touched chunks at query time).
 3. **ONNX weights**: FastEmbed MiniLM (≈23 MB file, larger resident), shared ORT environment,
    vision models when camera on.
-4. **Session persistence churn**: each save serializes all 40 sessions (answers + screenshot
-   data-URIs); transient multi-MB strings rarely returned to the OS → RSS ratchet.
+4. **Session persistence churn**: **removed** — RAM holds only summaries (a few KB); a save
+   serializes just that one session file, so the old multi-MB all-sessions transient string
+   per turn no longer exists.
 5. **Per-answer buffers**: `raw_answer` + `raw_reasoning` unbounded within a single generation
    (reasoning models emit large hidden text); `final_segments` grows until session end.
 
@@ -323,7 +327,7 @@ on UI/audio hot paths.
 ## 12. Constants cheat sheet
 
 | Constant | Value | Where |
-|---|---|---|
+|---|---|
 | `CHUNK_SAMPLES` | 320 (20 ms @16 kHz, 640 B) | `audio_stt.rs` |
 | STT reconnects | 12 | `audio_stt.rs` |
 | `MAX_TRANSCRIPT_CHARS` | 8 000 | `audio_stt.rs` |
@@ -344,5 +348,5 @@ on UI/audio hot paths.
 ---
 
 *Maintained as the map of the system. If you change architecture, update this file in the same
-commit — future you (and AI assistants) should never need to re-search the codebase to answer
+commit — future you (and AI assistants) should never have to re-search the codebase to answer
 "what does this do, how does it work, what process is that, and where did it break".*

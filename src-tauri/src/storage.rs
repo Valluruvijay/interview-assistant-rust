@@ -20,10 +20,18 @@ pub struct StorageManager {
     pub data_dir: PathBuf,
     pub screenshots_dir: PathBuf,
     settings_file: PathBuf,
-    sessions_file: PathBuf,
+    /// Sessions are stored as ONE file per session id under `sessions_dir`;
+    /// only lightweight summaries are kept in RAM (see `sessions`).
+    sessions_dir: PathBuf,
+    sessions_index_file: PathBuf,
     kb_db: KbDatabase,
     settings: Mutex<AppSettings>,
-    sessions: Mutex<Vec<InterviewSession>>,
+    /// In-RAM session list is summaries only (id/name/date/role/company/qa_count):
+    /// a full `Vec<InterviewSession>` with up to 40 sessions x 300 Q&A items
+    /// used to stay resident for the whole process lifetime AND got re-serialized
+    /// into one giant JSON string on EVERY turn persist. Summaries are a few KB total;
+    /// full session files are read on demand (export, history build, analytics).
+    sessions: Mutex<Vec<SessionSummary>>,
     pub resume_docs: Mutex<Vec<ParsedReferenceDoc>>,
     pub reference_docs: Mutex<Vec<Arc<ParsedReferenceDoc>>>,
 }
@@ -38,6 +46,9 @@ impl StorageManager {
         let settings_file = data_dir.join("settings.json");
         let sessions_file = data_dir.join("sessions.json");
         let kb_file = data_dir.join("knowledge_base.json");
+        let sessions_dir = data_dir.join("sessions");
+        let sessions_index_file = sessions_dir.join("index.json");
+        let _ = std::fs::create_dir_all(&sessions_dir);
         let db_path = KbDatabase::db_path_for(&data_dir);
         let kb_db = KbDatabase::open(&db_path).expect("open SQLite knowledge_base.db");
 
@@ -61,10 +72,11 @@ impl StorageManager {
             }
         }
 
-        let sessions = std::fs::read_to_string(&sessions_file)
-            .ok()
-            .and_then(|s| serde_json::from_str::<Vec<InterviewSession>>(&s).ok())
-            .unwrap_or_default();
+        let sessions = load_session_summaries(
+            &sessions_dir,
+            &sessions_index_file,
+            &sessions_file,
+        );
 
         // One-time migration from legacy knowledge_base.json into SQLite + FTS5
         if kb_db.is_empty() && kb_file.exists() {
@@ -97,7 +109,8 @@ impl StorageManager {
             data_dir,
             screenshots_dir,
             settings_file,
-            sessions_file,
+            sessions_dir,
+            sessions_index_file,
             kb_db,
             settings: Mutex::new(settings),
             sessions: Mutex::new(sessions),
@@ -175,21 +188,33 @@ impl StorageManager {
                 date: s.date.clone(),
                 role: if s.role.is_empty() { "General".into() } else { s.role.clone() },
                 company: s.company.clone(),
-                qa_count: s.qa.len(),
+                qa_count: s.qa_count,
             })
             .collect()
     }
 
     pub fn get_session_by_index(&self, index: usize) -> Option<InterviewSession> {
-        self.sessions.lock().ok().and_then(|g| g.get(index).cloned())
+        let id = self
+            .sessions
+            .lock()
+            .ok()
+            .and_then(|g| g.get(index).map(|s| s.id))?;
+        self.read_session_file(id)
     }
 
     pub fn get_session_qa_by_id(&self, id: u64) -> Vec<crate::models::SessionQaItem> {
-        self.sessions
-            .lock()
-            .ok()
-            .and_then(|g| g.iter().find(|s| s.id == id).map(|s| s.qa.clone()))
+        self.read_session_file(id)
+            .map(|s| s.qa)
             .unwrap_or_default()
+    }
+
+    /// Reads `sessions/<id>.json` for one session on demand. The file holds only
+    /// that session, so the allocation is proportional to a single session
+    /// instead of the full 40-session archive.
+    fn read_session_file(&self, id: u64) -> Option<InterviewSession> {
+        let path = self.sessions_dir.join(format!("{id}.json"));
+        let raw = std::fs::read_to_string(&path).ok()?;
+        serde_json::from_str::<InterviewSession>(&raw).ok()
     }
 
     pub fn save_session(&self, mut session: InterviewSession) -> Result<(), String> {
@@ -206,23 +231,58 @@ impl StorageManager {
             let drop_count = session.qa.len() - 300;
             session.qa.drain(0..drop_count);
         }
+        if session.id == 0 {
+            session.id = Utc::now().timestamp_millis().max(1) as u64;
+        }
 
-        let snapshot = {
+        let summary = SessionSummary {
+            index: 0,
+            id: session.id,
+            name: session.name.clone(),
+            date: session.date.clone(),
+            role: session.role.clone(),
+            company: session.company.clone(),
+            qa_count: session.qa.len(),
+        };
+
+        let evicted = {
             let mut guard = self.sessions.lock().map_err(|e| e.to_string())?;
-            if session.id == 0 {
-                session.id = Utc::now().timestamp_millis().max(1) as u64;
-            }
-            if let Some(pos) = guard.iter().position(|s| s.id == session.id) {
-                guard[pos] = session;
-            } else {
-                guard.insert(0, session);
-                if guard.len() > MAX_SAVED_SESSIONS {
-                    guard.truncate(MAX_SAVED_SESSIONS);
+            let mut evicted: Vec<u64> = Vec::new();
+            match guard.iter().position(|s| s.id == session.id) {
+                Some(pos) => guard[pos] = summary,
+                None => {
+                    guard.insert(0, summary);
+                    while guard.len() > MAX_SAVED_SESSIONS {
+                        // Oldest entries live at the tail; drop both their summary
+                        // and their per-session file.
+                        if let Some(dropped) = guard.pop() {
+                            evicted.push(dropped.id);
+                        }
+                    }
                 }
             }
+            evicted
+        };
+
+        // Persist ONE session file + the tiny summary index. Previously this
+        // re-serialized ALL 40 sessions (full Q&A text) into one String on
+        // every interview turn — a large transient spike plus a full-archive
+        // rewrite per turn.
+        let session_json = serde_json::to_string(&session).map_err(|e| e.to_string())?;
+        write_file_atomic_sync(&self.sessions_dir.join(format!("{}.json", session.id)), &session_json)?;
+        self.persist_sessions_index()?;
+        for id in evicted {
+            let _ = std::fs::remove_file(self.sessions_dir.join(format!("{id}.json")));
+        }
+        Ok(())
+    }
+
+    fn persist_sessions_index(&self) -> Result<(), String> {
+        let snapshot = {
+            let guard = self.sessions.lock().map_err(|e| e.to_string())?;
             serde_json::to_string(&*guard).map_err(|e| e.to_string())?
         };
-        write_file_atomic_sync(&self.sessions_file, &snapshot)
+        write_file_atomic_sync(&self.sessions_index_file, &snapshot)
     }
 
     pub fn checkpoint_kb(&self) {
@@ -243,7 +303,11 @@ impl StorageManager {
     pub fn set_resume_doc(&self, doc: Option<ParsedReferenceDoc>) -> Vec<ReferenceDocSummary> {
         let (out, snapshot) = if let Ok(mut guard) = self.resume_docs.lock() {
             guard.clear();
-            if let Some(d) = doc {
+            if let Some(mut d) = doc {
+                // Resident copy drops the lowercase duplicate: RAM never needs it
+                // (query-time bigram scan lowercases on the fly), and the DB write
+                // below re-derives `text_lower` per chunk via its own fallback.
+                d.chunks_lower = Vec::new();
                 guard.push(d);
             }
             (
@@ -301,7 +365,12 @@ impl StorageManager {
                     if existing.summary.doc_id != d.summary.doc_id {
                         deleted_ids.push(existing.summary.doc_id.clone());
                     }
-                    let arc_d = Arc::new(d.clone());
+                    // RAM copy drops the lowercase duplicate (re-derived on the fly
+                    // by query-time consumers); the `d` in `upserts` keeps it for the
+                    // DB write so `text_lower` is written without recomputation.
+                    let mut ram_copy = d.clone();
+                    ram_copy.chunks_lower = Vec::new();
+                    let arc_d = Arc::new(ram_copy);
                     guard[pos] = arc_d;
                     upserts.push((pos, d));
                     continue;
@@ -310,7 +379,9 @@ impl StorageManager {
                     break;
                 }
                 let pos = guard.len();
-                let arc_d = Arc::new(d.clone());
+                let mut ram_copy = d.clone();
+                ram_copy.chunks_lower = Vec::new();
+                let arc_d = Arc::new(ram_copy);
                 guard.push(arc_d);
                 upserts.push((pos, d));
             }
@@ -512,6 +583,92 @@ pub fn write_file_atomic_sync(target: &Path, content: &str) -> Result<(), String
         }
     }
     Ok(())
+}
+
+/// Loads the in-RAM session summary list at startup.
+///
+/// Layout: each session lives in `sessions/<id>.json`, and `sessions/index.json`
+/// holds the lightweight summary list. The legacy single `sessions.json` (all
+/// sessions in one file) is migrated once: split into per-session files, then
+/// renamed away so it is never loaded in full again.
+fn load_session_summaries(
+    sessions_dir: &Path,
+    sessions_index_file: &Path,
+    legacy_sessions_file: &Path,
+) -> Vec<SessionSummary> {
+    let mut migrated = false;
+    if legacy_sessions_file.is_file() {
+        if let Ok(raw) = std::fs::read_to_string(legacy_sessions_file) {
+            if let Ok(list) = serde_json::from_str::<Vec<InterviewSession>>(&raw) {
+                let _ = std::fs::create_dir_all(sessions_dir);
+                for sess in &list {
+                    let json = serde_json::to_string(sess).unwrap_or_default();
+                    let _ = write_file_atomic_sync(
+                        &sessions_dir.join(format!("{}.json", sess.id)),
+                        &json,
+                    );
+                }
+                migrated = true;
+            }
+        }
+        if migrated {
+            // The legacy archive has been split; keep it around (like the KB
+            // migration) but under a name startup will never pick up again.
+            let _ = std::fs::rename(
+                legacy_sessions_file,
+                legacy_sessions_file.with_extension("json.migrated"),
+            );
+        }
+    }
+
+    if let Ok(raw) = std::fs::read_to_string(sessions_index_file) {
+        if let Ok(mut list) = serde_json::from_str::<Vec<SessionSummary>>(&raw) {
+            for (i, s) in list.iter_mut().enumerate() {
+                s.index = i; // `index` is derived from list position, never stored state
+            }
+            return list;
+        }
+    }
+
+    // Rebuild the index from per-session files (first run after migration, or a
+    // missing/corrupt index). Reads each session file once, transiently.
+    let mut summaries: Vec<SessionSummary> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(sessions_dir) {
+        let mut ids: Vec<u64> = entries
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name();
+                let name = name.to_str()?;
+                let id = name.strip_suffix(".json")?;
+                id.parse::<u64>().ok()
+            })
+            .collect();
+        ids.sort_unstable_by(|a, b| b.cmp(a)); // newest-first, matching legacy order
+        for id in ids {
+            if let Ok(raw) = std::fs::read_to_string(sessions_dir.join(format!("{id}.json"))) {
+                if let Ok(sess) = serde_json::from_str::<InterviewSession>(&raw) {
+                    summaries.push(SessionSummary {
+                        index: 0,
+                        id,
+                        name: sess.name.clone(),
+                        date: sess.date.clone(),
+                        role: sess.role.clone(),
+                        company: sess.company.clone(),
+                        qa_count: sess.qa.len(),
+                    });
+                }
+            }
+        }
+    }
+    if migrated || summaries.len() > MAX_SAVED_SESSIONS {
+        summaries.truncate(MAX_SAVED_SESSIONS);
+    }
+    if migrated {
+        if let Ok(json) = serde_json::to_string(&summaries) {
+            let _ = write_file_atomic_sync(sessions_index_file, &json);
+        }
+    }
+    summaries
 }
 
 fn find_electron_settings_path(app_data_root: &Path) -> Option<PathBuf> {
