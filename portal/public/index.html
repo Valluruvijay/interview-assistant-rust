@@ -5,715 +5,238 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Talently AI — Log In &amp; Sign Up</title>
 <style>
-  :root {
-    --bg: #070a10;
-    --bg2: #0d131f;
-    --card: #111927;
-    --border: #223047;
-    --text: #f1f5f9;
-    --muted: #94a3b8;
-    --accent: #10b981;
-    --accent-dim: rgba(16, 185, 129, 0.14);
-    --warn: #f59e0b;
-    --warn-dim: rgba(245, 158, 11, 0.14);
-    --danger: #ef4444;
-    --danger-dim: rgba(239, 68, 68, 0.14);
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    min-height: 100vh;
-    background:
-      radial-gradient(circle at 18% 12%, rgba(34, 211, 238, 0.11), transparent 38%),
-      radial-gradient(circle at 82% 88%, rgba(244, 63, 94, 0.10), transparent 36%),
-      var(--bg);
-    color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 24px 16px;
-  }
-  .shell {
-    width: 100%;
-    max-width: 460px;
-    background: rgba(17, 25, 39, 0.94);
-    border: 1px solid var(--border);
-    border-radius: 20px;
-    padding: 30px 26px;
-    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-  }
-  .brand {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    gap: 8px;
-  }
-  .logo-ring {
-    width: 64px;
-    height: 64px;
-    border-radius: 50%;
-    overflow: hidden;
-    background: #000;
-    border: 2px solid rgba(255, 255, 255, 0.18);
-    box-shadow: 0 8px 28px rgba(56, 189, 248, 0.22);
-  }
-  .logo-ring img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  h1 { font-size: 23px; font-weight: 800; letter-spacing: -0.02em; }
-  .subtitle { color: var(--muted); font-size: 13px; line-height: 1.45; max-width: 350px; }
-
-  .auth-tabs {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    background: var(--bg2);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 4px;
-    gap: 4px;
-  }
-  .auth-tab {
-    border: none;
-    background: transparent;
-    color: var(--muted);
-    font-weight: 700;
-    font-size: 13.5px;
-    padding: 9px 10px;
-    border-radius: 9px;
-    cursor: pointer;
-    transition: background 0.14s ease, color 0.14s ease;
-  }
-  .auth-tab.active {
-    background: var(--card);
-    color: var(--text);
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
-  }
-
-  .form { display: flex; flex-direction: column; gap: 11px; }
-  .field { display: flex; flex-direction: column; gap: 5px; }
-  .field label { font-size: 12px; font-weight: 600; color: #cbd5e1; }
-  .field input {
-    background: var(--bg2);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    color: var(--text);
-    font-size: 13.5px;
-    padding: 10px 12px;
-    outline: none;
-    transition: border-color 0.14s ease;
-  }
-  .field input:focus { border-color: var(--accent); }
-
-  .submit-btn {
-    width: 100%;
-    padding: 11px 16px;
-    border: none;
-    border-radius: 11px;
-    background: var(--accent);
-    color: #052e16;
-    font-weight: 800;
-    font-size: 14px;
-    cursor: pointer;
-    transition: filter 0.14s ease, transform 0.12s ease;
-  }
-  .submit-btn:hover { filter: brightness(1.06); transform: translateY(-1px); }
-  .submit-btn:disabled { opacity: 0.6; cursor: wait; transform: none; }
-
-  .msg-box {
-    display: none;
-    font-size: 12.5px;
-    line-height: 1.5;
-    padding: 10px 12px;
-    border-radius: 10px;
-    border: 1px solid transparent;
-  }
-  .msg-box.err { display: block; background: var(--danger-dim); border-color: rgba(239,68,68,0.45); color: #fecaca; }
-  .msg-box.warn { display: block; background: var(--warn-dim); border-color: rgba(245,158,11,0.45); color: #fde68a; }
-  .msg-box button {
-    display: inline-block;
-    margin-top: 6px;
-    background: transparent;
-    border: 1px solid currentColor;
-    color: inherit;
-    font-size: 12px;
-    font-weight: 700;
-    padding: 4px 10px;
-    border-radius: 7px;
-    cursor: pointer;
-  }
-
-  .divider {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    color: var(--muted);
-    font-size: 11.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-  .divider::before, .divider::after {
-    content: "";
-    flex: 1;
-    height: 1px;
-    background: var(--border);
-  }
-
-  .oauth-stack { display: flex; flex-direction: column; gap: 9px; }
-  .oauth-btn {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 11px 16px;
-    border-radius: 11px;
-    font-size: 13.5px;
-    font-weight: 700;
-    text-decoration: none;
-    cursor: pointer;
-    border: 1px solid transparent;
-    transition: transform 0.12s ease, opacity 0.15s ease;
-  }
-  .oauth-btn:hover { transform: translateY(-1px); }
-  .oauth-google { background: #ffffff; color: #0f172a; border-color: #e2e8f0; }
-  .oauth-github { background: #0f172a; color: #f8fafc; border-color: #334155; }
-  .oauth-btn.disabled { opacity: 0.6; }
-
-  .setup-banner {
-    background: var(--warn-dim);
-    border: 1px solid rgba(245, 158, 11, 0.4);
-    color: #fde68a;
-    border-radius: 12px;
-    padding: 10px 12px;
-    font-size: 12px;
-    line-height: 1.5;
-    display: none;
-  }
-  .setup-banner code { background: rgba(0, 0, 0, 0.35); padding: 1px 5px; border-radius: 4px; color: #fff; }
-
-  .user-card {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    background: var(--bg2);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 12px 14px;
-  }
-  .user-info { display: flex; align-items: center; gap: 11px; min-width: 0; }
-  .avatar {
-    width: 38px;
-    height: 38px;
-    border-radius: 50%;
-    object-fit: cover;
-    background: #1e293b;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 800;
-    color: #67e8f9;
-    flex-shrink: 0;
-  }
-  .user-name { font-size: 13.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .user-email { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .prov-pill {
-    display: inline-block;
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    padding: 2px 7px;
-    border-radius: 999px;
-    margin-top: 3px;
-    background: var(--accent-dim);
-    color: #6ee7b7;
-  }
-  .quota-pill {
-    background: rgba(56, 189, 248, 0.10);
-    border: 1px solid rgba(56, 189, 248, 0.30);
-    color: #e2e8f0;
-    border-radius: 12px;
-    padding: 12px 14px;
-    font-size: 12.5px;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-  .quota-pill.paid {
-    background: rgba(16, 185, 129, 0.12);
-    border-color: rgba(16, 185, 129, 0.40);
-  }
-  .quota-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .plan-tag {
-    font-size: 11px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: rgba(56, 189, 248, 0.18);
-    color: #7dd3fc;
-  }
-  .quota-pill.paid .plan-tag {
-    background: rgba(16, 185, 129, 0.22);
-    color: #6ee7b7;
-  }
-  .quota-rem { font-size: 14px; font-weight: 800; color: #f8fafc; font-variant-numeric: tabular-nums; }
-  .quota-meta { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
-  .signout-btn {
-    background: transparent;
-    border: 1px solid var(--border);
-    color: var(--muted);
-    padding: 6px 10px;
-    border-radius: 8px;
-    font-size: 12px;
-    cursor: pointer;
-  }
-  .signout-btn:hover { color: #f87171; border-color: rgba(239, 68, 68, 0.5); }
-
-  .dl-box {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding-top: 8px;
-    border-top: 1px solid var(--border);
-  }
-  .dl-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-size: 12.5px;
-    font-weight: 700;
-    color: #cbd5e1;
-  }
-  .ver-badge {
-    font-size: 11px;
-    font-weight: 700;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: rgba(56, 189, 248, 0.14);
-    color: #7dd3fc;
-  }
-  .dl-btn {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 11px 14px;
-    border-radius: 11px;
-    background: var(--bg2);
-    border: 1px solid var(--border);
-    color: var(--text);
-    text-decoration: none;
-    font-size: 13px;
-    font-weight: 700;
-    transition: border-color 0.14s ease, background 0.14s ease;
-  }
-  .dl-btn:hover { border-color: var(--accent); background: rgba(16, 185, 129, 0.08); }
-  .dl-btn.primary { background: var(--accent); color: #052e16; border-color: var(--accent); }
-  .dl-btn.primary:hover { filter: brightness(1.06); }
-  .dl-btn.unavail { opacity: 0.45; pointer-events: none; }
-  .dl-sub { font-size: 11px; font-weight: 500; opacity: 0.78; }
-
-  .tip { font-size: 11.5px; color: var(--muted); line-height: 1.5; text-align: center; }
-  .switch-link { text-align: center; font-size: 12px; color: var(--muted); }
-  .switch-link a { color: #6ee7b7; text-decoration: none; font-weight: 700; cursor: pointer; }
-  .switch-link a:hover { text-decoration: underline; }
-  .footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-size: 11.5px;
-    color: var(--muted);
-    padding-top: 8px;
-    border-top: 1px solid rgba(34, 48, 71, 0.6);
-  }
-  .footer a { color: #7dd3fc; text-decoration: none; font-weight: 600; }
-  .footer a:hover { text-decoration: underline; }
+:root{--bg:#f4f7fb;--s:#fff;--s2:#f8fafd;--bd:#e2e8f0;--bds:#cbd5e1;--tx:#0f172a;--tx2:#334155;--mu:#64748b;--p:#2563eb;--ph:#1d4ed8;--ps:#eaf2ff;--em:#059669;--ems:#ecfdf5;--am:#d97706;--ams:#fffbeb;--dg:#dc2626;--dgs:#fef2f2;--sh:0 24px 60px rgba(15,23,42,.10)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{min-height:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Arial,sans-serif;background:radial-gradient(circle at 12% 10%,rgba(37,99,235,.09),transparent 38%),radial-gradient(circle at 90% 90%,rgba(16,185,129,.09),transparent 36%),var(--bg);color:var(--tx);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px 16px;-webkit-font-smoothing:antialiased}
+.frame{width:100%;max-width:1020px;background:var(--s);border:1px solid var(--bd);border-radius:24px;box-shadow:var(--sh);overflow:hidden;display:grid;grid-template-columns:1.05fr 1fr;min-height:600px}
+.hero{position:relative;overflow:hidden;background:linear-gradient(145deg,#1e3a8a 0%,#2563eb 52%,#0f766e 100%);color:#fff;padding:34px 36px;display:flex;flex-direction:column;justify-content:space-between;gap:24px}
+.hero::before{content:"";position:absolute;width:360px;height:360px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.16),transparent 70%);top:-120px;right:-110px;pointer-events:none}
+.hero::after{content:"";position:absolute;width:280px;height:280px;border-radius:50%;background:radial-gradient(circle,rgba(16,185,129,.28),transparent 70%);bottom:-100px;left:-80px;pointer-events:none}
+.hbrand{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hb-left{display:flex;align-items:center;gap:11px;text-decoration:none;color:#fff}
+.lring{width:42px;height:42px;border-radius:13px;overflow:hidden;background:#0b1220;border:1.5px solid rgba(255,255,255,.28);box-shadow:0 8px 22px rgba(0,0,0,.22);flex-shrink:0}
+.lring img{width:100%;height:100%;object-fit:cover;display:block}
+.bname{font-size:18px;font-weight:800;letter-spacing:-.02em}
+.vpill{font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);backdrop-filter:blur(6px)}
+.hcopy{position:relative;z-index:1;display:flex;flex-direction:column;gap:14px}
+.hcopy h2{font-size:30px;line-height:1.18;font-weight:800;letter-spacing:-.03em}
+.hcopy p{font-size:14px;color:rgba(255,255,255,.88);line-height:1.55;max-width:390px}
+.feats{position:relative;z-index:1;display:flex;flex-direction:column;gap:10px}
+.feat{display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(8px);border-radius:13px;padding:10px 13px}
+.fic{width:34px;height:34px;border-radius:10px;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:15px}
+.ft{font-size:13px;font-weight:700}.fs{font-size:11.5px;color:rgba(255,255,255,.8)}
+.preview{position:relative;z-index:1;background:rgba(15,23,42,.36);border:1px solid rgba(255,255,255,.2);backdrop-filter:blur(10px);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.pv-top{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:700;color:#6ee7b7}
+.pv-q{font-size:12px;font-weight:700;color:#fff}
+.pv-a{font-size:11.5px;color:rgba(255,255,255,.84);line-height:1.45}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#34d399;margin-right:5px;box-shadow:0 0 8px #34d399}
+.pane{padding:26px 34px 20px;display:flex;flex-direction:column;justify-content:center;gap:12px;background:var(--s)}
+.phead{display:flex;flex-direction:column;gap:3px}
+.phead h1{font-size:24px;font-weight:800;letter-spacing:-.025em;color:var(--tx)}
+.phead p{font-size:13px;color:var(--mu)}
+.desk-note{display:none;background:var(--ps);border:1px solid #bfdbfe;color:#1e40af;border-radius:11px;padding:9px 12px;font-size:12px;font-weight:600;line-height:1.45}
+.setup-banner{display:none;background:var(--ams);border:1px solid #fde68a;color:#92400e;border-radius:11px;padding:9px 12px;font-size:12px;line-height:1.45}
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:#f1f5f9;border:1px solid var(--bd);border-radius:12px;padding:4px;gap:4px}
+.tab{border:none;background:transparent;color:var(--mu);font-weight:700;font-size:13.5px;padding:8px 10px;border-radius:9px;cursor:pointer;transition:all .15s}
+.tab.active{background:#fff;color:var(--tx);box-shadow:0 2px 8px rgba(15,23,42,.08)}
+.msg{display:none;font-size:12.5px;line-height:1.45;padding:9px 12px;border-radius:10px;border:1px solid transparent;font-weight:600}
+.msg.err{display:block;background:var(--dgs);border-color:#fecaca;color:#991b1b}
+.msg.warn{display:block;background:var(--ams);border-color:#fde68a;color:#92400e}
+.msg button{display:inline-block;margin-top:6px;background:#fff;border:1px solid currentColor;color:inherit;font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:7px;cursor:pointer}
+.form{display:flex;flex-direction:column;gap:9px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:12px;font-weight:700;color:var(--tx2)}
+.iwrap{position:relative;display:flex;align-items:center}
+.field input{width:100%;background:var(--s2);border:1px solid var(--bd);border-radius:11px;color:var(--tx);font-size:13.5px;padding:9px 12px;outline:none;transition:border-color .14s,box-shadow .14s,background .14s}
+.field input.has-eye{padding-right:40px}
+.field input:focus{border-color:var(--p);background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.eye{position:absolute;right:8px;border:none;background:transparent;color:var(--mu);width:28px;height:28px;border-radius:7px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.eye:hover{color:var(--tx);background:#e2e8f0}
+.eye svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.pw-meter{display:none;align-items:center;gap:8px;margin-top:2px}
+.pw-bar{flex:1;height:5px;border-radius:999px;background:#e2e8f0;overflow:hidden}
+.pw-fill{height:100%;width:0%;border-radius:999px;transition:width .2s,background .2s}
+.pw-lbl{font-size:11px;font-weight:700;color:var(--mu);min-width:44px;text-align:right}
+.match-hint{font-size:11px;font-weight:700;min-height:14px}
+.submit{width:100%;padding:10px 16px;border:none;border-radius:11px;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 8px 18px rgba(37,99,235,.24);transition:transform .12s,filter .14s}
+.submit:hover{filter:brightness(1.05);transform:translateY(-1px)}.submit:disabled{opacity:.6;cursor:wait;transform:none}
+.swlink{text-align:center;font-size:12px;color:var(--mu)}.swlink a{color:var(--p);font-weight:700;cursor:pointer;text-decoration:none}.swlink a:hover{text-decoration:underline}
+.div{display:flex;align-items:center;gap:10px;color:#94a3b8;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.div::before,.div::after{content:"";flex:1;height:1px;background:var(--bd)}
+.oauth-row{display:flex;flex-direction:column;gap:8px}
+.obtn{display:flex;align-items:center;justify-content:center;gap:9px;padding:10px 14px;border-radius:11px;font-size:13px;font-weight:700;text-decoration:none;cursor:pointer;border:1px solid var(--bd);transition:transform .12s,border-color .14s,background .14s}
+.obtn:hover{transform:translateY(-1px)}
+.ogoogle{background:#fff;color:var(--tx);border-color:var(--bds)}.ogoogle:hover{background:#f8fafc;border-color:#94a3b8}
+.ogithub{background:#0f172a;color:#fff;border-color:#0f172a}.ogithub:hover{background:#1e293b}
+.obtn.disabled{opacity:.5;pointer-events:none}
+.ucard{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--s2);border:1px solid var(--bd);border-radius:14px;padding:13px 14px}
+.uinfo{display:flex;align-items:center;gap:11px;min-width:0}
+.av{width:42px;height:42px;border-radius:50%;object-fit:cover;background:linear-gradient(135deg,#2563eb,#0ea5e9);display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;flex-shrink:0}
+.uname{font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.uemail{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ppill{display:inline-block;font-size:10px;font-weight:800;text-transform:uppercase;padding:2px 7px;border-radius:999px;margin-top:3px;background:var(--ps);color:var(--p)}
+.qcard{background:var(--ems);border:1px solid #a7f3d0;border-radius:13px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.qcard.free{background:var(--ps);border-color:#bfdbfe}
+.qtop{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ptag{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:999px;background:#fff;color:var(--em)}
+.qcard.free .ptag{color:var(--p)}
+.qrem{font-size:15px;font-weight:800;color:var(--tx);font-variant-numeric:tabular-nums}.qmeta{font-size:11.5px;color:var(--tx2)}
+.sout{background:#fff;border:1px solid var(--bds);color:var(--mu);padding:6px 11px;border-radius:9px;font-size:12px;font-weight:700;cursor:pointer}.sout:hover{color:var(--dg);border-color:#fecaca;background:var(--dgs)}
+.dlrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:9px;border-top:1px solid var(--bd)}
+.dlbtn{display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 10px;border-radius:10px;background:var(--s2);border:1px solid var(--bd);color:var(--tx);text-decoration:none;font-size:12px;font-weight:700;transition:all .14s}
+.dlbtn:hover{border-color:var(--p);background:var(--ps);color:var(--p)}
+.dlbtn.unavail{opacity:.45;pointer-events:none}
+.foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--mu);padding-top:6px;border-top:1px solid var(--bd)}
+.foot a{color:var(--tx2);text-decoration:none;font-weight:600}.foot a:hover{color:var(--p);text-decoration:underline}
+@media(max-width:860px){.frame{grid-template-columns:1fr;max-width:480px}.hero{padding:22px 22px 20px;gap:14px}.hcopy h2{font-size:22px}.feats,.preview{display:none}.pane{padding:22px 22px 18px}}
 </style>
 </head>
 <body>
-  <div class="shell">
-    <div class="brand">
-      <div class="logo-ring"><img src="/assets/talently-logo.png" alt="Talently AI"></div>
-      <h1>Talently AI</h1>
-      <p class="subtitle">10 free minutes every day. Log in if you already have an account, or sign up in seconds.</p>
+<div class="frame">
+  <aside class="hero">
+    <div class="hbrand">
+      <a class="hb-left" href="/">
+        <div class="lring"><img src="/assets/talently-logo.png" alt="Talently AI"></div>
+        <span class="bname">Talently AI</span>
+      </a>
+      <span class="vpill" id="verBadge">v2.0.2</span>
     </div>
+    <div class="hcopy">
+      <h2>Ace every live interview with calm, smart answers.</h2>
+      <p>Real-time audio listening, resume-grounded RAG coaching, and automatic silent sync between this dashboard and your desktop app.</p>
+    </div>
+    <div class="feats">
+      <div class="feat"><div class="fic">⚡</div><div><div class="ft">10 Free Minutes Every Day</div><div class="fs">Resets daily · no credit card required</div></div></div>
+      <div class="feat"><div class="fic">📄</div><div><div class="ft">Resume-Grounded RAG</div><div class="fs">Up to 5 resumes &amp; 10 study notes indexed locally</div></div></div>
+      <div class="feat"><div class="fic">🛡</div><div><div class="ft">Screen-Share Safe Overlay</div><div class="fs">Always protected on Zoom, Meet &amp; Teams</div></div></div>
+    </div>
+    <div class="preview">
+      <div class="pv-top"><span><span class="dot"></span>Live Copilot Preview</span><span>Resume Matched</span></div>
+      <div class="pv-q">“How do you handle API rate limits at scale?”</div>
+      <div class="pv-a">Highlight your token-bucket limiter, Redis caching layer, and exponential backoff with jitter.</div>
+    </div>
+  </aside>
 
+  <main class="pane">
+    <div class="phead">
+      <h1 id="authHeading">Welcome back</h1>
+      <p id="authSub">Log in to access your dashboard, files &amp; desktop app.</p>
+    </div>
+    <div id="deskNote" class="desk-note">🔗 Desktop sign-in requested — you’ll return to the Talently AI app automatically after signing in.</div>
     <div id="setupBanner" class="setup-banner"></div>
 
-    <!-- Logged Out View -->
-    <div id="authArea" style="display:flex; flex-direction:column; gap:14px;">
-      <div class="auth-tabs" role="tablist">
-        <button type="button" class="auth-tab active" id="tabLogin" onclick="setAuthMode('login')">Log In</button>
-        <button type="button" class="auth-tab" id="tabSignup" onclick="setAuthMode('signup')">Sign Up</button>
+    <div id="authArea" style="display:flex;flex-direction:column;gap:11px">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" id="tabLogin" onclick="setAuthMode('login')">Log In</button>
+        <button type="button" class="tab" id="tabSignup" onclick="setAuthMode('signup')">Sign Up</button>
       </div>
+      <div id="authMsg" class="msg"></div>
 
-      <div id="authMsg" class="msg-box"></div>
-
-      <!-- Log In Form -->
       <form id="loginForm" class="form" onsubmit="submitLogin(event)">
         <div class="field">
-          <label for="loginEmail">Email</label>
+          <label for="loginEmail">Email address</label>
           <input type="email" id="loginEmail" required autocomplete="email" placeholder="you@example.com">
         </div>
         <div class="field">
           <label for="loginPassword">Password</label>
-          <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="Enter your password">
+          <div class="iwrap">
+            <input type="password" id="loginPassword" class="has-eye" required autocomplete="current-password" placeholder="Enter your password">
+            <button type="button" class="eye" aria-label="Show password" onclick="togglePw('loginPassword',this)"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+          </div>
         </div>
-        <button type="submit" class="submit-btn" id="loginSubmitBtn">Log In</button>
-        <div class="switch-link">New here? <a onclick="setAuthMode('signup', document.getElementById('loginEmail').value)">Create an account (Sign Up)</a></div>
+        <button type="submit" class="submit" id="loginSubmitBtn">Log In →</button>
+        <div class="swlink">New here? <a onclick="setAuthMode('signup',document.getElementById('loginEmail').value)">Create a free account</a></div>
       </form>
 
-      <!-- Sign Up Form -->
-      <form id="signupForm" class="form" style="display:none;" onsubmit="submitSignup(event)">
+      <form id="signupForm" class="form" style="display:none" onsubmit="submitSignup(event)">
         <div class="field">
-          <label for="signupName">Full Name</label>
+          <label for="signupName">Full name</label>
           <input type="text" id="signupName" autocomplete="name" placeholder="Your name">
         </div>
         <div class="field">
-          <label for="signupEmail">Email</label>
+          <label for="signupEmail">Email address</label>
           <input type="email" id="signupEmail" required autocomplete="email" placeholder="you@example.com">
         </div>
         <div class="field">
           <label for="signupPassword">Password</label>
-          <input type="password" id="signupPassword" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
+          <div class="iwrap">
+            <input type="password" id="signupPassword" class="has-eye" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters" oninput="updatePwStrength()">
+            <button type="button" class="eye" aria-label="Show password" onclick="togglePw('signupPassword',this)"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+          </div>
+          <div class="pw-meter" id="pwMeter"><div class="pw-bar"><div class="pw-fill" id="pwFill"></div></div><span class="pw-lbl" id="pwLbl">Weak</span></div>
         </div>
         <div class="field">
-          <label for="signupConfirm">Confirm Password</label>
-          <input type="password" id="signupConfirm" required minlength="8" autocomplete="new-password" placeholder="Re-enter password">
+          <label for="signupConfirm">Confirm password</label>
+          <div class="iwrap">
+            <input type="password" id="signupConfirm" class="has-eye" required minlength="8" autocomplete="new-password" placeholder="Re-enter password" oninput="updatePwMatch()">
+            <button type="button" class="eye" aria-label="Show password" onclick="togglePw('signupConfirm',this)"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+          </div>
+          <div class="match-hint" id="matchHint"></div>
         </div>
-        <button type="submit" class="submit-btn" id="signupSubmitBtn">Create Free Account</button>
-        <div class="switch-link">Already registered? <a onclick="setAuthMode('login', document.getElementById('signupEmail').value)">Log In instead</a></div>
+        <button type="submit" class="submit" id="signupSubmitBtn">Create Free Account →</button>
+        <div class="swlink">Already registered? <a onclick="setAuthMode('login',document.getElementById('signupEmail').value)">Log in instead</a></div>
       </form>
 
-      <div class="divider">or continue with</div>
-
-      <div class="oauth-stack">
-        <a class="oauth-btn oauth-google" id="googleBtn" href="/auth/google?flow=web&amp;next=/">
-          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="#4285F4" d="M23.49 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.82z"/>
-            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.13 0-5.78-2.11-6.73-4.96H1.27v3.11A12 12 0 0 0 12 24z"/>
-            <path fill="#FBBC05" d="M5.27 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.37-2.28V6.61H1.27A12 12 0 0 0 0 12c0 1.94.46 3.77 1.27 5.39l4-3.11z"/>
-            <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.61l4 3.11C6.22 6.87 8.87 4.76 12 4.76z"/>
-          </svg>
-          Continue with Google (Gmail)
+      <div class="div">or continue with</div>
+      <div class="oauth-row">
+        <a class="obtn ogoogle" id="googleBtn" href="/auth/google?flow=web&amp;next=/dashboard">
+          <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.13 0-5.78-2.11-6.73-4.96H1.27v3.11A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.27 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.37-2.28V6.61H1.27A12 12 0 0 0 0 12c0 1.94.46 3.77 1.27 5.39l4-3.11z"/><path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.61l4 3.11C6.22 6.87 8.87 4.76 12 4.76z"/></svg>
+          <span>Continue with Google (Gmail)</span>
         </a>
-        <a class="oauth-btn oauth-github" id="githubBtn" href="/auth/github?flow=web&amp;next=/">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/>
-          </svg>
-          Continue with GitHub
+        <a class="obtn ogithub" id="githubBtn" href="/auth/github?flow=web&amp;next=/dashboard">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
+          <span>Continue with GitHub</span>
         </a>
       </div>
     </div>
 
-    <!-- Logged In View -->
-    <div id="userSection" style="display:none; flex-direction:column; gap:12px;">
-      <div class="user-card">
-        <div class="user-info">
-          <div id="userAvatarWrap" class="avatar">U</div>
-          <div style="min-width:0;">
-            <div class="user-name" id="userName">Customer</div>
-            <div class="user-email" id="userEmail">user@example.com</div>
-            <span class="prov-pill" id="userProvider">Email</span>
+    <div id="userSection" style="display:none;flex-direction:column;gap:12px">
+      <div class="ucard">
+        <div class="uinfo">
+          <div id="userAvatarWrap" class="av">U</div>
+          <div style="min-width:0">
+            <div class="uname" id="userName">Customer</div>
+            <div class="uemail" id="userEmail">user@example.com</div>
+            <span class="ppill" id="userProvider">Email</span>
           </div>
         </div>
-        <button class="signout-btn" id="signOutBtn">Sign Out</button>
+        <button class="sout" id="signOutBtn" type="button">Sign Out</button>
       </div>
-      <div class="quota-pill" id="quotaPill">
-        <div class="quota-top">
-          <span class="plan-tag" id="planTag">Free Plan</span>
-          <span class="quota-rem" id="planRem">10:00 left today</span>
-        </div>
-        <div class="quota-meta" id="planMeta">10 free minutes every day · resets 00:00 UTC</div>
+      <div class="qcard free" id="quotaPill">
+        <div class="qtop"><span class="ptag" id="planTag">Free Plan</span><span class="qrem" id="planRem">10:00 left today</span></div>
+        <div class="qmeta" id="planMeta">10 free minutes every day · resets 00:00 UTC</div>
       </div>
-      <a class="dl-btn primary" href="/dashboard" style="justify-content:center;">
-        <span>Open My Dashboard &amp; Cloud Vault (0–10 Files) →</span>
-      </a>
+      <a class="submit" href="/dashboard" style="text-align:center;text-decoration:none;display:block">Open My Dashboard →</a>
     </div>
 
-    <!-- Download Section (tracked in Admin Dashboard) -->
-    <div class="dl-box" id="downloadBox">
-      <div class="dl-head">
-        <span>Download Desktop App</span>
-        <span class="ver-badge" id="verBadge">v2.0.0</span>
-      </div>
-      <a class="dl-btn primary" id="dlWinExe" href="/api/download/windows-exe">
-        <span>🪟 Windows Installation</span>
-        <span class="dl-sub">64-bit (.exe)</span>
-      </a>
-      <a class="dl-btn" id="dlMacDmg" href="/api/download/mac-dmg">
-        <span>🍎 macOS Universal (.dmg)</span>
-        <span class="dl-sub">Apple Silicon &amp; Intel</span>
-      </a>
-      <p class="tip">First install tip: On Windows click <strong>More info → Run anyway</strong>. On macOS right-click → <strong>Open</strong>.</p>
+    <div class="dlrow">
+      <a class="dlbtn" id="dlWinExe" href="/api/download/windows-exe">🪟 Windows App (.exe)</a>
+      <a class="dlbtn" id="dlMacDmg" href="/api/download/mac-dmg">🍎 macOS App (.dmg)</a>
     </div>
 
-    <div class="footer">
-      <span>10 min/day free · resets daily</span>
-      <a href="/admin">Admin Dashboard →</a>
+    <div class="foot">
+      <span style="display:flex;gap:12px"><a href="/privacy">Privacy</a><a href="/terms">Terms</a></span>
+      <a href="/admin">Admin →</a>
     </div>
-  </div>
+  </main>
+</div>
 
 <script>
-const qs = new URLSearchParams(window.location.search);
-const isDesktopFlow = qs.get('flow') === 'desktop' && Boolean(qs.get('desktop_port'));
-const desktopPort = qs.get('desktop_port') || '';
-const desktopState = qs.get('desktop_state') || '';
-
-function setMsg(type, html) {
-  const box = document.getElementById('authMsg');
-  box.className = 'msg-box' + (type ? ' ' + type : '');
-  box.innerHTML = html || '';
-}
-
-function setAuthMode(mode, prefillEmail) {
-  const isSignup = mode === 'signup';
-  document.getElementById('tabLogin').classList.toggle('active', !isSignup);
-  document.getElementById('tabSignup').classList.toggle('active', isSignup);
-  document.getElementById('loginForm').style.display = isSignup ? 'none' : 'flex';
-  document.getElementById('signupForm').style.display = isSignup ? 'flex' : 'none';
-  setMsg('', '');
-  if (prefillEmail) {
-    document.getElementById(isSignup ? 'signupEmail' : 'loginEmail').value = prefillEmail;
-  }
-  const targetPath = isSignup ? '/signup' : '/login';
-  if (window.location.pathname !== targetPath && window.history && window.history.replaceState) {
-    window.history.replaceState(null, '', targetPath + window.location.search);
-  }
-}
-
-function fmtClock(totalSecs) {
-  const sec = Math.max(0, Math.floor(Number(totalSecs) || 0));
-  const h = Math.floor(sec / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  const s = sec % 60;
-  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
-function fmtDurationLong(totalSecs) {
-  const sec = Math.max(0, Math.round(Number(totalSecs) || 0));
-  const h = Math.floor(sec / 3600);
-  const m = Math.round((sec % 3600) / 60);
-  if (h > 0 && m > 0) return `${h}h ${m}m`;
-  if (h > 0) return `${h}h`;
-  return `${m}m`;
-}
-
-function renderPlanCard(q) {
-  const card = document.getElementById('quotaPill');
-  const tag = document.getElementById('planTag');
-  const remEl = document.getElementById('planRem');
-  const metaEl = document.getElementById('planMeta');
-  if (!card || !tag || !remEl || !metaEl) return;
-  if (!q) {
-    card.classList.remove('paid');
-    tag.textContent = 'Free Plan';
-    remEl.textContent = '10:00 left today';
-    metaEl.textContent = '10 free minutes every day · resets 00:00 UTC';
-    return;
-  }
-  if (q.unlimited || q.planId === 'admin') {
-    card.classList.add('paid');
-    tag.textContent = 'Admin Plan';
-    remEl.textContent = '∞ Unlimited';
-    metaEl.textContent = 'Full access · no countdown limit';
-    return;
-  }
-  const rem = Math.max(0, Number(q.remainingSeconds ?? q.limitSeconds ?? 600));
-  const used = Math.max(0, Number(q.usedSeconds || 0));
-  if (q.isPaid) {
-    const purchased = Number(q.purchasedSeconds || q.limitSeconds || 0);
-    const boughtDate = q.purchasedAt ? new Date(q.purchasedAt).toLocaleDateString() : '';
-    card.classList.add('paid');
-    tag.textContent = `${q.planName || 'Paid'} Plan`;
-    remEl.textContent = rem <= 0 ? '00:00 left' : `${fmtClock(rem)} left`;
-    metaEl.textContent = `${fmtDurationLong(purchased)} purchased · ${fmtClock(used)} used · never expires${boughtDate ? ' · Purchased ' + boughtDate : ''}`;
-    return;
-  }
-  const limMin = Math.round(Number(q.limitSeconds || 600) / 60);
-  card.classList.remove('paid');
-  tag.textContent = 'Free Plan';
-  remEl.textContent = rem <= 0 ? `00:00 left today` : `${fmtClock(rem)} left today`;
-  metaEl.textContent = `${limMin} free min/day · ${fmtClock(used)} used today · resets 00:00 UTC`;
-}
-
-async function submitLogin(e) {
-  e.preventDefault();
-  const btn = document.getElementById('loginSubmitBtn');
-  const email = document.getElementById('loginEmail').value.trim();
-  const password = document.getElementById('loginPassword').value;
-  btn.disabled = true;
-  btn.textContent = 'Logging in…';
-  setMsg('', '');
-  try {
-    const res = await fetch('/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email,
-        password,
-        flow: isDesktopFlow ? 'desktop' : 'web',
-        desktop_port: desktopPort,
-        desktop_state: desktopState
-      })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      if (data.code === 'USER_NOT_FOUND') {
-        setMsg('warn', `${escHtml(data.error)}<br><button type="button" onclick="setAuthMode('signup', '${escAttr(email)}')">Sign Up with this email →</button>`);
-      } else {
-        setMsg('err', escHtml(data.error || 'Login failed. Please try again.'));
-      }
-      return;
-    }
-    if (data.redirectUrl) {
-      window.location.href = data.redirectUrl;
-      return;
-    }
-    window.location.href = '/dashboard';
-  } catch {
-    setMsg('err', 'Network error. Please try again.');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Log In';
-  }
-}
-
-async function submitSignup(e) {
-  e.preventDefault();
-  const btn = document.getElementById('signupSubmitBtn');
-  const name = document.getElementById('signupName').value.trim();
-  const email = document.getElementById('signupEmail').value.trim();
-  const password = document.getElementById('signupPassword').value;
-  const confirm = document.getElementById('signupConfirm').value;
-  if (password !== confirm) {
-    setMsg('err', 'Passwords do not match.');
-    return;
-  }
-  btn.disabled = true;
-  btn.textContent = 'Creating account…';
-  setMsg('', '');
-  try {
-    const res = await fetch('/auth/signup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name,
-        email,
-        password,
-        flow: isDesktopFlow ? 'desktop' : 'web',
-        desktop_port: desktopPort,
-        desktop_state: desktopState
-      })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      if (data.code === 'EMAIL_EXISTS') {
-        setMsg('warn', `${escHtml(data.error)}<br><button type="button" onclick="setAuthMode('login', '${escAttr(email)}')">Log In with this email →</button>`);
-      } else {
-        setMsg('err', escHtml(data.error || 'Sign up failed. Please try again.'));
-      }
-      return;
-    }
-    if (data.redirectUrl) {
-      window.location.href = data.redirectUrl;
-      return;
-    }
-    window.location.href = '/dashboard';
-  } catch {
-    setMsg('err', 'Network error. Please try again.');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Create Free Account';
-  }
-}
-
-function escHtml(s) {
-  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-function escAttr(s) {
-  return String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-}
-
-async function loadStatus() {
-  if (isDesktopFlow) {
-    const suffix = `?flow=desktop&desktop_port=${encodeURIComponent(desktopPort)}&desktop_state=${encodeURIComponent(desktopState)}`;
-    document.getElementById('googleBtn').href = '/auth/google' + suffix;
-    document.getElementById('githubBtn').href = '/auth/github' + suffix;
-  }
-  if (window.location.pathname === '/signup') {
-    setAuthMode('signup');
-  }
-
-  try {
-    const res = await fetch('/auth/status');
-    const st = await res.json();
-    if (st.appConfig && st.appConfig.latestVersion) {
-      document.getElementById('verBadge').textContent = 'v' + st.appConfig.latestVersion;
-    }
-
-    const missing = [];
-    if (!st.googleConfigured) {
-      missing.push('Google');
-      document.getElementById('googleBtn').classList.add('disabled');
-    }
-    if (!st.githubConfigured) {
-      missing.push('GitHub');
-      document.getElementById('githubBtn').classList.add('disabled');
-    }
-    if (missing.length && !st.user) {
-      const b = document.getElementById('setupBanner');
-      b.style.display = 'block';
-      b.innerHTML = 'OAuth not configured for: ' + missing.join(' &amp; ') + '. Use Email / Password above or add OAuth secrets.';
-    }
-
-    if (st.installers) {
-      if (!st.installers.windowsExeAvailable) document.getElementById('dlWinExe').classList.add('unavail');
-      if (!st.installers.macDmgAvailable) {
-        const el = document.getElementById('dlMacDmg');
-        el.classList.add('unavail');
-        el.querySelector('.dl-sub').textContent = 'Coming soon';
-      }
-    }
-
-    if (st.user && !isDesktopFlow) {
-      document.getElementById('authArea').style.display = 'none';
-      document.getElementById('userSection').style.display = 'flex';
-      document.getElementById('userName').textContent = st.user.name || 'Customer';
-      document.getElementById('userEmail').textContent = st.user.email || '';
-      document.getElementById('userProvider').textContent =
-        st.user.provider === 'google' ? 'Gmail / Google' : (st.user.provider === 'email' ? 'Email / Password' : 'GitHub');
-      renderPlanCard(st.quota);
-      if (st.user.avatarUrl) {
-        const img = document.createElement('img');
-        img.src = st.user.avatarUrl;
-        img.className = 'avatar';
-        img.alt = '';
-        document.getElementById('userAvatarWrap').replaceWith(img);
-      } else {
-        document.getElementById('userAvatarWrap').textContent = (st.user.name || st.user.email || 'U')[0].toUpperCase();
-      }
-    }
-  } catch (e) {
-    console.error(e);
-  }
-}
-
-document.getElementById('signOutBtn').addEventListener('click', async () => {
-  await fetch('/auth/logout', { method: 'POST' });
-  window.location.reload();
-});
-
+const qs=new URLSearchParams(location.search),isDesktopFlow=qs.get('flow')==='desktop'&&Boolean(qs.get('desktop_port')),desktopPort=qs.get('desktop_port')||'',desktopState=qs.get('desktop_state')||'';
+const escHtml=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const escAttr=s=>String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+function setMsg(t,h){const b=document.getElementById('authMsg');b.className='msg'+(t?' '+t:'');b.innerHTML=h||'';}
+function togglePw(id,btn){const el=document.getElementById(id),show=el.type==='password';el.type=show?'text':'password';btn.setAttribute('aria-label',show?'Hide password':'Show password');btn.innerHTML=show?'<svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.86 21.86 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.86 21.86 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>':'<svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';}
+function updatePwStrength(){const v=document.getElementById('signupPassword').value,m=document.getElementById('pwMeter'),f=document.getElementById('pwFill'),l=document.getElementById('pwLbl');if(!v){m.style.display='none';updatePwMatch();return;}m.style.display='flex';let sc=0;if(v.length>=8)sc++;if(/[A-Z]/.test(v)&&/[a-z]/.test(v))sc++;if(/\d/.test(v))sc++;if(/[^A-Za-z0-9]/.test(v))sc++;const map=[{p:'22%',c:'#ef4444',t:'Weak'},{p:'45%',c:'#f59e0b',t:'Fair'},{p:'72%',c:'#2563eb',t:'Good'},{p:'100%',c:'#10b981',t:'Strong'}][Math.max(0,sc-1)];f.style.width=map.p;f.style.background=map.c;l.textContent=map.t;l.style.color=map.c;updatePwMatch();}
+function updatePwMatch(){const p1=document.getElementById('signupPassword').value,p2=document.getElementById('signupConfirm').value,h=document.getElementById('matchHint');if(!p2){h.textContent='';return;}if(p1===p2){h.textContent='✓ Passwords match';h.style.color='#059669';}else{h.textContent='⚠ Passwords do not match';h.style.color='#dc2626';}}
+function setAuthMode(mode,prefillEmail){const isSignup=mode==='signup';document.getElementById('tabLogin').classList.toggle('active',!isSignup);document.getElementById('tabSignup').classList.toggle('active',isSignup);document.getElementById('loginForm').style.display=isSignup?'none':'flex';document.getElementById('signupForm').style.display=isSignup?'flex':'none';document.getElementById('authHeading').textContent=isSignup?'Create your free account':'Welcome back';document.getElementById('authSub').textContent=isSignup?'Get 10 free live minutes every day — no card required.':'Log in to access your dashboard, files & desktop app.';setMsg('','');if(prefillEmail)document.getElementById(isSignup?'signupEmail':'loginEmail').value=prefillEmail;const tp=isSignup?'/signup':'/login';if(location.pathname!==tp&&history.replaceState)history.replaceState(null,'',tp+location.search);setTimeout(()=>document.getElementById(isSignup?'signupName':'loginEmail')?.focus(),40);}
+function fmtClock(t){const sec=Math.max(0,Math.floor(Number(t)||0)),h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60),s=sec%60;return h>0?h+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'):String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');}
+function fmtDur(t){const sec=Math.max(0,Math.round(Number(t)||0)),h=Math.floor(sec/3600),m=Math.round((sec%3600)/60);return h>0&&m>0?h+'h '+m+'m':h>0?h+'h':m+'m';}
+function renderPlan(q){const c=document.getElementById('quotaPill'),tag=document.getElementById('planTag'),remEl=document.getElementById('planRem'),meta=document.getElementById('planMeta');if(!q){c.classList.add('free');tag.textContent='Free Plan';remEl.textContent='10:00 left today';meta.textContent='10 free minutes every day · resets 00:00 UTC';return;}if(q.unlimited||q.planId==='admin'){c.classList.remove('free');tag.textContent='Admin Plan';remEl.textContent='∞ Unlimited';meta.textContent='Full access · no countdown limit';return;}const rem=Math.max(0,Number(q.remainingSeconds??q.limitSeconds??600)),used=Math.max(0,Number(q.usedSeconds||0));if(q.isPaid){c.classList.remove('free');tag.textContent=(q.planName||'Paid')+' Plan';remEl.textContent=fmtClock(rem)+' left';meta.textContent=fmtDur(q.purchasedSeconds||q.limitSeconds||0)+' purchased · '+fmtClock(used)+' used · never expires';return;}c.classList.add('free');tag.textContent='Free Plan';remEl.textContent=fmtClock(rem)+' left today';meta.textContent=Math.round(Number(q.limitSeconds||600)/60)+' free min/day · '+fmtClock(used)+' used today · resets 00:00 UTC';}
+async function submitLogin(e){e.preventDefault();const btn=document.getElementById('loginSubmitBtn'),email=document.getElementById('loginEmail').value.trim(),password=document.getElementById('loginPassword').value;btn.disabled=true;btn.textContent='Logging in…';setMsg('','');try{const r=await fetch('/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,flow:isDesktopFlow?'desktop':'web',desktop_port:desktopPort,desktop_state:desktopState})}),d=await r.json().catch(()=>({}));if(!r.ok){if(d.code==='USER_NOT_FOUND')setMsg('warn',escHtml(d.error)+'<br><button type="button" onclick="setAuthMode(\'signup\',\''+escAttr(email)+'\')">Sign Up with this email →</button>');else setMsg('err',escHtml(d.error||'Login failed. Please try again.'));return;}location.href=d.redirectUrl||'/dashboard';}catch{setMsg('err','Network error. Please try again.');}finally{btn.disabled=false;btn.textContent='Log In →';}}
+async function submitSignup(e){e.preventDefault();const btn=document.getElementById('signupSubmitBtn'),name=document.getElementById('signupName').value.trim(),email=document.getElementById('signupEmail').value.trim(),password=document.getElementById('signupPassword').value,confirm=document.getElementById('signupConfirm').value;if(password!==confirm){setMsg('err','Passwords do not match.');return;}btn.disabled=true;btn.textContent='Creating account…';setMsg('','');try{const r=await fetch('/auth/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,email,password,flow:isDesktopFlow?'desktop':'web',desktop_port:desktopPort,desktop_state:desktopState})}),d=await r.json().catch(()=>({}));if(!r.ok){if(d.code==='EMAIL_EXISTS')setMsg('warn',escHtml(d.error)+'<br><button type="button" onclick="setAuthMode(\'login\',\''+escAttr(email)+'\')">Log In with this email →</button>');else setMsg('err',escHtml(d.error||'Sign up failed. Please try again.'));return;}location.href=d.redirectUrl||'/dashboard';}catch{setMsg('err','Network error. Please try again.');}finally{btn.disabled=false;btn.textContent='Create Free Account →';}}
+async function loadStatus(){if(isDesktopFlow){document.getElementById('deskNote').style.display='block';const sf='?flow=desktop&desktop_port='+encodeURIComponent(desktopPort)+'&desktop_state='+encodeURIComponent(desktopState);document.getElementById('googleBtn').href='/auth/google'+sf;document.getElementById('githubBtn').href='/auth/github'+sf;}if(location.pathname==='/signup')setAuthMode('signup');try{const st=await(await fetch('/auth/status')).json();if(st.appConfig&&st.appConfig.latestVersion)document.getElementById('verBadge').textContent='v'+st.appConfig.latestVersion;const miss=[];if(!st.googleConfigured){miss.push('Google');document.getElementById('googleBtn').classList.add('disabled');}if(!st.githubConfigured){miss.push('GitHub');document.getElementById('githubBtn').classList.add('disabled');}if(miss.length&&!st.user){const b=document.getElementById('setupBanner');b.style.display='block';b.textContent='OAuth not configured for: '+miss.join(' & ')+'. Use Email / Password below.';}if(st.installers){if(!st.installers.windowsExeAvailable)document.getElementById('dlWinExe').classList.add('unavail');if(!st.installers.macDmgAvailable)document.getElementById('dlMacDmg').classList.add('unavail');}if(st.user&&!isDesktopFlow){document.getElementById('authHeading').textContent='You’re signed in';document.getElementById('authSub').textContent='Open your dashboard or download the desktop app below.';document.getElementById('authArea').style.display='none';document.getElementById('userSection').style.display='flex';document.getElementById('userName').textContent=st.user.name||'Customer';document.getElementById('userEmail').textContent=st.user.email||'';document.getElementById('userProvider').textContent=st.user.provider==='google'?'Gmail / Google':st.user.provider==='email'?'Email / Password':'GitHub';renderPlan(st.quota);if(st.user.avatarUrl){const img=document.createElement('img');img.src=st.user.avatarUrl;img.className='av';img.alt='';document.getElementById('userAvatarWrap').replaceWith(img);}else document.getElementById('userAvatarWrap').textContent=(st.user.name||st.user.email||'U')[0].toUpperCase();}}catch(e){console.error(e);}}
+document.getElementById('signOutBtn').addEventListener('click',async()=>{await fetch('/auth/logout',{method:'POST'});location.reload();});
 loadStatus();
 </script>
 </body>
