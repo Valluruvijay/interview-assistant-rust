@@ -1226,6 +1226,9 @@ export function createWorkerHandler(deps = {}) {
            <p><strong>Availability &amp; Termination:</strong> We may update features, supported AI models, or pause accounts that abuse the service. Contact <a href="mailto:v.vijay4006@gmail.com" style="color:#6ee7b7;">v.vijay4006@gmail.com</a> with questions.</p>`
         ));
       }
+      if (method === 'GET' && pathname === '/favicon.ico') {
+        return env.ASSETS.fetch(new Request(new URL('/assets/talently-logo.png', url.origin), request));
+      }
       if (method === 'GET' && pathname.startsWith('/assets/')) {
         return env.ASSETS.fetch(request);
       }

@@ -555,7 +555,7 @@ function createPortalServer(options = {}) {
            <p><strong>Availability &amp; Termination:</strong> We may update features, supported AI models, or pause accounts that abuse the service. Contact <a href="mailto:v.vijay4006@gmail.com" style="color:#6ee7b7;">v.vijay4006@gmail.com</a> with questions.</p>`
         ));
       }
-      if (method === 'GET' && pathname === '/assets/talently-logo.png') {
+      if (method === 'GET' && (pathname === '/favicon.ico' || pathname === '/assets/talently-logo.png')) {
         return serveStatic(res, path.join(PUBLIC_DIR, 'assets', 'talently-logo.png'), 'image/png');
       }
 
