@@ -188,17 +188,26 @@ pub fn set_keep_awake(active: bool) {
     }
 }
 
-fn finalize_captured_rgb(
+/// Staged screenshots are downscaled to this width before JPEG encoding.
+const STAGED_SHOT_WIDTH: u32 = 1024;
+
+fn staged_target_dims(w: u32, h: u32) -> (u32, u32) {
+    let w = w.max(1);
+    let h = h.max(1);
+    let target_h = ((h as f64 / w as f64) * STAGED_SHOT_WIDTH as f64)
+        .round()
+        .max(1.0) as u32;
+    (STAGED_SHOT_WIDTH, target_h)
+}
+
+/// JPEG-encodes an ALREADY-DOWNSCALED frame and stages it on disk.
+/// Callers must downscale full-resolution captures BEFORE converting to RGB so the
+/// full-res buffer never coexists with both an RGB copy and a resized copy in RAM.
+fn stage_downscaled_jpeg(
     screenshots_dir: &Path,
     shot_id: u64,
-    img: RgbImage,
+    resized: RgbImage,
 ) -> Result<StagedScreenshot, String> {
-    let w = img.width().max(1);
-    let h = img.height().max(1);
-    let target_w = 1024u32;
-    let target_h = ((h as f64 / w as f64) * 1024.0).round().max(1.0) as u32;
-    let resized = image::imageops::resize(&img, target_w, target_h, FilterType::Triangle);
-
     let mut jpeg_bytes = Vec::with_capacity(96 * 1024);
     resized
         .write_to(&mut Cursor::new(&mut jpeg_bytes), ImageFormat::Jpeg)
@@ -305,15 +314,25 @@ pub fn capture_screen_to_jpeg(screenshots_dir: &Path, shot_id: u64) -> Result<St
         };
         let _ = (x, y);
 
-        let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
-        for px in bgra.chunks_exact(4) {
-            rgb.push(px[2]);
-            rgb.push(px[1]);
-            rgb.push(px[0]);
+        // Downscale FIRST (on the BGRA frame as RGBA), then convert to RGB: peak
+        // capture RAM stays ~4 bytes/px (BGRA) + a ~2 MB resized frame instead of
+        // holding BGRA + full-res RGB + resized (~9 bytes/px) simultaneously,
+        // e.g. ~35 MB instead of ~60 MB transient on a 4K monitor.
+        let src = image::RgbaImage::from_raw(w, h, bgra)
+            .ok_or_else(|| "Failed to build RGBA image buffer".to_string())?;
+        let (target_w, target_h) = staged_target_dims(w, h);
+        let small = image::imageops::resize(&src, target_w, target_h, FilterType::Triangle);
+        drop(src);
+        let mut rgb = Vec::with_capacity((target_w as usize) * (target_h as usize) * 3);
+        for px in small.pixels() {
+            let [b, g, r, _a] = px.0;
+            rgb.push(r);
+            rgb.push(g);
+            rgb.push(b);
         }
-        let img = RgbImage::from_raw(w, h, rgb)
+        let img = RgbImage::from_raw(target_w, target_h, rgb)
             .ok_or_else(|| "Failed to build RGB image buffer".to_string())?;
-        finalize_captured_rgb(screenshots_dir, shot_id, img)
+        stage_downscaled_jpeg(screenshots_dir, shot_id, img)
     }
     #[cfg(target_os = "macos")]
     {
@@ -330,11 +349,18 @@ pub fn capture_screen_to_jpeg(screenshots_dir: &Path, shot_id: u64) -> Result<St
             let _ = std::fs::remove_file(&tmp_png);
             return Err("macOS Screen Recording permission needed: allow Talently AI under System Settings -> Privacy & Security -> Screen Recording.".to_string());
         }
-        let img = image::open(&tmp_png)
-            .map(|dyn_img| dyn_img.to_rgb8())
-            .map_err(|e| format!("Failed reading macOS screenshot: {e}"));
+        let dyn_img = match image::open(&tmp_png) {
+            Ok(d) => d,
+            Err(e) => return Err(format!("Failed reading macOS screenshot: {e}")),
+        };
         let _ = std::fs::remove_file(&tmp_png);
-        finalize_captured_rgb(screenshots_dir, shot_id, img?)
+        // Downscale the decoded frame BEFORE to_rgb8() so the full-resolution
+        // decode coexists only with the small resized image in RAM.
+        let (target_w, target_h) = staged_target_dims(dyn_img.width(), dyn_img.height());
+        let resized_rgb = dyn_img
+            .resize(target_w, target_h, FilterType::Triangle)
+            .to_rgb8();
+        stage_downscaled_jpeg(screenshots_dir, shot_id, resized_rgb)
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
