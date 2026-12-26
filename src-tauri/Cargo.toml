@@ -9,11 +9,34 @@ edition = "2021"
 name = "interview_assistant_rust_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# Production release tuning: smaller binary + lower runtime memory footprint.
+# - thin LTO across the full dependency tree removes duplicated monomorphized code
+# - single codegen unit maximizes cross-crate inlining and dead-code elimination
+# - strip drops symbol tables (several MB of file-backed pages mapped at startup)
+# - opt-level 3 is kept for the CPU-hot Rust paths (BM25 corpus builds, transcript
+#   post-processing, doc parsing); "s"/"z" would measurably slow large-PDF indexing.
+# panic is left at the default "unwind" so a panic in one tokio task never
+# takes down the whole app mid-interview.
+#
+# NOTE: the Cargo package version intentionally stays at 2.0.1 to remain
+# --locked-consistent with Cargo.lock. The shipping product version (2.0.2 —
+# installer, updater, release tag) comes from tauri.conf.json. Sync the Cargo
+# package version on the next routine release by running `cargo set-version`
+# locally (which also updates Cargo.lock) before tagging.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["devtools"] }
+# devtools intentionally NOT enabled in release: production builds keep the
+# WebView2/Safari inspector machinery out of RAM (and out of users' hands);
+# debug builds always have devtools available for development.
+tauri = { version = "2", features = [] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-dialog = "2"
