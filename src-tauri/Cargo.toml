@@ -1,6 +1,6 @@
 [package]
 name = "interview-assistant-rust"
-version = "2.0.2"
+version = "2.0.1"
 description = "Talently AI — Native Rust & Tauri v2 Desktop App"
 authors = ["Talently AI"]
 edition = "2021"
@@ -17,6 +17,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 #   post-processing, doc parsing); "s"/"z" would measurably slow large-PDF indexing.
 # panic is left at the default "unwind" so a panic in one tokio task never
 # takes down the whole app mid-interview.
+#
+# NOTE: the Cargo package version intentionally stays at 2.0.1 to remain
+# --locked-consistent with Cargo.lock. The shipping product version (2.0.2 —
+# installer, updater, release tag) comes from tauri.conf.json. Sync the Cargo
+# package version on the next routine release by running `cargo set-version`
+# locally (which also updates Cargo.lock) before tagging.
 [profile.release]
 opt-level = 3
 lto = "thin"
