@@ -18,26 +18,35 @@ fn get_hwnd(window: &WebviewWindow) -> Option<windows::Win32::Foundation::HWND> 
     }
 }
 
-/// Apply OS hardware screen-capture exclusion.
-/// Windows 10 2004+ / Windows 11 uses `WDA_EXCLUDEFROMCAPTURE` (completely invisible on capture);
-/// Windows 7 / 8 / 8.1 / older Windows 10 falls back to `WDA_MONITOR` (blackout on capture);
-/// macOS uses `NSWindow.setSharingType(.none)` via Tauri's `set_content_protected(true)`.
-pub fn apply_content_protection(window: &WebviewWindow) {
+/// Apply or clear OS hardware screen-capture exclusion for a window.
+/// Windows 10 2004+ / Windows 11 uses `WDA_EXCLUDEFROMCAPTURE` (completely invisible on capture),
+/// falling back to `WDA_MONITOR` on older Windows versions; `enabled == false` sets `WDA_NONE`.
+/// macOS uses `NSWindow.setSharingType(.none)` via Tauri's `set_content_protected`.
+pub fn set_window_content_protection(window: &WebviewWindow, enabled: bool) {
     #[cfg(windows)]
     if let Some(hwnd) = get_hwnd(window) {
         use windows::Win32::UI::WindowsAndMessaging::{
-            SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR,
+            SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR, WDA_NONE,
         };
         unsafe {
-            if SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE).is_err() {
-                let _ = SetWindowDisplayAffinity(hwnd, WDA_MONITOR);
+            if enabled {
+                if SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE).is_err() {
+                    let _ = SetWindowDisplayAffinity(hwnd, WDA_MONITOR);
+                }
+            } else {
+                let _ = SetWindowDisplayAffinity(hwnd, WDA_NONE);
             }
         }
     }
     #[cfg(not(windows))]
     {
-        let _ = window.set_content_protected(true);
+        let _ = window.set_content_protected(enabled);
     }
+}
+
+/// Convenience helper that enables OS hardware screen-capture exclusion (always used for Overlay).
+pub fn apply_content_protection(window: &WebviewWindow) {
+    set_window_content_protection(window, true);
 }
 
 /// Toggle focus-steal shield (`WS_EX_NOACTIVATE` on Windows, `set_focusable` on macOS/Linux)

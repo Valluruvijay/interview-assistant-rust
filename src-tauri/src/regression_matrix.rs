@@ -1660,11 +1660,17 @@ fn feature_window_auto_fit_and_practice_studio() {
     let (x3, y3, _w3, h3) = compute_work_area_fit(1920, 48, 2560, 1392, 1.25, 510.0, 760.0);
     assert!(x3 >= 1920 && y3 >= 48);
     assert!(y3 + h3 as i32 <= 48 + 1392);
+    // Wider 860px default control window fits cleanly above taskbar on 1366x720 and 1920x1020@1.5x
+    let (xw1, yw1, ww1, hw1) = compute_work_area_fit(0, 0, 1920, 1020, 1.5, 860.0, 760.0);
+    assert!(xw1 >= 0 && yw1 >= 0 && ww1 <= 1920 && yw1 + hw1 as i32 <= 1020);
+    let (xw2, yw2, ww2, hw2) = compute_work_area_fit(0, 0, 1366, 720, 1.0, 860.0, 760.0);
+    assert!(xw2 >= 0 && yw2 >= 0 && ww2 == 860 && yw2 + hw2 as i32 <= 720);
 
-    // 2. tauri.conf.json minHeight allows shrinking smoothly on compact laptops
+    // 2. tauri.conf.json minHeight allows shrinking smoothly on compact laptops and opens wider
     let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).expect("valid tauri.conf.json");
     let ctrl_win = &conf["app"]["windows"][0];
     assert!(ctrl_win["minHeight"].as_u64().unwrap_or(999) <= 480);
+    assert!(ctrl_win["width"].as_u64().unwrap_or(0) >= 800);
 
     // 3. Practice Studio UI & responsive auto-scaling media queries present in control.html
     let ctrl_html = include_str!("../../ui/control.html");
@@ -1767,12 +1773,32 @@ fn feature_window_auto_fit_and_practice_studio() {
         "https://talently-ai-portal.talently-ai.workers.dev"
     );
     let mut spoofed = crate::models::AppSettings::default();
+    assert!(spoofed.app_stealth_enabled, "app_stealth_enabled must default to true");
+    spoofed.app_stealth_enabled = false;
     spoofed.auth_portal_url = String::new();
     crate::storage::enforce_fixed_stealth_defaults(&mut spoofed);
     assert_eq!(
         spoofed.auth_portal_url,
         "https://talently-ai-portal.talently-ai.workers.dev"
     );
+    assert!(
+        !spoofed.app_stealth_enabled,
+        "app_stealth_enabled must remain user-toggleable"
+    );
+    let stealth_pos = ctrl_html
+        .find("id=\"appStealthToggleBtn\"")
+        .expect("appStealthToggleBtn missing");
+    let acct_pos = ctrl_html
+        .find("onclick=\"openAccountModal()\"")
+        .expect("Account button missing");
+    assert!(stealth_pos < acct_pos, "Stealth toggle must appear before Account button");
+    assert!(ctrl_html.contains("const IDLE_MINIMIZE_MS = 5 * 60 * 1000;"));
+    assert!(ctrl_html.contains("auto_minimize_control"));
+    assert!(lib_rs.contains("fn auto_minimize_control("));
+    assert!(lib_rs.contains("show_control_window(app.handle());"));
+    assert!(!lib_rs.contains("set_overlay_dot_mode(app.handle(), &st, true);"));
+    assert!(lib_rs.contains("apply_content_protection(&overlay);"));
+    assert!(lib_rs.contains("apply_control_stealth_state(&control, s.app_stealth_enabled);"));
     // Ensure Windows browser launch uses ShellExecuteW (cmd /C start truncates OAuth URLs at '&')
     assert!(lib_rs.contains("ShellExecuteW("));
     assert!(!lib_rs.contains("cmd.args([\"/C\", \"start\", \"\", url])"));

@@ -145,6 +145,18 @@
     font-weight: 800;
   }
   .top-btn.close-red:hover { background: #dc2626; color: #fff; }
+  .top-btn.stealth-on {
+    background: rgba(16, 185, 129, 0.14);
+    border-color: rgba(16, 185, 129, 0.48);
+    color: #6ee7b7;
+  }
+  .top-btn.stealth-on:hover { background: rgba(16, 185, 129, 0.24); color: #a7f3d0; }
+  .top-btn.stealth-off {
+    background: rgba(245, 158, 11, 0.12);
+    border-color: rgba(245, 158, 11, 0.48);
+    color: #fcd34d;
+  }
+  .top-btn.stealth-off:hover { background: rgba(245, 158, 11, 0.22); color: #fde68a; }
   .brand-logo-circle {
     width: 26px;
     height: 26px;
@@ -209,7 +221,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 240px;
+    max-width: 420px;
   }
 
   /* 5 Calm Studio Tabs */
@@ -685,7 +697,7 @@
   }
   .modal-box {
     width: 100%;
-    max-width: 450px;
+    max-width: 600px;
     max-height: 90vh;
     overflow-y: auto;
     background: var(--bg2);
@@ -710,6 +722,7 @@
       <span class="brand-name">Talently AI</span>
     </div>
     <div class="top-actions">
+      <button type="button" class="top-btn stealth-on" id="appStealthToggleBtn" onclick="toggleAppStealth()" title="Turn app window stealth ON/OFF (screen-capture &amp; taskbar hiding for this app only; overlay stays stealthed)">🛡 Stealth: ON</button>
       <button class="top-btn" onclick="openAccountModal()" title="Your account & password">👤 Account</button>
       <button class="top-btn" onclick="openMobileModal()" title="View live answers on your phone">📱 Phone</button>
       <button class="top-btn" onclick="invoke('minimize_to_logo')" title="Hide to logo (Alt+D)">Hide</button>
@@ -750,7 +763,7 @@
 
   <!-- Account Modal (opened from top-bar 👤 Account button) -->
   <div id="accountModal" style="display:none; position:fixed; inset:44px 0 0 0; z-index:900; background:var(--bg); padding:12px; flex-direction:column; align-items:center; justify-content:flex-start; gap:10px; overflow:auto;" onclick="if(event.target===this) closeAccountModal()">
-    <div style="width:100%; max-width:440px; display:flex; flex-direction:column; gap:10px;">
+    <div style="width:100%; max-width:620px; display:flex; flex-direction:column; gap:10px;">
       <div style="display:flex; align-items:center; justify-content:space-between;">
         <div style="font-size:18px; font-weight:800;">👤 Your Account</div>
         <button class="btn btn-sm" onclick="closeAccountModal()">✕ Back</button>
@@ -2038,6 +2051,7 @@ function syncUiFromSettings(s) {
   if ($('appFontSlider')) $('appFontSlider').value = fs;
   if ($('appFontLbl')) $('appFontLbl').textContent = fs + ' px';
   applyAppearanceToApp(theme, opPct / 100, fs);
+  updateAppStealthBtn(s.appStealthEnabled !== false);
   syncAuthGateUi(s);
 
   updateReadinessPills(s);
@@ -3958,6 +3972,11 @@ async function initControl() {
   await listen('docs-updated', (e) => {
     renderDocSummariesData(e.payload || {});
   });
+  await listen('control-visibility-changed', (e) => {
+    if (e.payload && e.payload.visible) {
+      markUserActivity();
+    }
+  });
 
   await listen('force-stop-practice-camera', () => {
     stopMockCameraLoop();
@@ -4660,6 +4679,53 @@ function togglePwForm() {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeAccountModal();
 });
+
+function updateAppStealthBtn(enabled) {
+  const btn = $('appStealthToggleBtn');
+  if (!btn) return;
+  const on = enabled !== false;
+  btn.textContent = on ? '🛡 Stealth: ON' : '👁 Stealth: OFF';
+  btn.classList.toggle('stealth-on', on);
+  btn.classList.toggle('stealth-off', !on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+
+function toggleAppStealth() {
+  const cur = settings.appStealthEnabled !== false;
+  const next = !cur;
+  settings.appStealthEnabled = next;
+  updateAppStealthBtn(next);
+  savePatch({ appStealthEnabled: next });
+  setStatus(next
+    ? '🛡 App stealth ON (overlay always stays stealthed)'
+    : '👁 App stealth OFF (visible in taskbar & screen share; overlay stays stealthed)');
+}
+
+// ── Auto-minimize after 5 minutes of inactivity (skipped during active listening/mock) ──
+const IDLE_MINIMIZE_MS = 5 * 60 * 1000;
+let lastUserActivityAt = Date.now();
+let idleMinimizedForSpan = false;
+
+function markUserActivity() {
+  lastUserActivityAt = Date.now();
+  idleMinimizedForSpan = false;
+}
+
+['pointerdown', 'mousedown', 'mousemove', 'keydown', 'wheel', 'touchstart', 'input', 'change', 'scroll', 'focus'].forEach((ev) => {
+  window.addEventListener(ev, markUserActivity, { passive: true, capture: true });
+});
+
+setInterval(() => {
+  if (idleMinimizedForSpan || document.hidden) return;
+  if (isListening || mockRecordingActive) {
+    lastUserActivityAt = Date.now();
+    return;
+  }
+  if (Date.now() - lastUserActivityAt >= IDLE_MINIMIZE_MS) {
+    idleMinimizedForSpan = true;
+    invoke('auto_minimize_control').catch(() => {});
+  }
+}, 15000);
 
 window.addEventListener('beforeunload', () => {
   stopMockCameraLoop();

@@ -41,6 +41,10 @@ pub struct AppSettings {
     pub hide_taskbar_in_setup: bool,
     #[serde(default = "default_true")]
     pub launch_to_logo: bool,
+    /// Toggleable stealth mode for the main control window ONLY (screen-capture
+    /// exclusion + taskbar/Alt+Tab hiding). The overlay window always stays stealthed.
+    #[serde(default = "default_true")]
+    pub app_stealth_enabled: bool,
     #[serde(default = "default_auth_portal_url")]
     pub auth_portal_url: String,
     #[serde(default)]
@@ -159,6 +163,7 @@ impl Default for AppSettings {
             anti_tab_switch_shield: true,
             hide_taskbar_in_setup: true,
             launch_to_logo: true,
+            app_stealth_enabled: true,
             auth_portal_url: default_auth_portal_url(),
             auth_session_token: String::new(),
             auth_user_email: String::new(),

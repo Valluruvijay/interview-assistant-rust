@@ -89,8 +89,17 @@ use models::{
 use storage::{build_session_name, StorageManager};
 use win32_stealth::{
     apply_content_protection, capture_screen_to_jpeg, set_keep_awake, set_overlay_no_activate,
-    set_overlay_opacity_and_clickthrough, set_window_taskbar_hidden,
+    set_overlay_opacity_and_clickthrough, set_window_content_protection, set_window_taskbar_hidden,
 };
+
+const CONTROL_IDEAL_WIDTH: f64 = 860.0;
+const CONTROL_IDEAL_HEIGHT: f64 = 760.0;
+
+fn apply_control_stealth_state(control: &tauri::WebviewWindow, stealth_enabled: bool) {
+    set_window_content_protection(control, stealth_enabled);
+    set_window_taskbar_hidden(control, stealth_enabled);
+    let _ = control.set_skip_taskbar(stealth_enabled);
+}
 
 pub struct AppState {
     pub storage: Arc<StorageManager>,
@@ -401,7 +410,7 @@ fn apply_overlay_win32_state(app: &AppHandle, state: &AppState, s: &AppSettings)
         set_overlay_opacity_and_clickthrough(&overlay, effective_opacity, ghost);
     }
     if let Some(control) = app.get_webview_window("control") {
-        apply_content_protection(&control);
+        apply_control_stealth_state(&control, s.app_stealth_enabled);
     }
 }
 
@@ -607,14 +616,14 @@ fn show_control_window(app: &AppHandle) {
             st.overlay_visible.store(false, Ordering::Relaxed);
             let _ = app.emit("overlay-visibility-changed", json!({ "visible": false }));
         }
+        let app_stealth = st.storage.get_settings().app_stealth_enabled;
         let _ = ctrl.hide();
-        set_window_taskbar_hidden(&ctrl, true);
-        let _ = ctrl.set_skip_taskbar(true);
         let _ = ctrl.unminimize();
-        fit_window_to_work_area(&ctrl, 510.0, 760.0);
+        fit_window_to_work_area(&ctrl, CONTROL_IDEAL_WIDTH, CONTROL_IDEAL_HEIGHT);
         anchor_control_top_center(&ctrl);
+        apply_control_stealth_state(&ctrl, app_stealth);
         let _ = ctrl.show();
-        apply_content_protection(&ctrl);
+        apply_control_stealth_state(&ctrl, app_stealth);
         let _ = ctrl.set_focus();
         let _ = app.emit("control-visibility-changed", json!({ "visible": true }));
     }
@@ -1546,6 +1555,19 @@ fn logout_desktop_account(app: AppHandle, state: State<AppState>) -> Result<AppS
 fn minimize_control(app: AppHandle) {
     if let Some(w) = app.get_webview_window("control") {
         let _ = w.minimize();
+    }
+}
+
+#[tauri::command]
+fn auto_minimize_control(app: AppHandle, state: State<AppState>) {
+    if state.audio.is_listening() || state.audio.is_mock_mode() {
+        return;
+    }
+    let app_stealth = state.storage.get_settings().app_stealth_enabled;
+    if app_stealth {
+        let _ = set_overlay_dot_mode(&app, &state, true);
+    } else if let Some(ctrl) = app.get_webview_window("control") {
+        let _ = ctrl.minimize();
     }
 }
 
@@ -2767,7 +2789,7 @@ fn notify_overlay_card_focused(
 #[tauri::command]
 fn fit_control_to_screen(app: AppHandle) {
     if let Some(ctrl) = app.get_webview_window("control") {
-        fit_window_to_work_area(&ctrl, 510.0, 760.0);
+        fit_window_to_work_area(&ctrl, CONTROL_IDEAL_WIDTH, CONTROL_IDEAL_HEIGHT);
     }
 }
 
@@ -3441,10 +3463,8 @@ pub fn run() {
 
             // Configure Control window (auto-fit inside screen work area above Taskbar / Dock)
             if let Some(ctrl) = app.get_webview_window("control") {
-                fit_window_to_work_area(&ctrl, 510.0, 760.0);
-                apply_content_protection(&ctrl);
-                set_window_taskbar_hidden(&ctrl, true);
-                let _ = ctrl.set_skip_taskbar(true);
+                fit_window_to_work_area(&ctrl, CONTROL_IDEAL_WIDTH, CONTROL_IDEAL_HEIGHT);
+                apply_control_stealth_state(&ctrl, settings.app_stealth_enabled);
                 #[cfg(windows)]
                 {
                     let _ = ctrl.with_webview(|wv| {
@@ -3542,10 +3562,8 @@ pub fn run() {
             cleanup_stale_update_files(&state.storage.data_dir);
             app.manage(state);
 
-            {
-                let st = app.state::<AppState>();
-                let _ = set_overlay_dot_mode(app.handle(), &st, true);
-            }
+            // Always open the main application window normally (not minimized or hidden in dot mode).
+            show_control_window(app.handle());
 
             register_global_shortcuts(app.handle());
             spawn_mobile_action_pump(app.handle().clone(), action_rx);
@@ -3583,6 +3601,7 @@ pub fn run() {
             install_downloaded_update,
             logout_desktop_account,
             minimize_control,
+            auto_minimize_control,
             close_app,
             capture_screen,
             get_staged_screenshots,
