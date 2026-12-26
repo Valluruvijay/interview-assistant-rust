@@ -240,7 +240,7 @@ UI refreshes on `cloud-files-synced`.
 ## 8. External services
 
 | Service | Endpoint | Use |
-|---|---|
+|---|---|---|
 | Gemini Transcribe Live 1/3.5/3.8 | `generativelanguage.googleapis.com` WS | STT (default engine) |
 | Deepgram Nova-3 | Deepgram WS | STT option |
 | ChatGPT | `api.openai.com /v1/chat/completions` or `/v1/responses` | Answers |
@@ -313,8 +313,12 @@ screenshots (120), query vector cache (64), corpus cache (4), db samples (1200),
 - `VERIFY_ALL.bat` — **mandatory before any "done"**: `cargo test`, release build, live Win32
   stealth probe (0 failed, 0 skipped).
 - `SYNC_GITHUB.bat` — commit + push (never build caches / API keys).
-- CI (`.github/workflows/release.yml`): on `v*` tag → `tauri-action` matrix — Windows x64 +
-  ARM64 (`cargo test --locked` on x64), macOS ARM64 — publishes `.exe`/`.msi`/`.dmg` to Releases.
+- CI (`.github/workflows/release.yml`): on `v*` tag push (or manual `workflow_dispatch`) →
+  `tauri-action` matrix — Windows x64 + ARM64 (`cargo test --locked` on x64), macOS ARM64 —
+  publishes `.exe`/`.msi`/`.dmg` to Releases; on tag runs the `publish-public-updater` job
+  then mirrors installers + signatures to `Valluruvijay/talently-ai-releases` and syncs the
+  portal auto-updater config. **To cut a release: `git tag v<version-from-tauri.conf.json>
+  && git push origin v<same tag>`** (e.g. `v2.0.2`), or run the workflow from the Actions tab.
 - `sync-check.yml` — manual sync status / release tagger.
 
 **Guardrails (from `AGENTS.md`):** never remove/rename a `#[tauri::command]`, `invoke()` arg,
