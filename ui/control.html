@@ -1002,6 +1002,10 @@
   .asst-quick-sub { font-size: 10.5px; color: var(--text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .asst-active-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 9px; background: var(--accent-soft); border: 1px solid var(--border); font-size: 11.5px; color: var(--text); }
   .asst-type-pill { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--card2); border: 1px solid var(--border); color: var(--text2); white-space: nowrap; }
+  .doc-item-wrap { display: flex; flex-direction: column; gap: 5px; background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 7px 9px; }
+  .doc-item-wrap .doc-item { background: transparent; border: none; padding: 0; }
+  .doc-assign-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding-top: 5px; border-top: 1px dashed var(--border); }
+  .doc-assign-sel { width: auto; min-width: 145px; padding: 2px 6px; font-size: 10.5px; border-radius: 6px; }
   .btn-blue { background: #2563eb; border-color: #2563eb; color: #fff; }
   .btn-blue:hover { background: #1d4ed8; border-color: #1d4ed8; }
 </style>
@@ -1212,6 +1216,7 @@
     <aside class="tabs" aria-label="Main navigation">
       <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live', this)">▶ Interview</button>
       <button class="tab-btn" id="tabBtnAssistants" onclick="switchTab('assistants', this)">⚡ Assistants</button>
+      <button class="tab-btn" id="tabBtnDocs" onclick="switchTab('docs', this)">📁 Documents</button>
       <button class="tab-btn" id="tabBtnTestAi" onclick="switchTab('testai', this)">🧪 Test AI</button>
       <button class="tab-btn" id="tabBtnPractice" onclick="switchTab('practice', this)">🎯 Practice Studio</button>
       <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)" style="display:none;">🤖 AI Models &amp; STT</button>
@@ -1255,9 +1260,9 @@
             <span class="launch-hero-pill">Rehearse →</span>
             <svg class="launch-hero-wm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
           </button>
-          <button type="button" class="launch-hero green" onclick="scrollToVaultSection()">
+          <button type="button" class="launch-hero green" onclick="switchTab('docs', $('tabBtnDocs'))">
             <div>
-              <div class="launch-hero-title">Resumes &amp; Vault</div>
+              <div class="launch-hero-title">Documents</div>
               <div class="launch-hero-sub">5 resumes &amp; 10 study notes (RAG)</div>
             </div>
             <span class="launch-hero-pill">Manage →</span>
@@ -1265,12 +1270,13 @@
           </button>
         </div>
 
-      <!-- Saved Assistants Quick Launch (Start immediately without re-configuring) -->
+      <!-- Saved Assistants Quick Launch (single unified card — no duplicate Start banner) -->
       <div class="card" id="liveAssistantsCard">
         <div class="card-title">
           <span>⚡ Your Assistants</span>
           <div class="row" style="gap:6px; flex-wrap:wrap;">
             <span class="asst-count-pill" id="liveAsstCountBadge">0 saved</span>
+            <button type="button" class="btn btn-sm" id="liveQuickSetupBtn" style="display:none;" onclick="toggleQuickInterviewCard()">Quick Setup</button>
             <button type="button" class="btn btn-sm" onclick="switchTab('assistants', $('tabBtnAssistants'))">Manage</button>
             <button type="button" class="btn btn-sm btn-blue" onclick="openAssistantEditor(null, true)">+ New assistant</button>
           </div>
@@ -1278,13 +1284,14 @@
         <div id="liveAssistantsBody"></div>
       </div>
 
-      <div class="card">
+      <div class="card" id="liveStartCard">
         <div class="card-title">
-          <span>🎙️ Start Interview</span>
-          <span class="badge" id="sessionNamingPreview">Session Preview</span>
+          <span>🎙️ Quick Interview</span>
+          <div class="row" style="gap:6px;">
+            <span class="badge" id="sessionNamingPreview">Session Preview</span>
+            <button type="button" class="btn btn-sm" id="liveCloseQuickBtn" style="display:none;" onclick="toggleQuickInterviewCard(false)">Hide</button>
+          </div>
         </div>
-
-        <div id="activeAssistantBanner" class="asst-active-banner" style="display:none;"></div>
 
         <details id="liveSetupDetails" class="sub-drawer" open>
           <summary id="liveSetupSummary">▸ Interview Setup (Model, Company, Role &amp; Mode)</summary>
@@ -1340,57 +1347,14 @@
         </details>
 
         <button class="btn btn-primary btn-hero" style="width:100%;" id="listenBtn" onclick="toggleListening(false)">▶ Start Interview</button>
-
-        <div class="pending-inline" id="livePendingBox">
-          <div style="font-size:11px; font-weight:700; color:#fcd34d;">✋ Ready to Answer — Edit or Click Send</div>
-          <textarea id="livePendingEdit" rows="2" placeholder="Edit question or wait for speaker to finish…"></textarea>
-          <div class="row">
-            <button class="btn btn-primary btn-sm" style="flex:1;" onclick="answerPendingFromControl()">✋ Answer Now (Alt+A)</button>
-            <button class="btn btn-danger btn-sm" onclick="invoke('reject_pending')">↩ Skip (Alt+X)</button>
-          </div>
-        </div>
       </div>
 
-      <!-- REMAINING ITEMS UNDER START & PRACTICE IN THE SAME TAB -->
-      <div class="card">
-        <div class="card-title">
-          <span>📁 Your Resume &amp; Study Files</span>
-          <div class="row" style="gap:6px; flex-wrap:wrap;">
-            <span class="badge" id="ragStrategyBadge">0 / 5 resumes · 0 / 10 files</span>
-            <button class="btn btn-sm" type="button" onclick="openWebDashboard()" title="Open your Web Dashboard (plan, quota &amp; files)">Dashboard ↗</button>
-            <button class="btn btn-danger btn-sm" id="clearRefDocsBtn" style="display:none;" onclick="clearAllRefDocs()">Clear Files</button>
-          </div>
-        </div>
-        <div id="vaultStatusStrip" style="display:none; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4); border-radius:8px; padding:6px 9px; font-size:11px; color:#fcd34d;">
-          <span id="vaultStatusLabel">Cloud storage needs reconnection</span>
-          <button type="button" class="btn btn-sm" id="vaultReconnectBtn" style="display:inline-flex; padding:2px 8px; font-size:10.5px; border-color:rgba(245,158,11,0.55); color:#fcd34d;" onclick="reconnectStorageOAuth()">Reconnect →</button>
-        </div>
-        <div id="vaultStatusMsg" style="display:none; font-size:11px; padding:5px 8px; border-radius:7px;"></div>
-
-        <div class="col">
-          <div class="row" style="justify-content:space-between;">
-            <label class="lbl">📂 Resumes Folder (Max 5 Resumes · Indexed by RAG)</label>
-            <div class="row" style="gap:5px;">
-              <span class="badge" id="resumeCountBadge">0 / 5 resumes</span>
-              <button class="btn btn-danger btn-sm" id="clearResumesBtn" style="display:none;" onclick="clearResumeDoc()">Clear Resumes</button>
-            </div>
-          </div>
-          <div class="drop-zone" id="resumeDropZone" onclick="pickResumeFromOs()">
-            📄 Click to upload Resume(s) or Drag &amp; Drop here (max 5)
-          </div>
-          <div id="resumeListBox" class="col"></div>
-        </div>
-
-        <div class="col" style="padding-top:4px; border-top:1px solid var(--border);">
-          <div class="row" style="justify-content:space-between;">
-            <label class="lbl">Supporting Tech / Study Notes (Upload Multiple Files)</label>
-            <button class="btn btn-sm btn-primary" onclick="pickReferenceFromOs()">+ Add Files</button>
-          </div>
-          <div class="drop-zone" id="refDropZone" onclick="pickReferenceFromOs()">
-            📚 Drop PDF, DOCX, PPTX, XLSX, CSV, TXT, MD, or Code files here (saved automatically)
-          </div>
-          <div id="refDocsListBox" class="col"></div>
-          <span class="card-sub" id="ragIndexStatusText" style="margin-top:2px;">Uploaded files help answer technical questions using your notes first.</span>
+      <div class="pending-inline" id="livePendingBox">
+        <div style="font-size:11px; font-weight:700; color:#fcd34d;">✋ Ready to Answer — Edit or Click Send</div>
+        <textarea id="livePendingEdit" rows="2" placeholder="Edit question or wait for speaker to finish…"></textarea>
+        <div class="row">
+          <button class="btn btn-primary btn-sm" style="flex:1;" onclick="answerPendingFromControl()">✋ Answer Now (Alt+A)</button>
+          <button class="btn btn-danger btn-sm" onclick="invoke('reject_pending')">↩ Skip (Alt+X)</button>
         </div>
       </div>
 
@@ -1557,8 +1521,8 @@
               <div class="row" style="justify-content:space-between; flex-wrap:wrap;">
                 <span style="font-size:11px; font-weight:700; color:var(--text2);">Select resumes or study files for this assistant</span>
                 <div class="row" style="gap:5px;">
-                  <button type="button" class="btn btn-sm" onclick="pickResumeFromOs()">+ Upload Resume</button>
-                  <button type="button" class="btn btn-sm" onclick="pickReferenceFromOs()">+ Upload File</button>
+                  <button type="button" class="btn btn-sm" onclick="pickResumeFromOs(true)">+ Upload Resume</button>
+                  <button type="button" class="btn btn-sm" onclick="pickReferenceFromOs(true)">+ Upload File</button>
                 </div>
               </div>
               <div id="asstMaterialList" class="col" style="gap:4px;"></div>
@@ -1604,6 +1568,62 @@
           <button type="button" class="btn" onclick="closeAssistantEditor()">Cancel</button>
           <button type="button" class="btn" id="asstSaveBtn" onclick="saveAssistantFromEditor(false)">Create</button>
           <button type="button" class="btn btn-blue" id="asstSaveLaunchBtn" onclick="saveAssistantFromEditor(true)">↗ Create &amp; Launch</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <!-- TAB: 📁 DOCUMENTS (Dedicated Vault + Optional Assistant Assignment) -->
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <div class="tab-pane" id="tab-docs">
+      <div class="card">
+        <div class="card-title">
+          <span>📁 Documents &amp; Resumes</span>
+          <div class="row" style="gap:6px; flex-wrap:wrap;">
+            <span class="badge" id="ragStrategyBadge">0 / 5 resumes · 0 / 10 files</span>
+            <button class="btn btn-sm" type="button" onclick="openWebDashboard()" title="Open your Web Dashboard (plan, quota &amp; files)">Dashboard ↗</button>
+            <button class="btn btn-danger btn-sm" id="clearRefDocsBtn" style="display:none;" onclick="clearAllRefDocs()">Clear Files</button>
+          </div>
+        </div>
+
+        <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px; padding:8px 10px; border-radius:9px; background:var(--bg); border:1px solid var(--border);">
+          <div class="col" style="gap:2px; min-width:200px;">
+            <label class="lbl" for="docUploadAssistantSelect">Assign new uploads to assistant (Optional)</label>
+            <span style="font-size:10.5px; color:var(--text3);">Leave unassigned to share or assign to any assistant later.</span>
+          </div>
+          <select id="docUploadAssistantSelect" style="width:230px; max-width:100%;"></select>
+        </div>
+
+        <div id="vaultStatusStrip" style="display:none; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4); border-radius:8px; padding:6px 9px; font-size:11px; color:#fcd34d;">
+          <span id="vaultStatusLabel">Cloud storage needs reconnection</span>
+          <button type="button" class="btn btn-sm" id="vaultReconnectBtn" style="display:inline-flex; padding:2px 8px; font-size:10.5px; border-color:rgba(245,158,11,0.55); color:#fcd34d;" onclick="reconnectStorageOAuth()">Reconnect →</button>
+        </div>
+        <div id="vaultStatusMsg" style="display:none; font-size:11px; padding:5px 8px; border-radius:7px;"></div>
+
+        <div class="col">
+          <div class="row" style="justify-content:space-between;">
+            <label class="lbl">📂 Resumes Folder (Max 5 Resumes · Indexed by RAG)</label>
+            <div class="row" style="gap:5px;">
+              <span class="badge" id="resumeCountBadge">0 / 5 resumes</span>
+              <button class="btn btn-danger btn-sm" id="clearResumesBtn" style="display:none;" onclick="clearResumeDoc()">Clear Resumes</button>
+            </div>
+          </div>
+          <div class="drop-zone" id="resumeDropZone" onclick="pickResumeFromOs(false)">
+            📄 Click to upload Resume(s) or Drag &amp; Drop here (max 5)
+          </div>
+          <div id="resumeListBox" class="col"></div>
+        </div>
+
+        <div class="col" style="padding-top:6px; border-top:1px solid var(--border);">
+          <div class="row" style="justify-content:space-between;">
+            <label class="lbl">Supporting Tech / Study Notes (Upload Multiple Files)</label>
+            <button class="btn btn-sm btn-primary" onclick="pickReferenceFromOs(false)">+ Add Files</button>
+          </div>
+          <div class="drop-zone" id="refDropZone" onclick="pickReferenceFromOs(false)">
+            📚 Drop PDF, DOCX, PPTX, XLSX, CSV, TXT, MD, or Code files here (saved automatically)
+          </div>
+          <div id="refDocsListBox" class="col"></div>
+          <span class="card-sub" id="ragIndexStatusText" style="margin-top:2px;">Uploaded files help answer technical questions using your notes first.</span>
         </div>
       </div>
     </div>
@@ -2452,6 +2472,9 @@ function switchTab(name, btn) {
       populateAssistantModelSelect();
       renderAsstMaterialPickerList();
     }
+  } else if (name === 'docs') {
+    populateDocUploadAssistantSelect();
+    refreshDocSummaries().catch(() => {});
   } else if (name === 'testai') {
     populateTestAiView();
   } else if (name === 'practice') {
@@ -2705,7 +2728,11 @@ function syncUiFromSettings(s) {
   populateSimpleModelSelect();
   syncPracticeProviderModels(settings.provider === 'zai' ? 'cerebras' : (settings.provider || 'chatgpt'));
   populateTestAiView();
+  populateDocUploadAssistantSelect();
   renderLiveAssistantsSection();
+  if ($('tab-docs') && $('tab-docs').classList.contains('active')) {
+    renderDocSummariesData(lastDocData);
+  }
   if ($('tab-assistants') && $('tab-assistants').classList.contains('active')) {
     renderAssistantsList();
   }
@@ -3760,6 +3787,8 @@ function renderDocSummariesData(data) {
       vecBadgeHtml = `<span class="badge">🔤 ${cCount} sections</span>`;
     }
 
+    const wrap = document.createElement('div');
+    wrap.className = 'doc-item-wrap';
     const el = document.createElement('div');
     el.className = 'doc-item';
     el.style.opacity = enabled ? '1' : '0.52';
@@ -3776,7 +3805,10 @@ function renderDocSummariesData(data) {
         ${needsIndexBtn ? '<button class="btn btn-sm" onclick="indexResumesNow()" title="Build offline RAG AI vectors for this resume">⚡ Index</button>' : ''}
         <button class="btn btn-danger btn-sm" onclick="removeResumeDoc(${idx})" title="Remove resume">✕</button>
       </div>`;
-    resBox.appendChild(el);
+    wrap.appendChild(el);
+    const assignRow = buildDocAssignRow(r.docId);
+    if (assignRow) wrap.appendChild(assignRow);
+    resBox.appendChild(wrap);
   });
   if ($('resumeCountBadge')) $('resumeCountBadge').textContent = `${activeResumes} / 5 resumes`;
   updateContextSummaryHeader(settings);
@@ -3804,6 +3836,8 @@ function renderDocSummariesData(data) {
     totalChunks += cCount;
     totalEmbedded += liveEmbedded;
 
+    const wrap = document.createElement('div');
+    wrap.className = 'doc-item-wrap';
     const el = document.createElement('div');
     el.className = 'doc-item';
     el.style.opacity = enabled ? '1' : '0.52';
@@ -3838,7 +3872,10 @@ function renderDocSummariesData(data) {
         <button class="btn btn-danger btn-sm" onclick="removeRefDoc(${idx})">✕</button>
       </div>`;
     el.querySelector('.rag-chunks-btn').onclick = () => openRagChunksModal(idx, r.name);
-    refBox.appendChild(el);
+    wrap.appendChild(el);
+    const assignRow = buildDocAssignRow(r.docId);
+    if (assignRow) wrap.appendChild(assignRow);
+    refBox.appendChild(wrap);
   });
 
   // Render newly uploaded files currently being parsed before they enter refs[]
@@ -3884,7 +3921,54 @@ async function refreshDocSummaries() {
   renderDocSummariesData(data);
 }
 
-async function pickResumeFromOs() {
+function currentDocIdSet() {
+  return new Set([...(lastDocData.resumes || []), ...(lastDocData.refs || [])].map(d => d.docId).filter(Boolean));
+}
+
+async function handleNewUploadsAssignment(beforeIds, fromAssistantEditor) {
+  await refreshDocSummaries();
+  const allDocs = [...(lastDocData.resumes || []), ...(lastDocData.refs || [])];
+  const added = allDocs.filter(d => d.docId && !beforeIds.has(d.docId));
+  if (!added.length) return;
+  if (fromAssistantEditor && $('asstEditorView') && $('asstEditorView').style.display !== 'none') {
+    const set = new Set(asstDraftDocIds);
+    added.forEach(d => set.add(d.docId));
+    asstDraftDocIds = Array.from(set);
+    renderAsstMaterialChips();
+    renderAsstMaterialPickerList();
+    setStatus(`📎 Attached ${added.map(d => d.name).join(', ')} to this assistant`);
+    return;
+  }
+  const targetAsstId = $('docUploadAssistantSelect')?.value || '';
+  if (!targetAsstId) return;
+  const list = getAssistants().map(a => ({ ...a, docIds: Array.isArray(a.docIds) ? [...a.docIds] : [] }));
+  const target = list.find(a => a.id === targetAsstId);
+  if (!target) return;
+  const set = new Set(target.docIds);
+  added.forEach(d => set.add(d.docId));
+  target.docIds = Array.from(set);
+  await savePatch({ assistants: list });
+  setStatus(`📎 Assigned ${added.map(d => d.name).join(', ')} to "${target.name}"`);
+}
+
+async function pruneDeletedDocIdsFromAssistants(deletedIds) {
+  if (!deletedIds.length) return;
+  const gone = new Set(deletedIds);
+  const all = getAssistants();
+  let changed = false;
+  const next = all.map(a => {
+    const ids = Array.isArray(a.docIds) ? a.docIds : [];
+    const kept = ids.filter(id => !gone.has(id));
+    if (kept.length !== ids.length) changed = true;
+    return { ...a, docIds: kept };
+  });
+  if (changed) {
+    await savePatch({ assistants: next });
+  }
+}
+
+async function pickResumeFromOs(fromAssistantEditor = false) {
+  const beforeIds = currentDocIdSet();
   ragProgressState.justStarted = (settings?.ragUseAiEmbeddings !== false);
   try {
     const res = await invoke('pick_resume_file');
@@ -3894,12 +3978,14 @@ async function pickResumeFromOs() {
   } finally {
     ragProgressState.parsingResume = '';
     ragProgressState.parsingNames = [];
-    refreshDocSummaries();
+    await handleNewUploadsAssignment(beforeIds, !!fromAssistantEditor);
   }
 }
 async function removeResumeDoc(index) {
+  const removedId = (lastDocData.resumes || [])[index]?.docId;
   await invoke('remove_resume_doc', { index });
-  refreshDocSummaries();
+  await refreshDocSummaries();
+  if (removedId) await pruneDeletedDocIdsFromAssistants([removedId]);
 }
 async function indexResumesNow() {
   ragProgressState.justStarted = true;
@@ -3911,30 +3997,37 @@ async function toggleResumeDocEnabled(index, enabled) {
   refreshDocSummaries();
 }
 async function clearResumeDoc() {
+  const gone = (lastDocData.resumes || []).map(r => r.docId).filter(Boolean);
   await invoke('clear_resume');
-  refreshDocSummaries();
+  await refreshDocSummaries();
+  await pruneDeletedDocIdsFromAssistants(gone);
 }
-async function pickReferenceFromOs() {
+async function pickReferenceFromOs(fromAssistantEditor = false) {
+  const beforeIds = currentDocIdSet();
   ragProgressState.justStarted = (settings?.ragUseAiEmbeddings !== false);
   try {
     await invoke('pick_reference_files');
   } finally {
     ragProgressState.parsingNames = [];
-    refreshDocSummaries();
+    await handleNewUploadsAssignment(beforeIds, !!fromAssistantEditor);
   }
 }
 async function removeRefDoc(index) {
+  const removedId = (lastDocData.refs || [])[index]?.docId;
   await invoke('remove_reference_doc', { index });
-  refreshDocSummaries();
+  await refreshDocSummaries();
+  if (removedId) await pruneDeletedDocIdsFromAssistants([removedId]);
 }
 async function toggleRefDocEnabled(index, enabled) {
   await invoke('toggle_reference_doc', { index, enabled });
   refreshDocSummaries();
 }
 async function clearAllRefDocs() {
+  const gone = (lastDocData.refs || []).map(r => r.docId).filter(Boolean);
   await invoke('clear_reference_docs');
   $('ragSearchResultsBox').style.display = 'none';
-  refreshDocSummaries();
+  await refreshDocSummaries();
+  await pruneDeletedDocIdsFromAssistants(gone);
 }
 async function reindexRagVectors() {
   $('ragIndexStatusText').textContent = '⏳ Updating Smart Meaning index…';
@@ -4032,23 +4125,25 @@ function setupDropZone(zoneId, onFile) {
 }
 
 setupDropZone('resumeDropZone', async (name, b64) => {
+  const beforeIds = currentDocIdSet();
   ragProgressState.parsingResume = name;
   renderDocSummariesData(lastDocData);
   try {
     await invoke('upload_resume_base64', { name, base64Data: b64 });
   } finally {
     ragProgressState.parsingResume = '';
-    refreshDocSummaries();
+    await handleNewUploadsAssignment(beforeIds, false);
   }
 });
 setupDropZone('refDropZone', async (name, b64) => {
+  const beforeIds = currentDocIdSet();
   ragProgressState.justStarted = (settings?.ragUseAiEmbeddings !== false);
   addPendingFileNames([name]);
   try {
     await invoke('upload_reference_base64', { name, base64Data: b64 });
   } finally {
     removePendingFileName(name);
-    refreshDocSummaries();
+    await handleNewUploadsAssignment(beforeIds, false);
   }
 });
 
@@ -4657,6 +4752,7 @@ async function initControl() {
       $('testAiListenBtn').classList.toggle('btn-danger', isListening && activeTestAi);
       $('testAiListenBtn').classList.toggle('btn-primary', !(isListening && activeTestAi));
     }
+    renderLiveAssistantsSection();
     if (d.error) setStatus('⚠ Audio check: ' + d.error);
     else if (isListening) setStatus(activeTestAi
       ? '🧪 Mic AI Test Active (Speak to Test Live Overlay AI)'
@@ -5448,11 +5544,80 @@ function updateStealthCompare(val) {
 }
 
 function scrollToVaultSection() {
-  if (activeStudioTab !== 'live') {
-    switchTab('live', $('tabBtnLive'));
+  if (activeStudioTab !== 'docs') {
+    switchTab('docs', $('tabBtnDocs'));
   }
   const el = $('resumeDropZone');
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+let showQuickInterviewOverride = false;
+
+function toggleQuickInterviewCard(forceState) {
+  showQuickInterviewOverride = typeof forceState === 'boolean' ? forceState : !showQuickInterviewOverride;
+  renderLiveAssistantsSection();
+  if (showQuickInterviewOverride) {
+    const details = $('liveSetupDetails');
+    if (details) details.open = true;
+    setTimeout(() => $('companyInput')?.focus(), 40);
+  }
+}
+
+function populateDocUploadAssistantSelect() {
+  const sel = $('docUploadAssistantSelect');
+  if (!sel) return;
+  const prev = sel.value;
+  const list = getAssistants();
+  sel.innerHTML = `<option value="">Unassigned / Shared (assign later)</option>` +
+    list.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+  sel.value = prev && list.some(a => a.id === prev) ? prev : '';
+}
+
+function buildDocAssignRow(docId) {
+  if (!docId) return null;
+  const all = getAssistants();
+  const row = document.createElement('div');
+  row.className = 'doc-assign-row';
+  const assigned = all.filter(a => Array.isArray(a.docIds) && a.docIds.includes(docId));
+  const unassigned = all.filter(a => !Array.isArray(a.docIds) || !a.docIds.includes(docId));
+
+  if (!assigned.length) {
+    const pill = document.createElement('span');
+    pill.className = 'asst-type-pill';
+    pill.textContent = all.length ? 'Shared (unassigned)' : 'No assistants yet';
+    row.appendChild(pill);
+  } else {
+    assigned.forEach(a => {
+      const chip = document.createElement('span');
+      chip.className = 'asst-chip';
+      chip.innerHTML = `⚡ ${esc(a.name)} <button type="button" title="Unassign from ${esc(a.name)}" onclick="toggleDocAssistantAssignment('${escJsAttr(docId)}','${escJsAttr(a.id)}',false)">×</button>`;
+      row.appendChild(chip);
+    });
+  }
+
+  if (unassigned.length) {
+    const sel = document.createElement('select');
+    sel.className = 'doc-assign-sel';
+    sel.innerHTML = `<option value="">+ Assign to assistant…</option>` +
+      unassigned.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+    sel.onchange = () => {
+      if (sel.value) toggleDocAssistantAssignment(docId, sel.value, true);
+    };
+    row.appendChild(sel);
+  }
+  return row;
+}
+
+async function toggleDocAssistantAssignment(docId, asstId, assign) {
+  const list = getAssistants().map(a => ({ ...a, docIds: Array.isArray(a.docIds) ? [...a.docIds] : [] }));
+  const target = list.find(a => a.id === asstId);
+  if (!target) return;
+  const set = new Set(target.docIds);
+  if (assign) set.add(docId); else set.delete(docId);
+  target.docIds = Array.from(set);
+  await savePatch({ assistants: list });
+  renderDocSummariesData(lastDocData);
+  setStatus(assign ? `📎 Assigned file to "${target.name}"` : `Removed file from "${target.name}"`);
 }
 
 // ── HuddleMate-style Assistants & Test AI Workspace ──
@@ -5516,9 +5681,10 @@ function fillModelSelectOptions(sel, selectedProvider, selectedModel) {
 function renderLiveAssistantsSection() {
   const body = $('liveAssistantsBody');
   const badge = $('liveAsstCountBadge');
-  const banner = $('activeAssistantBanner');
+  const startCard = $('liveStartCard');
+  const quickBtn = $('liveQuickSetupBtn');
+  const closeQuickBtn = $('liveCloseQuickBtn');
   const details = $('liveSetupDetails');
-  const summary = $('liveSetupSummary');
   if (!body) return;
 
   const list = getAssistants();
@@ -5526,55 +5692,48 @@ function renderLiveAssistantsSection() {
   const active = list.find(a => a.id === activeId) || null;
   if (badge) badge.textContent = `${list.length} saved`;
 
-  if (active) {
-    const mLbl = findModelLabel(active.provider, active.model);
-    const meta = [copilotTypeLabel(active.copilotType), mLbl, active.role || active.company || 'General', active.autoSend === false ? 'Review First' : 'Auto Answer'];
-    if (banner) {
-      banner.style.display = 'flex';
-      banner.innerHTML = `<div style="min-width:0; flex:1;">
-        <div style="font-weight:800;">⚡ Active: ${esc(active.name)}</div>
-        <div style="font-size:10.5px; color:var(--text3); margin-top:2px;">${esc(meta.join(' · '))}</div>
-      </div>
-      <div class="row" style="gap:5px;">
-        <button type="button" class="btn btn-sm" onclick="openAssistantEditor('${escJsAttr(active.id)}', true)">Edit</button>
-        <button type="button" class="btn btn-sm" onclick="clearActiveAssistant()">Detach</button>
-      </div>`;
-    }
-    if (summary) summary.textContent = '▸ Customize / Override Setup';
-    const collapseKey = `active:${active.id}`;
-    if (details && lastAutoCollapseKey !== collapseKey) {
-      details.open = false;
-      lastAutoCollapseKey = collapseKey;
-    }
-  } else {
-    if (banner) { banner.style.display = 'none'; banner.innerHTML = ''; }
-    if (summary) summary.textContent = '▸ Interview Setup (Model, Company, Role & Mode)';
-    const collapseKey = `none:${list.length}`;
-    if (details && lastAutoCollapseKey !== collapseKey && list.length === 0) {
-      details.open = true;
-      lastAutoCollapseKey = collapseKey;
-    }
+  // Eliminate duplicate Start Interview card once user has saved assistants!
+  const showStartCard = !list.length || showQuickInterviewOverride;
+  if (startCard) startCard.style.display = showStartCard ? 'flex' : 'none';
+  if (quickBtn) quickBtn.style.display = list.length ? 'inline-block' : 'none';
+  if (closeQuickBtn) closeQuickBtn.style.display = list.length ? 'inline-block' : 'none';
+  if (!list.length && details && lastAutoCollapseKey !== 'none:0') {
+    details.open = true;
+    lastAutoCollapseKey = 'none:0';
   }
 
   if (!list.length) {
-    body.innerHTML = `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:6px 2px;">
+    body.innerHTML = `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:4px 2px;">
       <span style="font-size:11.5px; color:var(--text3);">Save your role, model, prompt &amp; materials once — next time you open the app, launch in 1 click.</span>
       <button type="button" class="btn btn-sm" onclick="saveCurrentSetupAsAssistant()">Save current setup</button>
     </div>`;
     return;
   }
 
+  const activeTestAi = !!settings.practiceMode;
+  const liveReal = isListening && !activeTestAi;
+  const lockMsg = selectedModelLockError(settings);
+
   body.innerHTML = `<div class="asst-quick-grid">${list.slice(0, 6).map(a => {
     const isAct = active && active.id === a.id;
-    const subBits = [copilotTypeLabel(a.copilotType), a.role || a.company || findModelLabel(a.provider, a.model)].filter(Boolean);
+    const isThisLive = liveReal && isAct;
+    const docCnt = Array.isArray(a.docIds) ? a.docIds.length : 0;
+    const subBits = [
+      a.role || a.company || 'General',
+      findModelLabel(a.provider, a.model),
+      a.autoSend === false ? 'Review First' : 'Auto Answer',
+      docCnt ? `${docCnt} doc${docCnt === 1 ? '' : 's'}` : 'Shared docs'
+    ].filter(Boolean);
+    const btnCls = isThisLive ? 'btn btn-sm btn-danger' : 'btn btn-sm btn-primary';
+    const btnLabel = isThisLive ? '⏹ End Interview' : (isAct && lockMsg ? '🔒 Locked' : '▶ Start Interview');
     return `<div class="asst-quick-card ${isAct ? 'active' : ''}" onclick="selectAssistantOnly('${escJsAttr(a.id)}')">
       <div class="asst-quick-top">
         <span class="asst-quick-name">${esc(a.name)}</span>
-        <span class="asst-type-pill">${esc(copilotTypeLabel(a.copilotType))}</span>
+        <span class="asst-type-pill">${isAct ? 'Active · ' : ''}${esc(copilotTypeLabel(a.copilotType))}</span>
       </div>
       <div class="asst-quick-sub">${esc(subBits.join(' · '))}</div>
       <div class="row" style="gap:5px; margin-top:2px;">
-        <button type="button" class="btn btn-sm btn-primary" style="flex:1;" onclick="event.stopPropagation(); launchAssistantById('${escJsAttr(a.id)}')">▶ Start</button>
+        <button type="button" class="${btnCls}" style="flex:1;" onclick="event.stopPropagation(); ${isThisLive ? 'toggleListening(false)' : `launchAssistantById('${escJsAttr(a.id)}')`}">${btnLabel}</button>
         <button type="button" class="btn btn-sm" onclick="event.stopPropagation(); openAssistantEditor('${escJsAttr(a.id)}', true)">Edit</button>
       </div>
     </div>`;
@@ -5600,26 +5759,39 @@ async function applyAssistantToSettings(a) {
     patch[prov + 'Model'] = model;
   }
   await savePatch(patch);
-  if (Array.isArray(a.docIds) && a.docIds.length > 0) {
-    const want = new Set(a.docIds);
-    const resumes = Array.isArray(lastDocData.resumes) ? lastDocData.resumes : [];
-    const refs = Array.isArray(lastDocData.refs) ? lastDocData.refs : [];
-    for (let i = 0; i < resumes.length; i++) {
-      const r = resumes[i];
-      const shouldEnable = want.has(r.docId);
-      if ((r.enabled !== false) !== shouldEnable) {
-        await invoke('toggle_resume_doc', { index: i, enabled: shouldEnable }).catch(() => {});
-      }
+  // Strict per-assistant document scoping:
+  // - If this assistant has assigned docIds, enable ONLY those docs.
+  // - Otherwise enable only shared docs (not exclusively assigned to other assistants).
+  const hasExplicit = Array.isArray(a.docIds) && a.docIds.length > 0;
+  const want = hasExplicit ? new Set(a.docIds) : null;
+  const assignedElsewhere = new Set();
+  getAssistants().forEach(other => {
+    if (other.id !== a.id && Array.isArray(other.docIds)) {
+      other.docIds.forEach(id => assignedElsewhere.add(id));
     }
-    for (let i = 0; i < refs.length; i++) {
-      const r = refs[i];
-      const shouldEnable = want.has(r.docId);
-      if ((r.enabled !== false) !== shouldEnable) {
-        await invoke('toggle_reference_doc', { index: i, enabled: shouldEnable }).catch(() => {});
-      }
+  });
+  const shouldEnableDoc = (docId) => want ? want.has(docId) : !assignedElsewhere.has(docId);
+
+  const resumes = Array.isArray(lastDocData.resumes) ? lastDocData.resumes : [];
+  const refs = Array.isArray(lastDocData.refs) ? lastDocData.refs : [];
+  let docsChanged = false;
+  for (let i = 0; i < resumes.length; i++) {
+    const r = resumes[i];
+    const shouldEnable = shouldEnableDoc(r.docId);
+    if ((r.enabled !== false) !== shouldEnable) {
+      await invoke('toggle_resume_doc', { index: i, enabled: shouldEnable }).catch(() => {});
+      docsChanged = true;
     }
-    await refreshDocSummaries().catch(() => {});
   }
+  for (let i = 0; i < refs.length; i++) {
+    const r = refs[i];
+    const shouldEnable = shouldEnableDoc(r.docId);
+    if ((r.enabled !== false) !== shouldEnable) {
+      await invoke('toggle_reference_doc', { index: i, enabled: shouldEnable }).catch(() => {});
+      docsChanged = true;
+    }
+  }
+  if (docsChanged) await refreshDocSummaries().catch(() => {});
   return true;
 }
 
@@ -5649,6 +5821,10 @@ async function quickLaunchActiveOrFocus() {
   const active = getAssistants().find(a => a.id === settings?.activeAssistantId);
   if (active && !isListening) {
     await launchAssistantById(active.id);
+    return;
+  }
+  if (getAssistants().length > 0 && !showQuickInterviewOverride) {
+    toggleQuickInterviewCard(true);
     return;
   }
   const details = $('liveSetupDetails');

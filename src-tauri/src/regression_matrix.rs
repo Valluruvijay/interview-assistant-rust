@@ -1884,8 +1884,15 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(!ctrl_html.contains("id=\"modePracticeBtn\""));
     assert!(ctrl_html.contains("id=\"tabBtnAssistants\""));
     assert!(ctrl_html.contains("id=\"tab-assistants\""));
+    assert!(ctrl_html.contains("id=\"tabBtnDocs\""));
+    assert!(ctrl_html.contains("id=\"tab-docs\""));
+    assert!(ctrl_html.contains("id=\"docUploadAssistantSelect\""));
+    assert!(!ctrl_html.contains("id=\"activeAssistantBanner\""));
     assert!(ctrl_html.contains("id=\"tabBtnTestAi\""));
     assert!(ctrl_html.contains("id=\"tab-testai\""));
+    let idx_docs_pane = ctrl_html.find("id=\"tab-docs\"").expect("tab-docs");
+    let idx_drop_resume = ctrl_html.find("id=\"resumeDropZone\"").expect("resumeDropZone");
+    assert!(idx_docs_pane < idx_drop_resume, "Documents uploader must live inside dedicated Documents tab");
     let idx_test_btn = ctrl_html.find("id=\"tabBtnTestAi\"").expect("tabBtnTestAi");
     let idx_practice_btn = ctrl_html.find("id=\"tabBtnPractice\"").expect("tabBtnPractice");
     assert!(idx_test_btn < idx_practice_btn, "Test AI tab must sit above Practice Studio");
