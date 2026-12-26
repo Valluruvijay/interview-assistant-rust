@@ -1366,6 +1366,7 @@ export function createWorkerHandler(deps = {}) {
 
         const redirectUri = `${baseUrl}/auth/${provider}/callback`;
         if (isGoogle) {
+          const reconsent = url.searchParams.get('reconsent') === '1';
           const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
           u.searchParams.set('client_id', env.GOOGLE_CLIENT_ID);
           u.searchParams.set('redirect_uri', redirectUri);
@@ -1373,7 +1374,9 @@ export function createWorkerHandler(deps = {}) {
           u.searchParams.set('scope', 'openid email profile https://www.googleapis.com/auth/drive.appdata');
           u.searchParams.set('access_type', 'offline');
           u.searchParams.set('state', state);
-          u.searchParams.set('prompt', 'consent select_account');
+          if (reconsent) {
+            u.searchParams.set('prompt', 'consent');
+          }
           return redirectResp(u.toString());
         }
         const u = new URL('https://github.com/login/oauth/authorize');
@@ -1561,6 +1564,39 @@ export function createWorkerHandler(deps = {}) {
             buildCookie(ADMIN_COOKIE, '', { maxAge: 0, secure: isHttps })
           ]
         });
+      }
+
+      // Single-use browser SSO handoff from desktop app -> logged-in /dashboard
+      if (method === 'POST' && pathname === '/api/desktop/dashboard-link') {
+        const user = await getAuthUser();
+        if (!user) return jsonResp({ error: 'Not signed in' }, 401);
+        if (user.status === 'blocked') return jsonResp({ error: 'Account blocked by administrator' }, 403);
+        const code = randomToken(24);
+        const cutoff = Date.now() - 15 * 60 * 1000;
+        await db.prepare('DELETE FROM oauth_states WHERE created_at_ms < ?').bind(cutoff).run();
+        await db.prepare(`
+          INSERT INTO oauth_states (state, provider, flow, next_path, desktop_port, desktop_state, created_at_ms)
+          VALUES (?, 'handoff', 'handoff', '/dashboard', NULL, ?, ?)
+        `).bind(code, String(user.id), Date.now()).run();
+        return jsonResp({ ok: true, url: `${baseUrl}/auth/handoff?code=${encodeURIComponent(code)}` });
+      }
+
+      if (method === 'GET' && pathname === '/auth/handoff') {
+        const code = String(url.searchParams.get('code') || '').trim();
+        if (!code) return redirectResp('/login');
+        const saved = await db.prepare("SELECT * FROM oauth_states WHERE state = ? AND provider = 'handoff'").bind(code).first();
+        if (!saved) return redirectResp('/login');
+        await db.prepare('DELETE FROM oauth_states WHERE state = ?').bind(code).run();
+        if (Date.now() - Number(saved.created_at_ms) > 2 * 60 * 1000) {
+          return redirectResp('/login');
+        }
+        const user = await getUserById(db, String(saved.desktop_state || ''));
+        if (!user) return redirectResp('/login');
+        if (user.status === 'blocked') {
+          return htmlResp(messagePage('Account Blocked', '<p>Your Talently AI account has been paused by the administrator.</p>'), 403);
+        }
+        const token = await createJwt({ sub: user.id, email: user.email, provider: user.provider }, secret);
+        return redirectResp('/dashboard', [buildCookie(USER_COOKIE, token, { secure: isHttps })]);
       }
 
       if (method === 'GET' && pathname === '/api/me') {

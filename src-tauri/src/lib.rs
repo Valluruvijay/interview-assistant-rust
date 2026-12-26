@@ -88,17 +88,33 @@ use models::{
 };
 use storage::{build_session_name, StorageManager};
 use win32_stealth::{
-    apply_content_protection, capture_screen_to_jpeg, set_keep_awake, set_overlay_no_activate,
-    set_overlay_opacity_and_clickthrough, set_window_content_protection, set_window_taskbar_hidden,
+    apply_content_protection, capture_screen_to_jpeg, force_webview_repaint, set_keep_awake,
+    set_overlay_no_activate, set_overlay_opacity_and_clickthrough, set_window_content_protection,
+    set_window_taskbar_hidden,
 };
 
 const CONTROL_IDEAL_WIDTH: f64 = 860.0;
 const CONTROL_IDEAL_HEIGHT: f64 = 760.0;
 
 fn apply_control_stealth_state(control: &tauri::WebviewWindow, stealth_enabled: bool) {
-    set_window_content_protection(control, stealth_enabled);
-    set_window_taskbar_hidden(control, stealth_enabled);
-    let _ = control.set_skip_taskbar(stealth_enabled);
+    let aff_changed = set_window_content_protection(control, stealth_enabled);
+    let style_changed = set_window_taskbar_hidden(control, stealth_enabled);
+    if aff_changed || style_changed {
+        let _ = control.set_skip_taskbar(stealth_enabled);
+        if control.is_visible().unwrap_or(false) {
+            force_webview_repaint(control);
+            let ctrl_c = control.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+                let ctrl_inner = ctrl_c.clone();
+                let _ = ctrl_c.run_on_main_thread(move || {
+                    if ctrl_inner.is_visible().unwrap_or(false) {
+                        force_webview_repaint(&ctrl_inner);
+                    }
+                });
+            });
+        }
+    }
 }
 
 pub struct AppState {
@@ -621,7 +637,6 @@ fn show_control_window(app: &AppHandle) {
         let _ = ctrl.unminimize();
         fit_window_to_work_area(&ctrl, CONTROL_IDEAL_WIDTH, CONTROL_IDEAL_HEIGHT);
         anchor_control_top_center(&ctrl);
-        apply_control_stealth_state(&ctrl, app_stealth);
         let _ = ctrl.show();
         apply_control_stealth_state(&ctrl, app_stealth);
         let _ = ctrl.set_focus();
@@ -1123,11 +1138,52 @@ fn open_external_url(url: String) -> Result<(), String> {
     Ok(())
 }
 
+async fn mint_dashboard_handoff_url(client: &reqwest::Client, portal: &str, token: &str) -> Option<String> {
+    let base = portal.trim().trim_end_matches('/');
+    let tok = token.trim();
+    if tok.is_empty() || !(base.starts_with("http://") || base.starts_with("https://")) {
+        return None;
+    }
+    let endpoint = format!("{base}/api/desktop/dashboard-link");
+    let res = client
+        .post(&endpoint)
+        .bearer_auth(tok)
+        .timeout(std::time::Duration::from_secs(4))
+        .send()
+        .await
+        .ok()?;
+    if !res.status().is_success() {
+        return None;
+    }
+    let body = res.json::<Value>().await.ok()?;
+    let url = body.get("url").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if url.starts_with("http://") || url.starts_with("https://") {
+        Some(url.to_string())
+    } else {
+        None
+    }
+}
+
+#[tauri::command]
+async fn open_web_dashboard(state: State<'_, AppState>) -> Result<String, String> {
+    let s = state.storage.get_settings();
+    let portal = s.auth_portal_url.trim().trim_end_matches('/').to_string();
+    let fallback = format!("{portal}/dashboard");
+    let target = mint_dashboard_handoff_url(&state.ai.http, &portal, &s.auth_session_token)
+        .await
+        .unwrap_or(fallback);
+    if target.starts_with("http://") || target.starts_with("https://") {
+        open_url_in_system_browser(&target);
+    }
+    Ok(target)
+}
+
 #[tauri::command]
 async fn start_desktop_oauth_login(
     app: AppHandle,
     state: State<'_, AppState>,
     provider: String,
+    reconsent: Option<bool>,
 ) -> Result<Value, String> {
     use rand::RngCore;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1159,10 +1215,11 @@ async fn start_desktop_oauth_login(
     rand::thread_rng().fill_bytes(&mut nonce_bytes);
     let nonce: String = nonce_bytes.iter().map(|b| format!("{b:02x}")).collect();
 
+    let extra_prompt = if reconsent.unwrap_or(false) { "&reconsent=1" } else { "" };
     let auth_url = match prov.as_str() {
         "email-login" => format!("{portal}/login?flow=desktop&desktop_port={port}&desktop_state={nonce}"),
         "email-signup" => format!("{portal}/signup?flow=desktop&desktop_port={port}&desktop_state={nonce}"),
-        _ => format!("{portal}/auth/{prov}?flow=desktop&desktop_port={port}&desktop_state={nonce}"),
+        _ => format!("{portal}/auth/{prov}?flow=desktop&desktop_port={port}&desktop_state={nonce}{extra_prompt}"),
     };
     open_url_in_system_browser(&auth_url);
 
@@ -1221,7 +1278,10 @@ async fn start_desktop_oauth_login(
         "authUserAvatar": avatar,
         "is_admin": is_admin
     }))?;
-    let dash_url = format!("{}/dashboard", updated.auth_portal_url.trim().trim_end_matches('/'));
+    let portal_base = updated.auth_portal_url.trim().trim_end_matches('/').to_string();
+    let dash_url = mint_dashboard_handoff_url(&state.ai.http, &portal_base, &token)
+        .await
+        .unwrap_or_else(|| format!("{portal_base}/dashboard"));
     let redirect_html = format!(
         "<!DOCTYPE html><html><head><meta charset='utf-8'><meta http-equiv='refresh' content='0;url={dash_url}'><title>Talently AI</title></head>\
          <body style='background:#070a10;color:#f1f5f9;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'>\
@@ -3668,6 +3728,7 @@ pub fn run() {
             on_logo_clicked,
             get_overlay_collapsed_state,
             open_external_url,
+            open_web_dashboard,
             start_desktop_oauth_login,
             check_desktop_auth_heartbeat,
             get_daily_quota,

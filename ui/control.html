@@ -4245,14 +4245,16 @@ function setVaultStatusMsg(type, text) {
 }
 
 function openWebDashboard() {
-  const base = (settings?.authPortalUrl || 'https://talently-ai-portal.talently-ai.workers.dev').replace(/\/+$/, '');
-  invoke('open_external_url', { url: `${base}/dashboard` }).catch(() => {});
+  invoke('open_web_dashboard').catch(() => {
+    const base = (settings?.authPortalUrl || 'https://talently-ai-portal.talently-ai.workers.dev').replace(/\/+$/, '');
+    invoke('open_external_url', { url: `${base}/dashboard` }).catch(() => {});
+  });
 }
 
 function reconnectStorageOAuth() {
   const prov = (lastCloudVaultStorage?.provider || settings?.authUserProvider || 'google');
   if (prov === 'google' || prov === 'github') {
-    startDesktopOAuth(prov);
+    startDesktopOAuth(prov, true);
   }
 }
 
@@ -4287,7 +4289,7 @@ async function syncCloudVault(manual = false) {
   }
 }
 
-async function startDesktopOAuth(provider) {
+async function startDesktopOAuth(provider, reconsent = false) {
   const lblMap = {
     google: 'Google (Gmail)',
     github: 'GitHub',
@@ -4296,7 +4298,7 @@ async function startDesktopOAuth(provider) {
   };
   if ($('authLockStatus')) $('authLockStatus').textContent = `Opening browser for ${lblMap[provider] || provider}…`;
   try {
-    await invoke('start_desktop_oauth_login', { provider });
+    await invoke('start_desktop_oauth_login', { provider, reconsent: !!reconsent });
     if ($('authLockStatus')) $('authLockStatus').textContent = '';
     setStatus('✅ Signed in! Your Web Dashboard opened in the browser.');
     switchTab('live', $('tabBtnLive'));

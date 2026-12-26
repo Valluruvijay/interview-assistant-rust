@@ -19,28 +19,75 @@ fn get_hwnd(window: &WebviewWindow) -> Option<windows::Win32::Foundation::HWND> 
 }
 
 /// Apply or clear OS hardware screen-capture exclusion for a window.
+/// Returns `true` when the display affinity actually changed.
 /// Windows 10 2004+ / Windows 11 uses `WDA_EXCLUDEFROMCAPTURE` (completely invisible on capture),
 /// falling back to `WDA_MONITOR` on older Windows versions; `enabled == false` sets `WDA_NONE`.
 /// macOS uses `NSWindow.setSharingType(.none)` via Tauri's `set_content_protected`.
-pub fn set_window_content_protection(window: &WebviewWindow, enabled: bool) {
+pub fn set_window_content_protection(window: &WebviewWindow, enabled: bool) -> bool {
     #[cfg(windows)]
     if let Some(hwnd) = get_hwnd(window) {
         use windows::Win32::UI::WindowsAndMessaging::{
-            SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR, WDA_NONE,
+            GetWindowDisplayAffinity, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE,
+            WDA_MONITOR, WDA_NONE,
         };
         unsafe {
+            let mut cur: u32 = 0;
+            let has_cur = GetWindowDisplayAffinity(hwnd, &mut cur).is_ok();
             if enabled {
+                if has_cur && (cur == WDA_EXCLUDEFROMCAPTURE.0 || cur == WDA_MONITOR.0) {
+                    return false;
+                }
                 if SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE).is_err() {
                     let _ = SetWindowDisplayAffinity(hwnd, WDA_MONITOR);
                 }
+                return true;
             } else {
+                if has_cur && cur == WDA_NONE.0 {
+                    return false;
+                }
                 let _ = SetWindowDisplayAffinity(hwnd, WDA_NONE);
+                return true;
             }
         }
     }
     #[cfg(not(windows))]
     {
         let _ = window.set_content_protected(enabled);
+        return false;
+    }
+    #[cfg(windows)]
+    false
+}
+
+/// Force Win32 DWM and WebView2 Chromium to immediately re-present the live HTML
+/// frame after changing `SetWindowDisplayAffinity` or `GWL_EXSTYLE` on Windows 10/11.
+/// Prevents the blank white frame caused by a detached WebView2 composition surface.
+pub fn force_webview_repaint(window: &WebviewWindow) {
+    #[cfg(windows)]
+    {
+        if let Some(hwnd) = get_hwnd(window) {
+            use windows::Win32::Graphics::Gdi::{
+                RedrawWindow, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW,
+            };
+            unsafe {
+                let _ = RedrawWindow(
+                    hwnd,
+                    None,
+                    None,
+                    RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN | RDW_FRAME,
+                );
+            }
+        }
+        let _ = window.with_webview(|wv| unsafe {
+            let ctrl = wv.controller();
+            let _ = ctrl.NotifyParentWindowPositionChanged();
+            let _ = ctrl.SetIsVisible(false);
+            let _ = ctrl.SetIsVisible(true);
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
     }
 }
 
@@ -121,7 +168,8 @@ pub fn set_overlay_opacity_and_clickthrough(window: &WebviewWindow, opacity: f64
 }
 
 /// Force a window off (or back onto) the OS taskbar / Dock switcher.
-pub fn set_window_taskbar_hidden(window: &WebviewWindow, hidden: bool) {
+/// Returns `true` when the extended style actually changed.
+pub fn set_window_taskbar_hidden(window: &WebviewWindow, hidden: bool) -> bool {
     #[cfg(windows)]
     if let Some(hwnd) = get_hwnd(window) {
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -147,6 +195,7 @@ pub fn set_window_taskbar_hidden(window: &WebviewWindow, hidden: bool) {
                     0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                 );
+                return true;
             }
         }
     }
@@ -154,6 +203,7 @@ pub fn set_window_taskbar_hidden(window: &WebviewWindow, hidden: bool) {
     {
         let _ = window.set_skip_taskbar(hidden);
     }
+    false
 }
 
 #[cfg(target_os = "macos")]

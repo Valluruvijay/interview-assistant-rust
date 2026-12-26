@@ -443,6 +443,7 @@ function createPortalServer(options = {}) {
     const redirectUri = `${baseUrl}/auth/${provider}/callback`;
 
     if (isGoogle) {
+      const reconsent = urlObj.searchParams.get('reconsent') === '1';
       const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
       authUrl.searchParams.set('client_id', googleClientId);
       authUrl.searchParams.set('redirect_uri', redirectUri);
@@ -450,7 +451,9 @@ function createPortalServer(options = {}) {
       authUrl.searchParams.set('scope', 'openid email profile https://www.googleapis.com/auth/drive.appdata');
       authUrl.searchParams.set('access_type', 'offline');
       authUrl.searchParams.set('state', state);
-      authUrl.searchParams.set('prompt', 'consent select_account');
+      if (reconsent) {
+        authUrl.searchParams.set('prompt', 'consent');
+      }
       return redirect(res, authUrl.toString());
     }
 
@@ -683,6 +686,38 @@ function createPortalServer(options = {}) {
             buildCookie(USER_COOKIE, '', { maxAge: 0, secure: isHttps }),
             buildCookie(ADMIN_COOKIE, '', { maxAge: 0, secure: isHttps })
           ]
+        });
+      }
+
+      // Single-use browser SSO handoff from desktop app -> logged-in /dashboard
+      if (method === 'POST' && pathname === '/api/desktop/dashboard-link') {
+        const user = getAuthUser(req);
+        if (!user) return sendJson(res, 401, { error: 'Not signed in' });
+        if (user.status === 'blocked') return sendJson(res, 403, { error: 'Account blocked by administrator' });
+        const code = crypto.randomBytes(24).toString('base64url');
+        db.createOAuthState({
+          state: code,
+          provider: 'handoff',
+          flow: 'web',
+          nextPath: '/dashboard',
+          desktopPort: null,
+          desktopState: String(user.id)
+        });
+        return sendJson(res, 200, { ok: true, url: `${baseUrl}/auth/handoff?code=${encodeURIComponent(code)}` });
+      }
+
+      if (method === 'GET' && pathname === '/auth/handoff') {
+        const code = String(urlObj.searchParams.get('code') || '').trim();
+        const saved = code ? db.consumeOAuthState(code, 'handoff') : null;
+        if (!saved) return redirect(res, '/login');
+        const user = db.getUserById(String(saved.desktopState || ''));
+        if (!user) return redirect(res, '/login');
+        if (user.status === 'blocked') {
+          return sendHtml(res, 403, messagePage('Account Blocked', '<p>Your Talently AI account has been paused by the administrator.</p>'));
+        }
+        const token = createJwt({ sub: user.id, email: user.email, provider: user.provider }, sessionSecret);
+        return redirect(res, '/dashboard', {
+          'Set-Cookie': buildCookie(USER_COOKIE, token, { secure: isHttps })
         });
       }
 
