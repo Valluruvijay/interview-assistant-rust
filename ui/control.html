@@ -6,15 +6,17 @@
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   :root {
-    --bg: #080c13;
-    --bg2: #0f1623;
-    --card: #131c2c;
-    --card2: #192438;
-    --border: rgba(255, 255, 255, 0.08);
-    --border-strong: rgba(16, 185, 129, 0.38);
-    --accent: #10B981;
-    --accent-dark: #059669;
-    --accent2: #34d399;
+    --bg: #0f1218;
+    --bg2: #141923;
+    --card: #19202e;
+    --card2: #20293a;
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(37, 99, 235, 0.45);
+    --accent: #2563eb;
+    --accent-dark: #1d4ed8;
+    --accent2: #60a5fa;
+    --accent-soft: rgba(37, 99, 235, 0.16);
+    --emerald: #10b981;
     --text: #f8fafc;
     --text2: #cbd5e1;
     --text3: #94a3b8;
@@ -25,27 +27,33 @@
   }
   body.theme-midnight {
     --bg: #020409;
-    --bg2: #05080f;
-    --card: #0a0e18;
-    --card2: #0f1524;
+    --bg2: #060911;
+    --card: #0c111d;
+    --card2: #111827;
     --border: rgba(255, 255, 255, 0.08);
+    --accent: #10b981;
+    --accent-dark: #059669;
+    --accent2: #34d399;
+    --accent-soft: rgba(16, 185, 129, 0.14);
     --text: #f8fafc;
     --text2: #cbd5e1;
     --text3: #94a3b8;
   }
   body.theme-light {
-    --bg: #f1f5f9;
+    --bg: #f4f7fb;
     --bg2: #ffffff;
     --card: #ffffff;
-    --card2: #e2e8f0;
-    --border: rgba(15, 23, 42, 0.14);
-    --border-strong: rgba(4, 120, 87, 0.38);
-    --accent: #047857;
-    --accent-dark: #065f46;
-    --accent2: #059669;
+    --card2: #f1f5f9;
+    --border: #e5ebf3;
+    --border-strong: rgba(37, 99, 235, 0.36);
+    --accent: #2563eb;
+    --accent-dark: #1d4ed8;
+    --accent2: #1d4ed8;
+    --accent-soft: #eaf2ff;
+    --emerald: #059669;
     --text: #0f172a;
     --text2: #334155;
-    --text3: #475569;
+    --text3: #64748b;
   }
   html, body {
     width: 100%;
@@ -188,8 +196,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 7px 14px;
-    background: rgba(15, 22, 35, 0.92);
+    padding: 6px 14px;
+    background: var(--bg2);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
     flex-wrap: wrap;
@@ -199,21 +207,22 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 3px 8px;
+    padding: 3px 9px;
     border-radius: 999px;
     font-size: 11px;
     font-weight: 700;
-    background: rgba(16, 185, 129, 0.12);
-    color: #6ee7b7;
-    border: 1px solid rgba(16, 185, 129, 0.28);
+    background: rgba(16, 185, 129, 0.13);
+    color: var(--emerald);
+    border: 1px solid rgba(16, 185, 129, 0.3);
     cursor: default;
   }
   .r-pill.warn {
     background: rgba(245, 158, 11, 0.14);
-    color: #fcd34d;
+    color: #d97706;
     border-color: rgba(245, 158, 11, 0.4);
     cursor: pointer;
   }
+  body:not(.theme-light) .r-pill.warn { color: #fcd34d; }
   .r-pill.warn:hover { background: rgba(245, 158, 11, 0.24); }
   .status-line {
     font-size: 11px;
@@ -224,54 +233,282 @@
     max-width: 420px;
   }
 
-  /* 5 Calm Studio Tabs */
+  /* Modern Sidebar App Shell (mirrors Talently AI Web Dashboard) */
+  .workspace-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
   .tabs {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    width: 196px;
     background: var(--bg2);
-    border-bottom: 1px solid var(--border);
-    padding: 4px 8px 0 8px;
+    border-right: 1px solid var(--border);
+    padding: 12px 10px 12px 10px;
+    display: flex;
+    flex-direction: column;
     gap: 3px;
     flex-shrink: 0;
+    overflow-y: auto;
   }
-  .tab-btn {
-    background: transparent;
+  .side-label {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
     color: var(--text3);
+    padding: 12px 10px 4px 10px;
+    opacity: 0.8;
+  }
+  .tab-btn, .side-link {
+    background: transparent;
+    color: var(--text2);
     border: none;
-    border-bottom: 2px solid transparent;
-    border-radius: 8px 8px 0 0;
-    padding: 8px 4px;
-    font-size: 11px;
-    font-weight: 700;
+    border-radius: 10px;
+    padding: 9px 11px;
+    font-size: 12.5px;
+    font-weight: 600;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background 0.14s ease, color 0.14s ease;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    flex-shrink: 0;
   }
-  .tab-btn:hover { color: var(--text); background: rgba(255,255,255,0.03); }
-  .tab-btn.active { color: var(--accent2); border-bottom-color: var(--accent2); background: rgba(16, 185, 129, 0.09); }
+  .tab-btn:hover, .side-link:hover { color: var(--text); background: var(--card2); }
+  .tab-btn.active {
+    color: var(--accent2);
+    background: var(--accent-soft);
+    font-weight: 700;
+  }
+  .side-user-card {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 10px;
+    border-radius: 12px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+  }
+  .side-user-card:hover { border-color: var(--accent); }
+  .side-user-avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #2563eb, #10b981);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .side-user-meta { min-width: 0; flex: 1; }
+  .side-user-name { font-size: 12px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side-user-sub { font-size: 10px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Launch Now Gradient Cards */
+  .launch-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .launch-hero {
+    position: relative;
+    overflow: hidden;
+    border: none;
+    border-radius: 14px;
+    padding: 13px 14px 12px;
+    color: #fff;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 7px;
+    min-height: 104px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+  }
+  .launch-hero:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(0, 0, 0, 0.3); }
+  .launch-hero.blue { background: linear-gradient(135deg, #2563eb 0%, #1e40af 100%); }
+  .launch-hero.plum { background: linear-gradient(135deg, #9d174d 0%, #581c87 100%); }
+  .launch-hero.green { background: linear-gradient(135deg, #0f766e 0%, #064e3b 100%); }
+  .launch-hero-title { font-size: 13.5px; font-weight: 800; letter-spacing: -0.01em; position: relative; z-index: 1; }
+  .launch-hero-sub { font-size: 10.5px; color: rgba(255, 255, 255, 0.86); line-height: 1.35; position: relative; z-index: 1; }
+  .launch-hero-pill {
+    align-self: flex-start;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.2);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    position: relative;
+    z-index: 1;
+  }
+  .launch-hero-wm {
+    position: absolute;
+    right: -10px;
+    bottom: -14px;
+    width: 72px;
+    height: 72px;
+    opacity: 0.16;
+    stroke: #fff;
+    fill: none;
+    stroke-width: 1.8;
+    pointer-events: none;
+  }
+
+  /* Interactive "You vs Others" Stealth Comparison Slider */
+  .stealth-compare {
+    position: relative;
+    width: 100%;
+    height: 152px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: #141821;
+    user-select: none;
+  }
+  .sc-layer {
+    position: absolute;
+    inset: 0;
+    padding: 10px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    gap: 7px;
+  }
+  .sc-tile {
+    border-radius: 8px;
+    background: #1f2633;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .sc-av {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    opacity: 0.85;
+  }
+  .sc-callbar {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 7px;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  .sc-cb-dot { width: 12px; height: 12px; border-radius: 50%; }
+  .sc-overlay-mock {
+    position: absolute;
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 58%;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.86);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    padding: 8px 10px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .sc-mock-bar { display: flex; justify-content: space-between; align-items: center; font-size: 9px; font-weight: 800; color: #6ee7b7; }
+  .sc-mock-line { height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.25); }
+  .sc-you-layer { clip-path: inset(0 48% 0 0); }
+  .sc-badge {
+    position: absolute;
+    bottom: 8px;
+    font-size: 9.5px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #fff;
+    pointer-events: none;
+    z-index: 4;
+  }
+  .sc-badge.left { left: 8px; }
+  .sc-badge.right { right: 8px; }
+  .sc-divider {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 52%;
+    width: 2px;
+    background: #fff;
+    box-shadow: 0 0 8px rgba(0, 0, 0, 0.6);
+    pointer-events: none;
+    z-index: 5;
+  }
+  .sc-handle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: #fff;
+    color: #0f172a;
+    font-size: 10px;
+    font-weight: 900;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  }
+  .sc-range {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: ew-resize;
+    z-index: 6;
+  }
 
   .main {
     flex: 1;
     overflow-y: auto;
-    padding: 12px 14px 20px 14px;
+    padding: 14px 18px 24px 18px;
+    min-width: 0;
   }
   .main::-webkit-scrollbar { width: 6px; }
-  .main::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 4px; }
+  .main::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.25); border-radius: 4px; }
   .tab-pane { display: none; flex-direction: column; gap: 12px; }
   .tab-pane.active { display: flex; }
 
   .card {
     background: var(--card);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 13px 14px;
+    border-radius: 14px;
+    padding: 14px 16px;
     display: flex;
     flex-direction: column;
     gap: 10px;
-    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
   }
+  body.theme-light .card { box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.05); }
   .card-title {
     display: flex;
     align-items: center;
@@ -677,11 +914,16 @@
     .card { padding: 8px 10px; gap: 6px; }
     .score-num { font-size: 17px; }
   }
+  @media (max-width: 680px) {
+    .workspace-body { flex-direction: column; }
+    .tabs { width: 100%; flex-direction: row; border-right: none; border-bottom: 1px solid var(--border); padding: 4px 6px; overflow-x: auto; }
+    .side-label, .side-user-card, .side-link { display: none; }
+    .tab-btn { width: auto; padding: 6px 9px; font-size: 11px; }
+    .launch-strip { grid-template-columns: 1fr; }
+  }
   @media (max-width: 440px) {
     .top-actions { gap: 4px; }
     .top-btn { padding: 4px 6px; font-size: 10.5px; }
-    .tabs { padding: 3px 6px 0 6px; gap: 3px; }
-    .tab-btn { font-size: 11px; padding: 6px 4px; }
   }
 
   /* Modals */
@@ -804,6 +1046,50 @@
             <input type="range" id="appFontSlider" min="11" max="20" value="13" oninput="changeAppFontSize(this.value)">
           </div>
         </div>
+        <div class="card-title">
+          <span>🛡 Screen-Share Visibility Preview</span>
+          <span class="badge">Drag to compare</span>
+        </div>
+        <div class="stealth-compare" id="stealthCompareBox">
+          <div class="sc-layer">
+            <div class="sc-tile"><div class="sc-av" style="background:#38bdf8;"></div></div>
+            <div class="sc-tile"><div class="sc-av" style="background:#a78bfa;"></div></div>
+            <div class="sc-tile"><div class="sc-av" style="background:#f472b6;"></div></div>
+            <div class="sc-tile"><div class="sc-av" style="background:#34d399;"></div></div>
+            <div class="sc-tile"><div class="sc-av" style="background:#fbbf24;"></div></div>
+            <div class="sc-tile"><div class="sc-av" style="background:#60a5fa;"></div></div>
+            <div class="sc-callbar">
+              <div class="sc-cb-dot" style="background:#64748b;"></div>
+              <div class="sc-cb-dot" style="background:#64748b;"></div>
+              <div class="sc-cb-dot" style="background:#10b981;"></div>
+              <div class="sc-cb-dot" style="background:#ef4444;"></div>
+            </div>
+          </div>
+          <div class="sc-layer sc-you-layer" id="scYouLayer">
+            <div class="sc-tile"><div class="sc-av" style="background:#38bdf8;"></div></div>
+            <div class="sc-tile"><div class="sc-av" style="background:#a78bfa;"></div></div>
+            <div class="sc-tile"><div class="sc-av" style="background:#f472b6;"></div></div>
+            <div class="sc-tile"><div class="sc-av" style="background:#34d399;"></div></div>
+            <div class="sc-tile"><div class="sc-av" style="background:#fbbf24;"></div></div>
+            <div class="sc-tile"><div class="sc-av" style="background:#60a5fa;"></div></div>
+            <div class="sc-overlay-mock">
+              <div class="sc-mock-bar"><span>Talently AI</span><span>● Live</span></div>
+              <div class="sc-mock-line" style="width:72%;"></div>
+              <div class="sc-mock-line" style="width:92%;"></div>
+              <div class="sc-mock-line" style="width:54%;"></div>
+            </div>
+            <div class="sc-callbar">
+              <div class="sc-cb-dot" style="background:#64748b;"></div>
+              <div class="sc-cb-dot" style="background:#64748b;"></div>
+              <div class="sc-cb-dot" style="background:#10b981;"></div>
+              <div class="sc-cb-dot" style="background:#ef4444;"></div>
+            </div>
+          </div>
+          <span class="sc-badge left">👁 You</span>
+          <span class="sc-badge right">🔒 Others see</span>
+          <div class="sc-divider" id="scDivider"><div class="sc-handle">&lt;&gt;</div></div>
+          <input type="range" class="sc-range" min="10" max="90" value="52" aria-label="Drag to compare what you see versus what others see" oninput="updateStealthCompare(this.value)">
+        </div>
         <div class="aw-preview-wrap">
           <div class="aw-preview" id="answerWindowPreview">
             <div class="aw-prev-bar" id="awPreviewBar">
@@ -868,20 +1154,61 @@
     </div>
   </div>
 
-  <!-- 5 CALM STUDIO TABS -->
-  <div class="tabs">
-    <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live', this)">▶ Interview</button>
-    <button class="tab-btn" id="tabBtnPractice" onclick="switchTab('practice', this)">🎯 Practice Studio</button>
-    <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)" style="display:none;">🤖 AI Models &amp; STT</button>
-    <button class="tab-btn" id="tabBtnLook" onclick="switchTab('look', this)">📚 History</button>
-    <button class="tab-btn" id="tabBtnAnalytics" onclick="switchTab('analytics', this)">📊 Analytics</button>
-  </div>
+  <!-- MODERN SIDEBAR WORKSPACE SHELL -->
+  <div class="workspace-body">
+    <aside class="tabs" aria-label="Main navigation">
+      <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live', this)">▶ Interview</button>
+      <button class="tab-btn" id="tabBtnPractice" onclick="switchTab('practice', this)">🎯 Practice Studio</button>
+      <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)" style="display:none;">🤖 AI Models &amp; STT</button>
+      <button class="tab-btn" id="tabBtnLook" onclick="switchTab('look', this)">📚 History</button>
+      <button class="tab-btn" id="tabBtnAnalytics" onclick="switchTab('analytics', this)">📊 Analytics</button>
 
-  <div class="main">
-    <!-- ══════════════════════════════════════════════════════════════════ -->
-    <!-- TAB 1: ▶ INTERVIEW (Start & Practice, Job Context, Files & Rules)  -->
-    <!-- ══════════════════════════════════════════════════════════════════ -->
-    <div class="tab-pane active" id="tab-live">
+      <div class="side-label">More</div>
+      <button type="button" class="side-link" onclick="openAccountModal()">🎨 Appearance &amp; Stealth</button>
+      <button type="button" class="side-link" onclick="openMobileModal()">📱 Phone Remote</button>
+      <button type="button" class="side-link" onclick="openWebDashboard()">↗ Web Dashboard</button>
+
+      <div class="side-user-card" onclick="openAccountModal()" title="Open Account, Plan &amp; Theme">
+        <div class="side-user-avatar" id="sideUserAvatar">?</div>
+        <div class="side-user-meta">
+          <div class="side-user-name" id="sideUserName">Account</div>
+          <div class="side-user-sub" id="sideUserSub">Sign in</div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <!-- ══════════════════════════════════════════════════════════════════ -->
+      <!-- TAB 1: ▶ INTERVIEW (Launch Now, Job Context, Files & Rules)        -->
+      <!-- ══════════════════════════════════════════════════════════════════ -->
+      <div class="tab-pane active" id="tab-live">
+        <!-- 3 Gradient Launch Now Quick-Action Cards -->
+        <div class="launch-strip">
+          <button type="button" class="launch-hero blue" onclick="$('companyInput').focus()">
+            <div>
+              <div class="launch-hero-title">Live Interview</div>
+              <div class="launch-hero-sub">Real-time listening &amp; resume answers</div>
+            </div>
+            <span class="launch-hero-pill">Setup &amp; Start →</span>
+            <svg class="launch-hero-wm" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><circle cx="12" cy="10" r="3"/></svg>
+          </button>
+          <button type="button" class="launch-hero plum" onclick="switchTab('practice', $('tabBtnPractice'))">
+            <div>
+              <div class="launch-hero-title">Practice Studio</div>
+              <div class="launch-hero-sub">Mock Q&amp;As with voice &amp; posture coach</div>
+            </div>
+            <span class="launch-hero-pill">Rehearse →</span>
+            <svg class="launch-hero-wm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+          </button>
+          <button type="button" class="launch-hero green" onclick="scrollToVaultSection()">
+            <div>
+              <div class="launch-hero-title">Resumes &amp; Vault</div>
+              <div class="launch-hero-sub">5 resumes &amp; 10 study notes (RAG)</div>
+            </div>
+            <span class="launch-hero-pill">Manage →</span>
+            <svg class="launch-hero-wm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          </button>
+        </div>
       <div class="card">
         <div class="card-title">
           <span>🎙️ Start Interview &amp; Test AI Models</span>
@@ -1541,6 +1868,7 @@
         </div>
       </div>
     </div>
+  </div>
   </div>
 </div>
 
@@ -4730,12 +5058,16 @@ async function loadAccountInfo() {
     const email = s.authUserEmail || '';
     const provider = s.authUserProvider || '';
     if (hasTok && (name || email)) {
+      const provTxt = provider === 'github' ? 'GitHub' : (provider === 'email' ? 'Email' : 'Gmail');
       $('accountName').textContent = name || 'Account';
       $('accountEmail').textContent = email || 'No email on file';
       $('accountProvider').textContent = 'Provider: ' + (provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google (Gmail)' : (provider === 'email' ? 'Email / Password' : (provider || 'OAuth')));
       $('accountAvatar').textContent = (name || email || '?').charAt(0).toUpperCase();
-      $('accountStatusBadge').textContent = 'Signed in (' + (provider === 'github' ? 'GitHub' : (provider === 'email' ? 'Email' : 'Gmail')) + ')';
+      $('accountStatusBadge').textContent = 'Signed in (' + provTxt + ')';
       $('accountStatusBadge').style.color = '#86efac';
+      if ($('sideUserAvatar')) $('sideUserAvatar').textContent = (name || email || '?').charAt(0).toUpperCase();
+      if ($('sideUserName')) $('sideUserName').textContent = name || email || 'Account';
+      if ($('sideUserSub')) $('sideUserSub').textContent = provTxt + ' · Synced';
     } else {
       $('accountName').textContent = 'Guest';
       $('accountEmail').textContent = 'Sign in to sync your profile';
@@ -4743,6 +5075,9 @@ async function loadAccountInfo() {
       $('accountAvatar').textContent = '?';
       $('accountStatusBadge').textContent = 'Sign-In Required';
       $('accountStatusBadge').style.color = '';
+      if ($('sideUserAvatar')) $('sideUserAvatar').textContent = '?';
+      if ($('sideUserName')) $('sideUserName').textContent = 'Guest';
+      if ($('sideUserSub')) $('sideUserSub').textContent = 'Sign in';
     }
     try {
       const pw = localStorage.getItem('talently_local_password_set');
@@ -4802,6 +5137,19 @@ function togglePwForm() {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeAccountModal();
 });
+
+function updateStealthCompare(val) {
+  const pct = Math.max(10, Math.min(90, Number(val) || 52));
+  const you = $('scYouLayer');
+  const div = $('scDivider');
+  if (you) you.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+  if (div) div.style.left = pct + '%';
+}
+
+function scrollToVaultSection() {
+  const el = $('resumeDropZone');
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
 
 function updateAppStealthBtn(enabled) {
   const btn = $('appStealthToggleBtn');
