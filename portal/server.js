@@ -201,6 +201,7 @@ function findLocalBundleFile(platform, bundleDir = DEFAULT_BUNDLE_DIR) {
 }
 
 const MAX_USER_FILES = 10;
+const MAX_USER_RESUMES = 5;
 const MAX_USER_FILE_BYTES = 5 * 1024 * 1024;
 const GITHUB_VAULT_REPO = 'talently-ai-vault';
 const ALLOWED_VAULT_EXTS = new Set(['pdf', 'docx', 'doc', 'txt', 'md', 'csv', 'json', 'rtf', 'xlsx', 'pptx']);
@@ -902,6 +903,7 @@ function createPortalServer(options = {}) {
         const tokRow = db.getStorageToken(user.id);
         return sendJson(res, 200, {
           maxFiles: MAX_USER_FILES,
+          maxResumes: MAX_USER_RESUMES,
           maxFileBytes: MAX_USER_FILE_BYTES,
           storage: buildStorageInfo(user, tokRow),
           files: db.listUserFiles(user.id).map(({ remoteId, ...pub }) => pub)
@@ -931,10 +933,18 @@ function createPortalServer(options = {}) {
         const buf = decodeBase64Buf(body.base64Data || body.contentBase64 || '');
         if (!buf.length) return sendJson(res, 400, { error: 'File is empty.', code: 'BAD_REQUEST' });
         if (buf.length > MAX_USER_FILE_BYTES) return sendJson(res, 413, { error: 'File exceeds the 5 MB per-file limit.', code: 'FILE_TOO_LARGE' });
-        const replaceTarget = db.getUserFileByName(user.id, filename);
+        const folder = String(body.folder || '').trim().toLowerCase() === 'resume' ? 'resume' : 'doc';
         const existingFiles = db.listUserFiles(user.id);
-        if (!replaceTarget && existingFiles.length >= MAX_USER_FILES) {
-          return sendJson(res, 409, { error: `Maximum ${MAX_USER_FILES} files allowed. Delete a file to upload another.`, code: 'FILE_LIMIT_REACHED' });
+        const replaceTarget = existingFiles.find((f) => f.filename.toLowerCase() === filename.toLowerCase() && (f.folder || 'doc') === folder);
+        const sameFolder = existingFiles.filter((f) => (f.folder || 'doc') === folder);
+        const folderCap = folder === 'resume' ? MAX_USER_RESUMES : MAX_USER_FILES;
+        if (!replaceTarget && sameFolder.length >= folderCap) {
+          return sendJson(res, 409, {
+            error: folder === 'resume'
+              ? `Maximum ${MAX_USER_RESUMES} resumes allowed. Delete a resume to upload another.`
+              : `Maximum ${MAX_USER_FILES} files allowed. Delete a file to upload another.`,
+            code: folder === 'resume' ? 'RESUME_LIMIT_REACHED' : 'FILE_LIMIT_REACHED'
+          });
         }
         const fileId = replaceTarget ? replaceTarget.id : crypto.randomUUID();
         const mimeType = guessMimeType(filename, body.mimeType);
@@ -992,12 +1002,13 @@ function createPortalServer(options = {}) {
             db.db.prepare('UPDATE user_storage_tokens SET repo_owner = ?, repo_name = ? WHERE user_id = ?').run(repoInfo.owner, GITHUB_VAULT_REPO, user.id);
           }
         }
-        const saved = db.upsertUserFile(user.id, { id: fileId, provider: user.provider, remoteId, filename, mimeType, sizeBytes: buf.length, sha256 });
+        const saved = db.upsertUserFile(user.id, { id: fileId, provider: user.provider, remoteId, filename, folder, mimeType, sizeBytes: buf.length, sha256 });
         const { remoteId: _omit, ...pubFile } = saved;
         return sendJson(res, replaceTarget ? 200 : 201, {
           file: pubFile,
           files: db.listUserFiles(user.id).map(({ remoteId: _r, ...p }) => p),
           maxFiles: MAX_USER_FILES,
+          maxResumes: MAX_USER_RESUMES,
           storage
         });
       }

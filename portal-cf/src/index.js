@@ -810,6 +810,7 @@ async function upsertOAuthUser(db, { provider, providerUserId, email, name, avat
 }
 
 const MAX_USER_FILES = 10;
+const MAX_USER_RESUMES = 5;
 const MAX_USER_FILE_BYTES = 5 * 1024 * 1024;
 const GITHUB_VAULT_REPO = 'talently-ai-vault';
 const ALLOWED_VAULT_EXTS = new Set(['pdf', 'docx', 'doc', 'txt', 'md', 'csv', 'json', 'rtf', 'xlsx', 'pptx']);
@@ -837,6 +838,7 @@ async function ensureStorageReady(db) {
       provider TEXT NOT NULL,
       remote_id TEXT NOT NULL,
       filename TEXT NOT NULL,
+      folder TEXT NOT NULL DEFAULT 'doc',
       mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
       size_bytes INTEGER NOT NULL DEFAULT 0,
       sha256 TEXT NOT NULL DEFAULT '',
@@ -844,6 +846,7 @@ async function ensureStorageReady(db) {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     )
   `).run();
+  try { await db.prepare("ALTER TABLE user_files ADD COLUMN folder TEXT NOT NULL DEFAULT 'doc'").run(); } catch {}
   await db.prepare('CREATE INDEX IF NOT EXISTS idx_user_files_user ON user_files(user_id, created_at DESC)').run();
   storageSchemaMigratedDbs.add(db);
 }
@@ -972,6 +975,7 @@ function mapUserFileRow(r) {
   return {
     id: r.id,
     filename: r.filename,
+    folder: r.folder === 'resume' ? 'resume' : 'doc',
     mimeType: r.mime_type || 'application/octet-stream',
     sizeBytes: Number(r.size_bytes || 0),
     sha256: r.sha256 || '',
@@ -1763,6 +1767,7 @@ export function createWorkerHandler(deps = {}) {
         const files = await listUserFilesDb(db, user.id);
         return jsonResp({
           maxFiles: MAX_USER_FILES,
+          maxResumes: MAX_USER_RESUMES,
           maxFileBytes: MAX_USER_FILE_BYTES,
           storage: buildStorageInfo(user, tokRow),
           files
@@ -1803,10 +1808,18 @@ export function createWorkerHandler(deps = {}) {
         if (bytes.length > MAX_USER_FILE_BYTES) {
           return jsonResp({ error: 'File exceeds the 5 MB per-file limit.', code: 'FILE_TOO_LARGE' }, 413);
         }
+        const folder = String(body.folder || '').trim().toLowerCase() === 'resume' ? 'resume' : 'doc';
         const existingFiles = await listUserFilesDb(db, user.id);
-        const replaceTarget = existingFiles.find((f) => f.filename.toLowerCase() === filename.toLowerCase());
-        if (!replaceTarget && existingFiles.length >= MAX_USER_FILES) {
-          return jsonResp({ error: `Maximum ${MAX_USER_FILES} files allowed. Delete a file to upload another.`, code: 'FILE_LIMIT_REACHED' }, 409);
+        const replaceTarget = existingFiles.find((f) => f.filename.toLowerCase() === filename.toLowerCase() && (f.folder || 'doc') === folder);
+        const sameFolder = existingFiles.filter((f) => (f.folder || 'doc') === folder);
+        const folderCap = folder === 'resume' ? MAX_USER_RESUMES : MAX_USER_FILES;
+        if (!replaceTarget && sameFolder.length >= folderCap) {
+          return jsonResp({
+            error: folder === 'resume'
+              ? `Maximum ${MAX_USER_RESUMES} resumes allowed. Delete a resume to upload another.`
+              : `Maximum ${MAX_USER_FILES} files allowed. Delete a file to upload another.`,
+            code: folder === 'resume' ? 'RESUME_LIMIT_REACHED' : 'FILE_LIMIT_REACHED'
+          }, 409);
         }
         const fileId = replaceTarget ? replaceTarget.id : crypto.randomUUID();
         const mimeType = guessMimeType(filename, body.mimeType);
@@ -1869,19 +1882,20 @@ export function createWorkerHandler(deps = {}) {
 
         const now = new Date().toISOString();
         await db.prepare(`
-          INSERT INTO user_files (id, user_id, provider, remote_id, filename, mime_type, size_bytes, sha256, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO user_files (id, user_id, provider, remote_id, filename, folder, mime_type, size_bytes, sha256, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             remote_id = excluded.remote_id,
             filename = excluded.filename,
+            folder = excluded.folder,
             mime_type = excluded.mime_type,
             size_bytes = excluded.size_bytes,
             sha256 = excluded.sha256,
             created_at = excluded.created_at
-        `).bind(fileId, user.id, user.provider, remoteId, filename, mimeType, bytes.length, sha256, now).run();
+        `).bind(fileId, user.id, user.provider, remoteId, filename, folder, mimeType, bytes.length, sha256, now).run();
         const files = await listUserFilesDb(db, user.id);
         const file = files.find((f) => f.id === fileId);
-        return jsonResp({ file, files, maxFiles: MAX_USER_FILES, storage }, replaceTarget ? 200 : 201);
+        return jsonResp({ file, files, maxFiles: MAX_USER_FILES, maxResumes: MAX_USER_RESUMES, storage }, replaceTarget ? 200 : 201);
       }
 
       const fileMatch = pathname.match(/^\/api\/user\/files\/([^/]+)$/);

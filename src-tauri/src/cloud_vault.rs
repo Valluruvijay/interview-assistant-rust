@@ -305,15 +305,17 @@ pub async fn sync_cloud_files_to_kb(
         }
     }
     let mut synced_count = 0usize;
-    let mut downloaded = Vec::new();
+    let mut downloaded_resumes = Vec::new();
+    let mut downloaded_docs = Vec::new();
 
-    for f in files.iter().take(MAX_VAULT_FILES) {
+    for f in files.iter().take(MAX_VAULT_FILES + crate::storage::MAX_RESUME_DOCS) {
         let Some(fid) = f.get("id").and_then(|v| v.as_str()) else {
             continue;
         };
         let Some(fname) = f.get("filename").and_then(|v| v.as_str()) else {
             continue;
         };
+        let folder = f.get("folder").and_then(|v| v.as_str()).unwrap_or("doc");
         if local_names.contains(&fname.to_ascii_lowercase()) {
             continue;
         }
@@ -333,7 +335,11 @@ pub async fn sync_cloud_files_to_kb(
                 if let Ok(payload) = resp.json::<Value>().await {
                     if let Some(b64) = payload.get("base64Data").and_then(|v| v.as_str()) {
                         if let Ok(bytes) = decode_base64_payload(b64) {
-                            downloaded.push((fname.to_string(), bytes));
+                            if folder.eq_ignore_ascii_case("resume") {
+                                downloaded_resumes.push((fname.to_string(), bytes));
+                            } else {
+                                downloaded_docs.push((fname.to_string(), bytes));
+                            }
                         }
                     }
                 }
@@ -341,15 +347,23 @@ pub async fn sync_cloud_files_to_kb(
         }
     }
 
-    if !downloaded.is_empty() {
+    if !downloaded_resumes.is_empty() || !downloaded_docs.is_empty() {
         let storage = Arc::clone(&state.storage);
-        let parsed_count = downloaded.len();
+        let parsed_count = downloaded_resumes.len() + downloaded_docs.len();
         let _ = tokio::task::spawn_blocking(move || {
-            let docs = downloaded
-                .into_iter()
-                .map(|(n, b)| parse_reference_bytes(&n, &b))
-                .collect();
-            storage.add_reference_docs(docs)
+            for (n, b) in downloaded_resumes {
+                let parsed = parse_reference_bytes(&n, &b);
+                if storage.add_resume_doc(parsed).is_ok() {
+                    storage.save_resume_file_bytes(&n, &b);
+                }
+            }
+            if !downloaded_docs.is_empty() {
+                let docs = downloaded_docs
+                    .into_iter()
+                    .map(|(n, b)| parse_reference_bytes(&n, &b))
+                    .collect();
+                let _ = storage.add_reference_docs(docs);
+            }
         })
         .await
         .map_err(|e| e.to_string())?;
@@ -375,6 +389,7 @@ pub(crate) fn spawn_vault_upload(
     http: reqwest::Client,
     name: String,
     bytes: Vec<u8>,
+    folder: &'static str,
 ) {
     let settings = storage.get_settings();
     if !can_use_cloud_vault(&settings) || bytes.is_empty() || bytes.len() > MAX_VAULT_FILE_BYTES {
@@ -387,7 +402,7 @@ pub(crate) fn spawn_vault_upload(
         let resp = http
             .post(format!("{base}/api/user/files"))
             .bearer_auth(&token)
-            .json(&json!({ "filename": name, "base64Data": encoded }))
+            .json(&json!({ "filename": name, "folder": folder, "base64Data": encoded }))
             .timeout(std::time::Duration::from_secs(25))
             .send()
             .await;

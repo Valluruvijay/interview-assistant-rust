@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" href="/assets/talently-logo.png">
 <link rel="apple-touch-icon" href="/assets/talently-logo.png">
 <style>
-:root{--bg:#f4f7fb;--s:#fff;--s2:#f8fafd;--bd:#e5ebf3;--bds:#d0dae8;--tx:#0f172a;--tx2:#334155;--mu:#64748b;--p:#2563eb;--ph:#1d4ed8;--ps:#eaf2ff;--em:#059669;--ems:#e6f7f1;--am:#d97706;--ams:#fef5e7;--dg:#dc2626;--dgs:#fef2f2;--sh:0 1px 2px rgba(15,23,42,.04),0 4px 14px rgba(15,23,42,.05);--shm:0 12px 30px rgba(15,23,42,.1);--sw:248px}
+:root{--bg:#f4f7fb;--s:#fff;--s2:#f8fafd;--bd:#e5ebf3;--bds:#d0dae8;--tx:#0f172a;--tx2:#334155;--mu:#64748b;--p:#2563eb;--ph:#1d4ed8;--ps:#eaf2ff;--em:#059669;--ems:#e6f7f1;--am:#d97706;--ams:#fef5e7;--dg:#dc2626;--dgs:#fef2f2;--pu:#7c3aed;--pus:#f3e8ff;--sh:0 1px 2px rgba(15,23,42,.04),0 4px 14px rgba(15,23,42,.05);--shm:0 12px 30px rgba(15,23,42,.1);--sw:248px}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Arial,sans-serif;background:var(--bg);color:var(--tx);line-height:1.45;-webkit-font-smoothing:antialiased}
@@ -21,15 +21,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Arial,
 .nl{font-size:11px;font-weight:700;letter-spacing:.08em;color:#94a3b8;text-transform:uppercase;padding:16px 12px 6px}
 .ni{display:flex;align-items:center;gap:11px;width:100%;border:none;background:transparent;color:var(--tx2);font-size:14px;font-weight:600;padding:10px 12px;border-radius:11px;cursor:pointer;text-decoration:none;text-align:left;transition:background .15s,color .15s}
 .ni svg{width:18px;height:18px;flex-shrink:0;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
-.ni:hover{background:#f1f5f9;color:var(--tx)}
-.ni.active{background:var(--ps);color:var(--p);font-weight:700}.ni.active svg{opacity:1}
+.ni:hover{background:#f1f5f9;color:var(--tx)}.ni.active{background:var(--ps);color:var(--p);font-weight:700}.ni.active svg{opacity:1}
 .np{margin-left:auto;font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;background:var(--p);color:#fff;letter-spacing:.04em}
 .np.soft{background:var(--ems);color:var(--em)}.np.star{background:var(--ams);color:var(--am)}
 .sf{margin-top:auto;padding-top:14px;border-top:1px solid var(--bd);display:flex;align-items:center;gap:10px}
 .av{width:36px;height:36px;border-radius:50%;object-fit:cover;background:linear-gradient(135deg,#2563eb,#0ea5e9);color:#fff;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .sm{min-width:0;flex:1}.sn{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ss{font-size:11px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ibtn{border:1px solid var(--bd);background:var(--s2);color:var(--mu);width:32px;height:32px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0}
-.ibtn:hover{color:var(--dg);border-color:#fecaca;background:var(--dgs)}
+.ibtn{border:1px solid var(--bd);background:var(--s2);color:var(--mu);width:32px;height:32px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0}.ibtn:hover{color:var(--dg);border-color:#fecaca;background:var(--dgs)}
 .bdp{display:none;position:fixed;inset:0;background:rgba(15,23,42,.35);backdrop-filter:blur(2px);z-index:35}.bdp.open{display:block}
 .main{flex:1;margin-left:var(--sw);min-width:0;padding:20px 28px 68px;display:flex;flex-direction:column;gap:20px;max-width:1380px}
 .mbar{display:none;align-items:center;justify-content:space-between;background:var(--s);border:1px solid var(--bd);border-radius:14px;padding:10px 14px;box-shadow:var(--sh)}
@@ -38,78 +36,72 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Arial,
 .pl{display:flex;align-items:center;gap:13px;min-width:0;flex:1}
 .pi{width:40px;height:40px;border-radius:12px;background:var(--ps);color:var(--p);display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .pi svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.pt{font-size:14px;font-weight:800}.psub{font-size:13px;color:var(--mu)}
-.pr{display:flex;align-items:center;gap:10px}
+.pt{font-size:14px;font-weight:800}.psub{font-size:13px;color:var(--mu)}.pr{display:flex;align-items:center;gap:10px}
 .xb{border:none;background:transparent;color:#94a3b8;font-size:19px;width:28px;height:28px;border-radius:8px;cursor:pointer}.xb:hover{background:#f1f5f9;color:var(--tx)}
 .btn{border:1px solid var(--bds);background:var(--s);color:var(--tx);border-radius:999px;padding:8px 16px;font-size:13px;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:all .15s;white-space:nowrap}
 .btn:hover{background:#f8fafc;border-color:#b7c6da;transform:translateY(-1px)}
 .bp{background:var(--p);border-color:var(--p);color:#fff;box-shadow:0 6px 14px rgba(37,99,235,.24)}.bp:hover{background:var(--ph);border-color:var(--ph);color:#fff}
 .bs{background:var(--ps);border-color:#bfdbfe;color:var(--p)}.bs:hover{background:#dbeafe}
+.bpu{background:var(--pus);border-color:#ddd6fe;color:var(--pu)}.bpu:hover{background:#ede9fe}
 .bw{background:var(--ams);border-color:#fcd34d;color:#92400e}
 .bdg{background:var(--dgs);border-color:#fecaca;color:var(--dg)}.bdg:hover{background:#fee2e2}
-.bsm{padding:6px 12px;font-size:12px}
+.bsm{padding:6px 11px;font-size:11.5px}
 .card{background:var(--s);border:1px solid var(--bd);border-radius:18px;padding:22px 24px;box-shadow:var(--sh);display:flex;flex-direction:column;gap:16px}
 .ch{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .ct{display:flex;align-items:center;gap:9px;font-size:17px;font-weight:800;letter-spacing:-.02em}
 .ct svg{width:19px;height:19px;color:var(--p);stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ct.res svg{color:var(--pu)}
 .cs{font-size:13.5px;color:var(--mu);margin-top:2px}
 .lgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .hc{position:relative;overflow:hidden;border-radius:16px;padding:22px 22px 20px;color:#fff;display:flex;flex-direction:column;justify-content:space-between;min-height:178px;text-decoration:none;border:none;text-align:left;cursor:pointer;box-shadow:0 10px 26px rgba(15,23,42,.14);transition:transform .18s,box-shadow .18s}
 .hc:hover{transform:translateY(-3px);box-shadow:0 16px 34px rgba(15,23,42,.2)}
-.hc.blue{background:linear-gradient(135deg,#2563eb 0%,#1e40af 100%)}
-.hc.plum{background:linear-gradient(135deg,#9d174d 0%,#581c87 100%)}
-.hc.green{background:linear-gradient(135deg,#0f766e 0%,#064e3b 100%)}
+.hc.blue{background:linear-gradient(135deg,#2563eb 0%,#1e40af 100%)}.hc.plum{background:linear-gradient(135deg,#9d174d 0%,#581c87 100%)}.hc.green{background:linear-gradient(135deg,#0f766e 0%,#064e3b 100%)}
 .hwm{position:absolute;right:-18px;bottom:-22px;width:148px;height:148px;opacity:.13;pointer-events:none;stroke:#fff;fill:none;stroke-width:1.6}
 .ht{position:relative;z-index:1;display:flex;flex-direction:column;gap:8px}
-.hh{display:flex;align-items:center;gap:9px;font-size:18px;font-weight:800;letter-spacing:-.02em}
-.hh svg{width:21px;height:21px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.hh{display:flex;align-items:center;gap:9px;font-size:18px;font-weight:800;letter-spacing:-.02em}.hh svg{width:21px;height:21px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 .hd{font-size:13px;color:rgba(255,255,255,.88);line-height:1.48;max-width:260px}
 .hp{position:relative;z-index:1;align-self:flex-start;margin-top:16px;display:inline-flex;align-items:center;gap:7px;padding:7px 15px;border-radius:999px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.28);backdrop-filter:blur(6px);color:#fff;font-size:12.5px;font-weight:700}
 .hc:hover .hp{background:rgba(255,255,255,.28)}
-.split{display:grid;grid-template-columns:330px minmax(0,1fr);background:var(--s);border:1px solid var(--bd);border-radius:18px;box-shadow:var(--sh);overflow:hidden;min-height:360px}
-.sl{border-right:1px solid var(--bd);padding:18px 16px;display:flex;flex-direction:column;gap:12px;background:var(--s)}
-.slh{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.slt{font-size:15px;font-weight:800;display:flex;align-items:center;gap:7px}
-.cc{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:#f1f5f9;color:var(--mu)}
+.split{display:grid;grid-template-columns:340px minmax(0,1fr);background:var(--s);border:1px solid var(--bd);border-radius:18px;box-shadow:var(--sh);overflow:hidden;min-height:360px}
+.sl{border-right:1px solid var(--bd);padding:18px 16px;display:flex;flex-direction:column;gap:11px;background:var(--s)}
+.slh{display:flex;align-items:center;justify-content:space-between;gap:6px}.slt{font-size:14.5px;font-weight:800;display:flex;align-items:center;gap:6px}
+.subsec{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#64748b;display:flex;align-items:center;justify-content:space-between;padding:6px 4px 2px}
+.cc{font-size:11px;font-weight:700;padding:2px 7px;border-radius:999px;background:#f1f5f9;color:var(--mu)}
 .sw{position:relative}.sw svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:15px;height:15px;stroke:#94a3b8;fill:none;stroke-width:2;pointer-events:none}
-.si{width:100%;border:1px solid var(--bd);background:var(--s2);border-radius:10px;padding:9px 12px 9px 34px;font-size:13px;color:var(--tx);outline:none}
-.si:focus{border-color:var(--p);background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.1)}
-.dlist{display:flex;flex-direction:column;gap:6px;max-height:310px;overflow-y:auto}
-.ditem{display:flex;align-items:center;gap:10px;padding:10px 11px;border-radius:12px;border:1px solid transparent;background:transparent;cursor:pointer;width:100%;text-align:left}
+.si{width:100%;border:1px solid var(--bd);background:var(--s2);border-radius:10px;padding:8px 12px 8px 34px;font-size:13px;color:var(--tx);outline:none}.si:focus{border-color:var(--p);background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.1)}
+.dlist{display:flex;flex-direction:column;gap:5px;max-height:175px;overflow-y:auto}
+.ditem{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:11px;border:1px solid transparent;background:transparent;cursor:pointer;width:100%;text-align:left}
 .ditem:hover{background:var(--s2);border-color:var(--bd)}.ditem.active{background:var(--ps);border-color:#bfdbfe}
 .xb2{width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;flex-shrink:0}
-.epdf{background:#fee2e2;color:#b91c1c}.edoc{background:#dbeafe;color:#1d4ed8}.etxt{background:#e2e8f0;color:#334155}.exls{background:#dcfce7;color:#15803d}.eppt{background:#ffedd5;color:#c2410c}
-.dm{min-width:0;flex:1}.dn{font-size:13.5px;font-weight:700;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ditem.active .dn{color:var(--p)}.ds{font-size:11.5px;color:var(--mu)}
+.epdf{background:#fee2e2;color:#b91c1c}.edoc{background:#dbeafe;color:#1d4ed8}.etxt{background:#e2e8f0;color:#334155}.exls{background:#dcfce7;color:#15803d}.eppt{background:#ffedd5;color:#c2410c}.eres{background:#ede9fe;color:#6d28d9}
+.dm{min-width:0;flex:1}.dn{font-size:13px;font-weight:700;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ditem.active .dn{color:var(--p)}.ds{font-size:11px;color:var(--mu)}
 .sr{padding:24px 26px;background:linear-gradient(180deg,#f9fbff 0%,#f3f7fd 100%);display:flex;flex-direction:column;gap:18px}
 .wt{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .wtitle{font-size:22px;font-weight:800;letter-spacing:-.025em}.wsub{font-size:12.5px;color:var(--mu);margin-top:3px;font-weight:600}
 .badge{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--ems);color:var(--em)}
-.badge.blue{background:var(--ps);color:var(--p)}.badge.amber{background:var(--ams);color:var(--am)}.badge.muted{background:#e2e8f0;color:#475569}
+.badge.blue{background:var(--ps);color:var(--p)}.badge.amber{background:var(--ams);color:var(--am)}.badge.purple{background:var(--pus);color:var(--pu)}.badge.muted{background:#e2e8f0;color:#475569}
 .qs{background:var(--s);border:1px solid var(--bd);border-radius:14px;padding:15px 16px;display:flex;flex-direction:column;gap:10px}
-.qsh{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.qnum{font-size:24px;font-weight:800;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+.qsh{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}.qnum{font-size:24px;font-weight:800;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
 .bt{width:100%;height:9px;background:#edf2f7;border-radius:999px;overflow:hidden}
 .bf{height:100%;background:linear-gradient(90deg,#2563eb,#10b981);border-radius:999px;transition:width .3s}.bf.warn{background:linear-gradient(90deg,#f59e0b,#fbbf24)}.bf.danger{background:linear-gradient(90deg,#ef4444,#f87171)}
 .dz{border:1.5px dashed #93c5fd;background:rgba(37,99,235,.04);border-radius:14px;padding:18px 16px;text-align:center;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px}
-.dz:hover,.dz.drag{border-color:var(--p);background:rgba(37,99,235,.09)}.dz strong{font-size:13.5px}.dz span{font-size:12px;color:var(--mu)}
+.dz:hover,.dz.drag{border-color:var(--p);background:rgba(37,99,235,.09)}.dz.res{border-color:#c4b5fd;background:rgba(124,58,237,.04)}.dz.res:hover,.dz.res.drag{border-color:var(--pu);background:rgba(124,58,237,.09)}
+.dz strong{font-size:13.5px}.dz span{font-size:12px;color:var(--mu)}
 .msg{display:none;padding:10px 13px;border-radius:11px;font-size:12.5px;font-weight:600}
 .msg.ok{display:block;background:var(--ems);border:1px solid #a7f3d0;color:#065f46}.msg.err{display:block;background:var(--dgs);border:1px solid #fecaca;color:#991b1b}.msg.warn{display:block;background:var(--ams);border:1px solid #fde68a;color:#92400e}
 .selcard{background:var(--s);border:1px solid var(--bd);border-radius:14px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .vp{display:none;flex-direction:column;gap:18px}.vp.active{display:flex}
-.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(255px,1fr));gap:12px}
 .ftile{background:var(--s2);border:1px solid var(--bd);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
 .rwrap{display:flex;align-items:center;gap:26px;flex-wrap:wrap}.rsvg{width:148px;height:148px;flex-shrink:0}
-.st{background:var(--s2);border:1px solid var(--bd);border-radius:14px;padding:15px 16px}
-.stl{font-size:11.5px;font-weight:700;color:var(--mu);text-transform:uppercase;letter-spacing:.05em}.stv{font-size:24px;font-weight:800;margin-top:4px;letter-spacing:-.02em}
+.st{background:var(--s2);border:1px solid var(--bd);border-radius:14px;padding:15px 16px}.stl{font-size:11.5px;font-weight:700;color:var(--mu);text-transform:uppercase;letter-spacing:.05em}.stv{font-size:24px;font-weight:800;margin-top:4px;letter-spacing:-.02em}
 .mt{width:100%;height:16px;background:#e8eef6;border-radius:999px;overflow:hidden}.mf{width:0;height:100%;background:linear-gradient(90deg,#10b981,#2563eb,#f59e0b);border-radius:999px;transition:width .06s linear}
 .cr{display:flex;align-items:flex-start;gap:11px;padding:12px 14px;background:var(--s2);border:1px solid var(--bd);border-radius:12px;font-size:13.5px}
 .cd{width:24px;height:24px;border-radius:50%;background:var(--ems);color:var(--em);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;flex-shrink:0}
-.sg{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
-.sc{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;background:var(--s2);border:1px solid var(--bd);border-radius:12px;font-size:13px}
+.sg{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.sc{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;background:var(--s2);border:1px solid var(--bd);border-radius:12px;font-size:13px}
 kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;font-weight:700;background:#fff;border:1px solid var(--bds);border-bottom-width:2px;border-radius:6px;padding:3px 7px}
-.empty{text-align:center;padding:22px 14px;color:var(--mu);font-size:13px;border:1px dashed var(--bds);border-radius:12px;background:var(--s2)}
+.empty{text-align:center;padding:16px 12px;color:var(--mu);font-size:12.5px;border:1px dashed var(--bds);border-radius:12px;background:var(--s2)}
 .fab{position:fixed;right:22px;bottom:22px;width:52px;height:52px;border-radius:50%;border:none;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;box-shadow:0 10px 26px rgba(37,99,235,.36);display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:30}
 .fab:hover{transform:scale(1.06)}.fab svg{width:22px;height:22px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 @media(max-width:1100px){.lgrid,.split,.g2,.g3{grid-template-columns:1fr}.sl{border-right:none;border-bottom:1px solid var(--bd)}}
@@ -135,7 +127,7 @@ kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1
     <button type="button" class="ni" data-view="account"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.8-4 14.2-4 16 0"/></svg><span>Account</span></button>
     <button type="button" class="ni" data-view="audio"><svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg><span>Audio Check</span><span class="np">LIVE</span></button>
     <button type="button" class="ni" data-view="stealth"><svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.86 21.86 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.86 21.86 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg><span>Invisibility Check</span></button>
-    <a class="ni" id="adminLink" href="/admin" style="display:none;"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span>Admin Panel</span></a>
+    <a class="ni" id="adminLink" href="/admin" style="display:none"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span>Admin Panel</span></a>
     <button type="button" class="ni" data-view="help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>Help</span></button>
   </nav>
   <div class="sf">
@@ -147,7 +139,7 @@ kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1
 <main class="main">
   <div class="mbar">
     <button type="button" class="mbtn" id="menuBtn"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
-    <strong style="font-size:15px;">Talently <span style="color:var(--p);">AI</span></strong>
+    <strong style="font-size:15px">Talently <span style="color:var(--p)">AI</span></strong>
     <span class="badge blue" id="mobileQuotaChip">—</span>
   </div>
   <div class="promo" id="promoBanner">
@@ -158,20 +150,24 @@ kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1
     <div class="pr"><a class="btn bsm" id="promoCta" href="/#pricing">View Plans →</a><button type="button" class="xb" id="dismissPromoBtn">&times;</button></div>
   </div>
   <div id="globalMsg" class="msg"></div>
+
   <section class="vp active" id="view-dashboard">
     <div class="card">
       <div><div class="ct"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Launch Now</span></div><div class="cs">Start fast with your real-time interview copilot, resumes &amp; pre-call checks.</div></div>
       <div class="lgrid">
         <a class="hc blue" href="/api/download/windows-exe"><div class="ht"><div class="hh"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg><span>Interview</span></div><div class="hd">A real-time interview copilot that listens, matches your resume, and guides you with calm answers.</div></div><span class="hp">Download App →</span><svg class="hwm" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><circle cx="12" cy="10" r="3"/></svg></a>
-        <button type="button" class="hc plum" data-goto="documents"><div class="ht"><div class="hh"><svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg><span>Build Your Vault</span></div><div class="hd">Upload resumes &amp; study notes here — they sync automatically to your desktop RAG engine.</div></div><span class="hp">Manage Files →</span><svg class="hwm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg></button>
+        <button type="button" class="hc plum" data-goto="documents"><div class="ht"><div class="hh"><svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg><span>Build Your Vault</span></div><div class="hd">Upload up to 5 resumes &amp; 10 study notes — synced silently with your desktop RAG engine.</div></div><span class="hp">Manage Files →</span><svg class="hwm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg></button>
         <button type="button" class="hc green" data-goto="audio"><div class="ht"><div class="hh"><svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg><span>Audio Check</span></div><div class="hd">Test your microphone level and confirm crisp voice capture before joining your next call.</div></div><span class="hp">Run Check →</span><svg class="hwm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 3-3 3"/></svg></button>
       </div>
     </div>
     <div class="split">
       <div class="sl">
-        <div class="slh"><div class="slt">Your documents <span class="cc" id="fileCountBadge">0 / 10</span></div><button type="button" class="btn bs bsm" id="quickUploadBtn">+ Upload</button></div>
-        <div class="sw"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="text" class="si" id="docSearchInput" placeholder="Search resumes &amp; notes…"></div>
-        <div class="dlist" id="overviewDocList"><div class="empty">Loading your files…</div></div>
+        <div class="slh"><div class="slt">Your vault <span class="cc" id="fileCountBadge">0 / 15</span></div><div style="display:flex;gap:5px"><button type="button" class="btn bpu bsm" id="quickResumeBtn">+ Resume</button><button type="button" class="btn bs bsm" id="quickUploadBtn">+ Doc</button></div></div>
+        <div class="sw"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="text" class="si" id="docSearchInput" placeholder="Search resumes &amp; study files…"></div>
+        <div class="subsec"><span>📄 Resumes</span><span id="sideResCount">0 / 5</span></div>
+        <div class="dlist" id="overviewResumeList"><div class="empty">No resumes yet.</div></div>
+        <div class="subsec"><span>📚 Study Files</span><span id="sideDocCount">0 / 10</span></div>
+        <div class="dlist" id="overviewDocList"><div class="empty">No study files yet.</div></div>
       </div>
       <div class="sr">
         <div class="wt"><div><div class="wtitle" id="wsGreeting">Welcome back</div><div class="wsub">Desktop Copilot · Ready for your next interview</div></div><span class="badge blue" id="planBadge">Free Plan</span></div>
@@ -185,15 +181,49 @@ kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1
       </div>
     </div>
   </section>
+
   <section class="vp" id="view-documents">
+    <div id="vaultMsg" class="msg"></div>
     <div class="card">
-      <div class="ch"><div><div class="ct"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><span>Documents Vault</span></div><div class="cs">Upload up to 10 resumes &amp; study files (max 5 MB each). They sync silently with your desktop app.</div></div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span class="badge muted" id="docsCountPill">0 / 10 files</span><button type="button" class="btn bw bsm" id="docsReconnectBtn" style="display:none">Reconnect Storage →</button></div></div>
-      <div class="dz" id="dropZone"><strong>Click or drag &amp; drop a resume or study file</strong><span>Supports PDF, DOCX, DOC, TXT, MD, CSV, JSON, RTF, XLSX, PPTX · Max 5 MB per file</span><input type="file" id="fileInput" accept=".pdf,.docx,.doc,.txt,.md,.csv,.json,.rtf,.xlsx,.pptx" style="display:none"></div>
-      <div id="vaultMsg" class="msg"></div>
-      <div class="sw" style="max-width:340px"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="text" class="si" id="docGridSearchInput" placeholder="Filter uploaded files…"></div>
-      <div class="fgrid" id="fileGrid"><div class="empty">Loading your documents…</div></div>
+      <div class="ch">
+        <div>
+          <div class="ct res"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><circle cx="10" cy="13" r="2"/><path d="M7.5 18c.6-1.5 1.8-2 2.5-2s1.9.5 2.5 2"/></svg><span>Resumes</span></div>
+          <div class="cs">Dedicated folder for your resumes (max 5 resumes, 5 MB each). Synced silently to your desktop app and indexed by RAG.</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="badge purple" id="resumesCountPill">0 / 5 resumes</span>
+          <button type="button" class="btn bw bsm" id="resReconnectBtn" style="display:none">Reconnect →</button>
+        </div>
+      </div>
+      <div class="dz res" id="resumeDropZone">
+        <strong>Click or drag &amp; drop a resume</strong>
+        <span>Supports PDF, DOCX, DOC, TXT, MD · Max 5 resumes (5 MB each)</span>
+        <input type="file" id="resumeInput" accept=".pdf,.docx,.doc,.txt,.md" style="display:none">
+      </div>
+      <div class="fgrid" id="resumeGrid"><div class="empty" style="grid-column:1/-1">No resumes uploaded yet. Upload your first resume above (max 5).</div></div>
+    </div>
+
+    <div class="card">
+      <div class="ch">
+        <div>
+          <div class="ct"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>Study Documents</span></div>
+          <div class="cs">Supporting notes, PDFs, slides, spreadsheets &amp; code (max 10 files, 5 MB each). Synced silently with your desktop app.</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="badge muted" id="docsCountPill">0 / 10 files</span>
+          <button type="button" class="btn bw bsm" id="docsReconnectBtn" style="display:none">Reconnect →</button>
+        </div>
+      </div>
+      <div class="dz" id="dropZone">
+        <strong>Click or drag &amp; drop a study file</strong>
+        <span>Supports PDF, DOCX, DOC, TXT, MD, CSV, JSON, RTF, XLSX, PPTX · Max 5 MB per file</span>
+        <input type="file" id="fileInput" accept=".pdf,.docx,.doc,.txt,.md,.csv,.json,.rtf,.xlsx,.pptx" style="display:none">
+      </div>
+      <div class="sw" style="max-width:340px"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="text" class="si" id="docGridSearchInput" placeholder="Filter study documents…"></div>
+      <div class="fgrid" id="fileGrid"><div class="empty" style="grid-column:1/-1">No study documents yet. Upload above.</div></div>
     </div>
   </section>
+
   <section class="vp" id="view-quota">
     <div class="card">
       <div class="ch"><div><div class="ct"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg><span>Plan &amp; Live Quota</span></div><div class="cs">Your live interview minutes are tracked automatically when you start listening in the desktop app.</div></div><a class="btn bp" href="/#pricing">Upgrade / Add Hours →</a></div>
@@ -207,6 +237,7 @@ kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1
       </div>
     </div>
   </section>
+
   <section class="vp" id="view-download">
     <div class="card">
       <div><div class="ct"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>Download Talently AI Desktop</span></div><div class="cs">Install once, sign in with this same account, and your resumes &amp; quota sync automatically.</div></div>
@@ -216,6 +247,7 @@ kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1
       </div>
     </div>
   </section>
+
   <section class="vp" id="view-account">
     <div class="card">
       <div class="ct"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.8-4 14.2-4 16 0"/></svg><span>Your Account</span></div>
@@ -230,12 +262,14 @@ kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1
       </div>
     </div>
   </section>
+
   <section class="vp" id="view-audio">
     <div class="card">
       <div class="ch"><div><div class="ct"><svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg><span>Live Audio Check</span></div><div class="cs">Runs locally in your browser — nothing is recorded or uploaded.</div></div><button type="button" class="btn bp" id="micTestBtn">Start Mic Test</button></div>
       <div class="st" style="display:flex;flex-direction:column;gap:12px"><div style="display:flex;justify-content:space-between;align-items:center"><strong id="micStatusText">Click "Start Mic Test" and speak normally</strong><span class="badge muted" id="micLevelText">0%</span></div><div class="mt"><div class="mf" id="micMeterFill"></div></div><div style="font-size:12.5px;color:var(--mu)">Aim for <strong>25% – 75%</strong> when speaking at your natural interview volume.</div></div>
     </div>
   </section>
+
   <section class="vp" id="view-stealth">
     <div class="card">
       <div><div class="ct"><svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.86 21.86 0 0 1 5.06-5.94"/><line x1="1" y1="1" x2="23" y2="23"/></svg><span>Invisibility Check</span></div><div class="cs">How Talently AI protects your desktop window and overlay during screen shares.</div></div>
@@ -246,6 +280,7 @@ kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1
       </div>
     </div>
   </section>
+
   <section class="vp" id="view-help">
     <div class="card">
       <div class="ct"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>Keyboard Shortcuts &amp; Help</span></div>
@@ -262,39 +297,43 @@ kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1
 </div>
 <button type="button" class="fab" id="fabBtn" title="Quick Mic Check"><svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg></button>
 <script>
-let allFiles=[],selectedFileId=null,maxFiles=10,currentStorage=null,micStream=null,micRaf=null,micCtx=null;
+let allFiles=[],selectedFileId=null,maxFiles=10,maxResumes=5,currentStorage=null,micStream=null,micRaf=null,micCtx=null;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-const fmtClock=t=>{const sec=Math.max(0,Math.floor(Number(t)||0)),h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60),s=sec%60;return h>0?`${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`:`${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;};
+const fmtClock=t=>{const sec=Math.max(0,Math.floor(Number(t)||0)),h=Math.floor(sec/3600),m=Math.floor((sec%3600)/60),s=sec%60;return h>0?h+':'+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0'):String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');};
 const fmtBytes=n=>{const b=Number(n||0);return b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':(b/1048576).toFixed(2)+' MB';};
-const extInfo=n=>{const e=String(n||'').split('.').pop().toLowerCase();return e==='pdf'?{l:'PDF',c:'epdf'}:(e==='doc'||e==='docx')?{l:'DOC',c:'edoc'}:(e==='xls'||e==='xlsx'||e==='csv')?{l:e.toUpperCase().slice(0,3),c:'exls'}:(e==='ppt'||e==='pptx')?{l:'PPT',c:'eppt'}:{l:(e||'TXT').toUpperCase().slice(0,3),c:'etxt'};};
+const isResume=f=>(f&&f.folder==='resume');
+const extInfo=(n,folder)=>{if(folder==='resume')return{l:'CV',c:'eres'};const e=String(n||'').split('.').pop().toLowerCase();return e==='pdf'?{l:'PDF',c:'epdf'}:(e==='doc'||e==='docx')?{l:'DOC',c:'edoc'}:(e==='xls'||e==='xlsx'||e==='csv')?{l:e.toUpperCase().slice(0,3),c:'exls'}:(e==='ppt'||e==='pptx')?{l:'PPT',c:'eppt'}:{l:(e||'TXT').toUpperCase().slice(0,3),c:'etxt'};};
 const setMsg=(id,t,x)=>{const el=$(id);el.className='msg'+(t?' '+t:'');el.textContent=x||'';};
 function stopMic(){if(micRaf){cancelAnimationFrame(micRaf);micRaf=null;}if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null;}if(micCtx){micCtx.close().catch(()=>{});micCtx=null;}$('micTestBtn').textContent='Start Mic Test';$('micStatusText').textContent='Click "Start Mic Test" and speak normally';$('micMeterFill').style.width='0%';$('micLevelText').textContent='0%';}
 function switchView(v){const t=$('view-'+v)?v:'dashboard';document.querySelectorAll('.vp').forEach(p=>p.classList.remove('active'));$('view-'+t).classList.add('active');document.querySelectorAll('.ni[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===t));$('sidebar').classList.remove('open');$('backdrop').classList.remove('open');if(t!=='audio'&&micStream)stopMic();}
 function renderQuota(q){if(!q)return;const bar=$('quotaBar'),ring=$('quotaRing');if(q.unlimited||q.planId==='admin'){$('planBadge').textContent='Admin Plan';$('planBadge').className='badge';$('quotaRemaining').textContent='∞ Unlimited';$('quotaMeta').textContent='Administrator account · unlimited live interview time';$('quotaStatusTag').textContent='Unlimited';$('mobileQuotaChip').textContent='∞ Admin';$('sidePlan').textContent='Admin · Unlimited';$('promoTitle').textContent='Admin Unlimited Access';$('promoSub').textContent='Manage users, plans, and AI models from the Admin Panel.';$('promoCta').textContent='Open Admin →';$('promoCta').href='/admin';$('statPlanName').textContent='Admin';$('statRemaining').textContent='∞';$('statUsed').textContent=fmtClock(q.usedSeconds||0);$('ringPctText').textContent='100%';bar.style.width='100%';bar.className='bf';ring.style.strokeDashoffset='0';ring.setAttribute('stroke','#059669');return;}
 const lim=Math.max(1,Number(q.isPaid?(q.purchasedSeconds||q.limitSeconds):(q.limitSeconds||600))),rem=Math.max(0,Number(q.remainingSeconds??lim)),used=Math.max(0,Number(q.usedSeconds||0)),pct=Math.max(0,Math.min(100,Math.round((rem/lim)*100)));bar.style.width=pct+'%';bar.className='bf'+(pct<=10?' danger':pct<=30?' warn':'');ring.style.strokeDashoffset=String(314.16*(1-pct/100));ring.setAttribute('stroke',pct<=10?'#dc2626':pct<=30?'#d97706':'#2563eb');$('ringPctText').textContent=pct+'%';$('statRemaining').textContent=fmtClock(rem);$('statUsed').textContent=fmtClock(used);$('mobileQuotaChip').textContent=fmtClock(rem);
 if(q.isPaid){const pn=q.planName||'Paid';$('planBadge').textContent=pn+' Plan';$('planBadge').className='badge';$('quotaRemaining').textContent=fmtClock(rem)+' left';$('quotaMeta').textContent=fmtClock(lim)+' purchased · '+fmtClock(used)+' used · never expires';$('quotaStatusTag').textContent='Never expires';$('sidePlan').textContent=pn+' · '+fmtClock(rem);$('promoTitle').textContent=pn+' Plan Active';$('promoSub').textContent='You have '+fmtClock(rem)+' remaining. Purchased hours never expire.';$('promoCta').textContent='Add Hours →';$('statPlanName').textContent=pn;}else{$('planBadge').textContent='Free Plan';$('planBadge').className='badge amber';$('quotaRemaining').textContent=fmtClock(rem)+' left today';$('quotaMeta').textContent=Math.round(lim/60)+' free min/day · '+fmtClock(used)+' used today · resets daily 00:00 UTC';$('quotaStatusTag').textContent=rem>0?'Resets daily':'Limit reached';$('quotaStatusTag').className=rem>0?'badge':'badge amber';$('sidePlan').textContent='Free · '+fmtClock(rem);$('promoTitle').textContent='10 Free Minutes Every Day!';$('promoSub').textContent=fmtClock(rem)+' left today. Upgrade anytime for hours that never expire.';$('promoCta').textContent='View Plans →';$('statPlanName').textContent='Free';}}
-function renderSelectedDoc(){const w=$('selectedDocWrap'),f=allFiles.find(x=>x.id===selectedFileId)||allFiles[0]||null;if(!f){w.innerHTML='<div class="dz" id="inlineDrop"><strong>Drop your first resume or study note</strong><span>Syncs automatically to your desktop app · Max '+maxFiles+' files (5 MB each)</span></div>';$('inlineDrop').onclick=()=>$('fileInput').click();return;}const ex=extInfo(f.filename);w.innerHTML='<div class="selcard"><div style="display:flex;align-items:center;gap:11px;min-width:0;flex:1"><div class="xb2 '+ex.c+'">'+esc(ex.l)+'</div><div style="min-width:0"><div class="dn">'+esc(f.filename)+'</div><div class="ds">'+fmtBytes(f.sizeBytes)+' · Added '+new Date(f.createdAt).toLocaleDateString()+'</div></div></div><div style="display:flex;gap:7px"><a class="btn bsm" href="/api/user/files/'+encodeURIComponent(f.id)+'">Download</a><button type="button" class="btn bdg bsm" id="selDelBtn">Delete</button></div></div>';$('selDelBtn').onclick=()=>delFile(f.id,f.filename);}
-function renderLists(){const q1=($('docSearchInput').value||'').trim().toLowerCase(),q2=($('docGridSearchInput').value||'').trim().toLowerCase(),ol=$('overviewDocList'),gr=$('fileGrid');
-const f1=allFiles.filter(f=>!q1||f.filename.toLowerCase().includes(q1));ol.innerHTML='';if(!f1.length){ol.innerHTML='<div class="empty">'+(allFiles.length?'No matching files.':'No documents uploaded yet.')+'</div>';}else f1.forEach(f=>{const ex=extInfo(f.filename),b=document.createElement('button');b.type='button';b.className='ditem'+(f.id===selectedFileId?' active':'');b.innerHTML='<div class="xb2 '+ex.c+'">'+esc(ex.l)+'</div><div class="dm"><div class="dn">'+esc(f.filename)+'</div><div class="ds">'+fmtBytes(f.sizeBytes)+'</div></div>';b.onclick=()=>{selectedFileId=f.id;renderLists();renderSelectedDoc();};ol.appendChild(b);});
-const f2=allFiles.filter(f=>!q2||f.filename.toLowerCase().includes(q2));gr.innerHTML='';if(!f2.length){gr.innerHTML='<div class="empty" style="grid-column:1/-1">'+(allFiles.length?'No files match your search.':'No documents yet. Upload above.')+'</div>';}else f2.forEach(f=>{const ex=extInfo(f.filename),d=document.createElement('div');d.className='ftile';d.innerHTML='<div style="display:flex;align-items:center;gap:10px"><div class="xb2 '+ex.c+'">'+esc(ex.l)+'</div><div class="dm"><div class="dn">'+esc(f.filename)+'</div><div class="ds">'+fmtBytes(f.sizeBytes)+' · '+new Date(f.createdAt).toLocaleDateString()+'</div></div></div><div style="display:flex;gap:7px;margin-top:auto"><a class="btn bsm" href="/api/user/files/'+encodeURIComponent(f.id)+'">Download</a><button type="button" class="btn bdg bsm">Delete</button></div>';d.querySelector('button').onclick=()=>delFile(f.id,f.filename);gr.appendChild(d);});}
-function renderFiles(data){maxFiles=Number(data.maxFiles||10);allFiles=Array.isArray(data.files)?data.files:[];currentStorage=data.storage||null;if(allFiles.length&&!allFiles.some(f=>f.id===selectedFileId))selectedFileId=allFiles[0].id;else if(!allFiles.length)selectedFileId=null;$('fileCountBadge').textContent=allFiles.length+' / '+maxFiles;$('docsCountPill').textContent=allFiles.length+' / '+maxFiles+' files';$('navDocCount').textContent=String(allFiles.length);const nr=!!(currentStorage&&currentStorage.needsReauth&&(currentStorage.provider==='google'||currentStorage.provider==='github')),ru=nr?'/auth/'+currentStorage.provider+'?flow=web&next=/dashboard':'#',rt=nr?'Reconnect '+(currentStorage.provider==='google'?'Google':'GitHub')+' →':'';['reconnectInlineBtn','docsReconnectBtn','acctReconnectBtn'].forEach(id=>{const e=$(id);e.style.display=nr?'inline-flex':'none';e.textContent=rt;e.onclick=()=>{if(nr)location.href=ru;};});$('acctSyncLabel').textContent=nr?'Reconnection Needed':'Automatic Sync Active';$('acctSyncNote').textContent=nr?'Reconnect your account so files sync automatically with the desktop app.':'Files uploaded here sync silently with the Talently AI desktop app.';renderLists();renderSelectedDoc();}
+function renderSelectedDoc(){const w=$('selectedDocWrap'),f=allFiles.find(x=>x.id===selectedFileId)||allFiles[0]||null;if(!f){w.innerHTML='<div class="dz res" id="inlineDrop"><strong>Upload your first resume</strong><span>Syncs automatically to your desktop app · Max '+maxResumes+' resumes &amp; '+maxFiles+' study files</span></div>';$('inlineDrop').onclick=()=>$('resumeInput').click();return;}const ex=extInfo(f.filename,f.folder),tag=isResume(f)?'Resume':'Study File';w.innerHTML='<div class="selcard"><div style="display:flex;align-items:center;gap:11px;min-width:0;flex:1"><div class="xb2 '+ex.c+'">'+esc(ex.l)+'</div><div style="min-width:0"><div class="dn">'+esc(f.filename)+'</div><div class="ds">'+tag+' · '+fmtBytes(f.sizeBytes)+' · Added '+new Date(f.createdAt).toLocaleDateString()+'</div></div></div><div style="display:flex;gap:7px"><a class="btn bsm" href="/api/user/files/'+encodeURIComponent(f.id)+'">Download</a><button type="button" class="btn bdg bsm" id="selDelBtn">Delete</button></div></div>';$('selDelBtn').onclick=()=>delFile(f.id,f.filename);}
+function fillSideList(el,items,emptyText){el.innerHTML='';if(!items.length){el.innerHTML='<div class="empty">'+emptyText+'</div>';return;}items.forEach(f=>{const ex=extInfo(f.filename,f.folder),b=document.createElement('button');b.type='button';b.className='ditem'+(f.id===selectedFileId?' active':'');b.innerHTML='<div class="xb2 '+ex.c+'">'+esc(ex.l)+'</div><div class="dm"><div class="dn">'+esc(f.filename)+'</div><div class="ds">'+fmtBytes(f.sizeBytes)+'</div></div>';b.onclick=()=>{selectedFileId=f.id;renderLists();renderSelectedDoc();};el.appendChild(b);});}
+function fillGrid(el,items,emptyText){el.innerHTML='';if(!items.length){el.innerHTML='<div class="empty" style="grid-column:1/-1">'+emptyText+'</div>';return;}items.forEach(f=>{const ex=extInfo(f.filename,f.folder),d=document.createElement('div');d.className='ftile';d.innerHTML='<div style="display:flex;align-items:center;gap:10px"><div class="xb2 '+ex.c+'">'+esc(ex.l)+'</div><div class="dm"><div class="dn">'+esc(f.filename)+'</div><div class="ds">'+fmtBytes(f.sizeBytes)+' · '+new Date(f.createdAt).toLocaleDateString()+'</div></div></div><div style="display:flex;gap:7px;margin-top:auto"><a class="btn bsm" href="/api/user/files/'+encodeURIComponent(f.id)+'">Download</a><button type="button" class="btn bdg bsm">Delete</button></div>';d.querySelector('button').onclick=()=>delFile(f.id,f.filename);el.appendChild(d);});}
+function renderLists(){const q1=($('docSearchInput').value||'').trim().toLowerCase(),q2=($('docGridSearchInput').value||'').trim().toLowerCase();const resAll=allFiles.filter(isResume),docAll=allFiles.filter(f=>!isResume(f));fillSideList($('overviewResumeList'),resAll.filter(f=>!q1||f.filename.toLowerCase().includes(q1)),resAll.length?'No matching resumes.':'No resumes yet.');fillSideList($('overviewDocList'),docAll.filter(f=>!q1||f.filename.toLowerCase().includes(q1)),docAll.length?'No matching study files.':'No study files yet.');fillGrid($('resumeGrid'),resAll,'No resumes uploaded yet. Upload your first resume above (max '+maxResumes+').');fillGrid($('fileGrid'),docAll.filter(f=>!q2||f.filename.toLowerCase().includes(q2)),docAll.length?'No study documents match your search.':'No study documents yet. Upload above.');}
+function renderFiles(data){maxFiles=Number(data.maxFiles||10);maxResumes=Number(data.maxResumes||5);allFiles=Array.isArray(data.files)?data.files:[];currentStorage=data.storage||null;if(allFiles.length&&!allFiles.some(f=>f.id===selectedFileId))selectedFileId=allFiles[0].id;else if(!allFiles.length)selectedFileId=null;const rc=allFiles.filter(isResume).length,dc=allFiles.length-rc;$('fileCountBadge').textContent=allFiles.length+' / '+(maxResumes+maxFiles);$('sideResCount').textContent=rc+' / '+maxResumes;$('sideDocCount').textContent=dc+' / '+maxFiles;$('resumesCountPill').textContent=rc+' / '+maxResumes+' resumes';$('docsCountPill').textContent=dc+' / '+maxFiles+' files';$('navDocCount').textContent=String(allFiles.length);const nr=!!(currentStorage&&currentStorage.needsReauth&&(currentStorage.provider==='google'||currentStorage.provider==='github')),ru=nr?'/auth/'+currentStorage.provider+'?flow=web&next=/dashboard':'#',rt=nr?'Reconnect '+(currentStorage.provider==='google'?'Google':'GitHub')+' →':'';['reconnectInlineBtn','resReconnectBtn','docsReconnectBtn','acctReconnectBtn'].forEach(id=>{const e=$(id);if(!e)return;e.style.display=nr?'inline-flex':'none';e.textContent=rt;e.onclick=()=>{if(nr)location.href=ru;};});$('acctSyncLabel').textContent=nr?'Reconnection Needed':'Automatic Sync Active';$('acctSyncNote').textContent=nr?'Reconnect your account so files sync automatically with the desktop app.':'Resumes & study files sync silently with the Talently AI desktop app.';renderLists();renderSelectedDoc();}
 async function loadFiles(){const r=await fetch('/api/user/files');if(r.status===401){location.href='/login';return;}const d=await r.json().catch(()=>({}));if(!r.ok){setMsg('globalMsg','err',d.error||'Could not load files.');return;}renderFiles(d);}
-async function uploadFile(file){if(!file)return;if(file.size>5242880){setMsg('vaultMsg','err','File exceeds 5 MB limit.');setMsg('globalMsg','err','File exceeds 5 MB limit.');return;}setMsg('vaultMsg','warn','Uploading '+file.name+'…');setMsg('globalMsg','warn','Uploading '+file.name+'…');try{const b64=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result||''));fr.onerror=()=>rej(new Error('Read failed'));fr.readAsDataURL(file);});const r=await fetch('/api/user/files',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename:file.name,mimeType:file.type||'application/octet-stream',base64Data:b64})});const d=await r.json().catch(()=>({}));if(!r.ok){setMsg('vaultMsg','err',d.error||'Upload failed.');setMsg('globalMsg','err',d.error||'Upload failed.');return;}renderFiles(d);setMsg('vaultMsg','ok','Uploaded "'+file.name+'". Syncs automatically.');setMsg('globalMsg','ok','Uploaded "'+file.name+'".');}catch(e){setMsg('vaultMsg','err',String(e));setMsg('globalMsg','err',String(e));}}
+async function uploadFile(file,folder){if(!file)return;const fKind=folder==='resume'?'resume':'doc',label=fKind==='resume'?'resume':'study file';if(file.size>5242880){setMsg('vaultMsg','err','File exceeds 5 MB limit.');setMsg('globalMsg','err','File exceeds 5 MB limit.');return;}setMsg('vaultMsg','warn','Uploading '+label+' "'+file.name+'"…');setMsg('globalMsg','warn','Uploading '+file.name+'…');try{const b64=await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result||''));fr.onerror=()=>rej(new Error('Read failed'));fr.readAsDataURL(file);});const r=await fetch('/api/user/files',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename:file.name,folder:fKind,mimeType:file.type||'application/octet-stream',base64Data:b64})});const d=await r.json().catch(()=>({}));if(!r.ok){setMsg('vaultMsg','err',d.error||'Upload failed.');setMsg('globalMsg','err',d.error||'Upload failed.');return;}renderFiles(d);setMsg('vaultMsg','ok','Uploaded '+label+' "'+file.name+'". Syncs automatically.');setMsg('globalMsg','ok','Uploaded "'+file.name+'".');}catch(e){setMsg('vaultMsg','err',String(e));setMsg('globalMsg','err',String(e));}}
 async function delFile(id,name){if(!confirm('Delete "'+name+'"?'))return;const r=await fetch('/api/user/files/'+encodeURIComponent(id),{method:'DELETE'});const d=await r.json().catch(()=>({}));if(!r.ok){setMsg('vaultMsg','err',d.error||'Delete failed.');setMsg('globalMsg','err',d.error||'Delete failed.');return;}await loadFiles();setMsg('vaultMsg','ok','Deleted "'+name+'".');setMsg('globalMsg','ok','Deleted "'+name+'".');}
 async function toggleMic(){if(micStream){stopMic();return;}try{micStream=await navigator.mediaDevices.getUserMedia({audio:true});micCtx=new(window.AudioContext||window.webkitAudioContext)();const src=micCtx.createMediaStreamSource(micStream),an=micCtx.createAnalyser();an.fftSize=256;src.connect(an);const arr=new Uint8Array(an.frequencyBinCount);$('micTestBtn').textContent='Stop Mic Test';$('micStatusText').textContent='Listening… speak normally into your mic';const loop=()=>{if(!micStream)return;an.getByteTimeDomainData(arr);let sum=0;for(let i=0;i<arr.length;i++){const v=(arr[i]-128)/128;sum+=v*v;}const p=Math.min(100,Math.round(Math.sqrt(sum/arr.length)*280));$('micMeterFill').style.width=p+'%';$('micLevelText').textContent=p+'%';micRaf=requestAnimationFrame(loop);};loop();}catch{$('micStatusText').textContent='Microphone permission denied or unavailable.';}}
 async function signOut(){await fetch('/auth/logout',{method:'POST'});location.href='/login';}
-async function init(){const st=await (await fetch('/auth/status')).json();if(!st.user){location.href='/login';return;}const dn=st.user.name||st.user.email||'Account',fn=dn.split(/[\s@]/)[0],pl=st.user.provider==='google'?'Google':st.user.provider==='github'?'GitHub':'Email';$('wsGreeting').textContent='Welcome back, '+fn;$('sideName').textContent=dn;$('acctName').textContent=dn;$('acctEmail').textContent=st.user.email||'—';$('acctProvider').textContent=pl;const ini=dn[0].toUpperCase();if(st.user.avatarUrl){['sideAvatar','acctAvatar'].forEach(id=>{const o=$(id),img=document.createElement('img');img.src=st.user.avatarUrl;img.className=o.className;img.style.cssText=o.style.cssText;img.id=id;o.replaceWith(img);});}else{$('sideAvatar').textContent=ini;$('acctAvatar').textContent=ini;}if(st.isAdmin)$('adminLink').style.display='flex';renderQuota(st.quota);await loadFiles();}
+async function init(){const st=await(await fetch('/auth/status')).json();if(!st.user){location.href='/login';return;}const dn=st.user.name||st.user.email||'Account',fn=dn.split(/[\s@]/)[0],pl=st.user.provider==='google'?'Google':st.user.provider==='github'?'GitHub':'Email';$('wsGreeting').textContent='Welcome back, '+fn;$('sideName').textContent=dn;$('acctName').textContent=dn;$('acctEmail').textContent=st.user.email||'—';$('acctProvider').textContent=pl;const ini=dn[0].toUpperCase();if(st.user.avatarUrl){['sideAvatar','acctAvatar'].forEach(id=>{const o=$(id),img=document.createElement('img');img.src=st.user.avatarUrl;img.className=o.className;img.style.cssText=o.style.cssText;img.id=id;o.replaceWith(img);});}else{$('sideAvatar').textContent=ini;$('acctAvatar').textContent=ini;}if(st.isAdmin)$('adminLink').style.display='flex';renderQuota(st.quota);await loadFiles();}
 document.querySelectorAll('.ni[data-view]').forEach(b=>b.onclick=()=>switchView(b.dataset.view));
 document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>switchView(b.dataset.goto));
 $('menuBtn').onclick=()=>{$('sidebar').classList.add('open');$('backdrop').classList.add('open');};
 $('backdrop').onclick=()=>{$('sidebar').classList.remove('open');$('backdrop').classList.remove('open');};
 $('dismissPromoBtn').onclick=()=>$('promoBanner').style.display='none';
+$('quickResumeBtn').onclick=()=>$('resumeInput').click();
 $('quickUploadBtn').onclick=()=>$('fileInput').click();
 $('docSearchInput').oninput=renderLists;$('docGridSearchInput').oninput=renderLists;
 $('micTestBtn').onclick=toggleMic;$('fabBtn').onclick=()=>switchView('audio');
 $('signOutBtn').onclick=signOut;$('acctSignOutBtn').onclick=signOut;
-const dz=$('dropZone'),fi=$('fileInput');dz.onclick=()=>fi.click();fi.onchange=()=>{if(fi.files?.[0])uploadFile(fi.files[0]);fi.value='';};dz.ondragover=e=>{e.preventDefault();dz.classList.add('drag');};dz.ondragleave=()=>dz.classList.remove('drag');dz.ondrop=e=>{e.preventDefault();dz.classList.remove('drag');if(e.dataTransfer.files?.[0])uploadFile(e.dataTransfer.files[0]);};
+function wireDrop(dzId,inId,folder){const dz=$(dzId),fi=$(inId);dz.onclick=()=>fi.click();fi.onchange=()=>{if(fi.files?.[0])uploadFile(fi.files[0],folder);fi.value='';};dz.ondragover=e=>{e.preventDefault();dz.classList.add('drag');};dz.ondragleave=()=>dz.classList.remove('drag');dz.ondrop=e=>{e.preventDefault();dz.classList.remove('drag');if(e.dataTransfer.files?.[0])uploadFile(e.dataTransfer.files[0],folder);};}
+wireDrop('resumeDropZone','resumeInput','resume');
+wireDrop('dropZone','fileInput','doc');
 init();
 </script>
 </body>

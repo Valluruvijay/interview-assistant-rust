@@ -2252,6 +2252,7 @@ async fn pick_resume_file(app: AppHandle, state: State<'_, AppState>) -> Result<
             state.ai.http.clone(),
             fname_up,
             bytes,
+            "resume",
         );
     }
     let _ = app.emit(
@@ -2297,6 +2298,7 @@ async fn upload_resume_base64(
         state.ai.http.clone(),
         name_up,
         decoded_bytes,
+        "resume",
     );
     let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingResume": "" }));
     spawn_rag_indexing(app.clone(), Arc::clone(&state.storage));
@@ -2404,7 +2406,7 @@ async fn pick_reference_files(app: AppHandle, state: State<'_, AppState>) -> Res
     .await
     .map_err(|e| e.to_string())?;
     for (uname, ubytes) in uploads {
-        crate::cloud_vault::spawn_vault_upload(app.clone(), Arc::clone(&state.storage), state.ai.http.clone(), uname, ubytes);
+        crate::cloud_vault::spawn_vault_upload(app.clone(), Arc::clone(&state.storage), state.ai.http.clone(), uname, ubytes, "doc");
     }
     let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingNames": Vec::<String>::new() }));
 
@@ -2436,7 +2438,7 @@ async fn upload_reference_base64(
     })
     .await
     .map_err(|e| e.to_string())??;
-    crate::cloud_vault::spawn_vault_upload(app.clone(), Arc::clone(&state.storage), state.ai.http.clone(), name_up, decoded_bytes);
+    crate::cloud_vault::spawn_vault_upload(app.clone(), Arc::clone(&state.storage), state.ai.http.clone(), name_up, decoded_bytes, "doc");
     let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingNames": Vec::<String>::new() }));
     spawn_rag_indexing(app, Arc::clone(&state.storage));
     Ok(json!({ "refs": refs }))

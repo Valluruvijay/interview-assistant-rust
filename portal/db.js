@@ -147,6 +147,7 @@ function createPortalDb(dbPath, defaults = {}) {
       provider TEXT NOT NULL,
       remote_id TEXT NOT NULL,
       filename TEXT NOT NULL,
+      folder TEXT NOT NULL DEFAULT 'doc',
       mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
       size_bytes INTEGER NOT NULL DEFAULT 0,
       sha256 TEXT NOT NULL DEFAULT '',
@@ -156,6 +157,7 @@ function createPortalDb(dbPath, defaults = {}) {
 
     CREATE INDEX IF NOT EXISTS idx_user_files_user ON user_files(user_id, created_at DESC);
   `);
+  try { db.exec("ALTER TABLE user_files ADD COLUMN folder TEXT NOT NULL DEFAULT 'doc'"); } catch {}
 
   const seedConfig = db.prepare('INSERT OR IGNORE INTO app_config (key, value) VALUES (?, ?)');
   seedConfig.run('latest_version', defaults.latestVersion || '2.0.0');
@@ -952,6 +954,7 @@ function createPortalDb(dbPath, defaults = {}) {
       provider: r.provider,
       remoteId: r.remote_id,
       filename: r.filename,
+      folder: r.folder === 'resume' ? 'resume' : 'doc',
       mimeType: r.mime_type || 'application/octet-stream',
       sizeBytes: Number(r.size_bytes || 0),
       sha256: r.sha256 || '',
@@ -974,19 +977,21 @@ function createPortalDb(dbPath, defaults = {}) {
     return row ? mapUserFile(row) : null;
   }
 
-  function upsertUserFile(userId, { id, provider, remoteId, filename, mimeType, sizeBytes, sha256 }) {
+  function upsertUserFile(userId, { id, provider, remoteId, filename, folder, mimeType, sizeBytes, sha256 }) {
     const now = new Date().toISOString();
+    const normFolder = folder === 'resume' ? 'resume' : 'doc';
     db.prepare(`
-      INSERT INTO user_files (id, user_id, provider, remote_id, filename, mime_type, size_bytes, sha256, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO user_files (id, user_id, provider, remote_id, filename, folder, mime_type, size_bytes, sha256, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         remote_id = excluded.remote_id,
         filename = excluded.filename,
+        folder = excluded.folder,
         mime_type = excluded.mime_type,
         size_bytes = excluded.size_bytes,
         sha256 = excluded.sha256,
         created_at = excluded.created_at
-    `).run(String(id), String(userId), String(provider), String(remoteId), String(filename), String(mimeType || 'application/octet-stream'), Number(sizeBytes || 0), String(sha256 || ''), now);
+    `).run(String(id), String(userId), String(provider), String(remoteId), String(filename), normFolder, String(mimeType || 'application/octet-stream'), Number(sizeBytes || 0), String(sha256 || ''), now);
     return getUserFileById(userId, id);
   }
 
