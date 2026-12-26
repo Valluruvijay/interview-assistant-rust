@@ -92,11 +92,13 @@ fn load_local_embedder(cache_dir: &Path) -> Result<Arc<Mutex<TextEmbedding>>, St
     let mut opts = TextInitOptions::new(EmbeddingModel::AllMiniLML6V2Q);
     opts.cache_dir = cache_dir.to_path_buf();
     opts.show_download_progress = false;
+    opts = opts.with_intra_threads(2);
     if let Ok(env) = shared_ort_environment() {
         opts.environment = Some(env);
     }
-    let model =
+    let mut model =
         TextEmbedding::try_new(opts).map_err(|e| format!("Local FastEmbed init failed: {e}"))?;
+    let _ = model.embed(vec!["warmup".to_string()], None);
     let model = Arc::new(Mutex::new(model));
     *guard = Some((cache_dir.to_path_buf(), Arc::clone(&model)));
     Ok(model)
@@ -208,7 +210,7 @@ fn cache() -> &'static Mutex<QueryVectorCache> {
     QUERY_VECTOR_CACHE.get_or_init(|| Mutex::new(QueryVectorCache::default()))
 }
 
-fn stop_words() -> &'static HashSet<&'static str> {
+pub(crate) fn stop_words() -> &'static HashSet<&'static str> {
     static STOP: OnceLock<HashSet<&'static str>> = OnceLock::new();
     STOP.get_or_init(|| {
         [
@@ -536,11 +538,21 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
     if a.is_empty() || a.len() != b.len() {
         return 0.0;
     }
-    a.iter()
-        .zip(b.iter())
+    // 8 independent lanes let LLVM emit SIMD; a plain f32 `sum()` stays scalar.
+    let mut lanes = [0.0f32; 8];
+    let (ca, cb) = (a.chunks_exact(8), b.chunks_exact(8));
+    let tail: f32 = ca
+        .remainder()
+        .iter()
+        .zip(cb.remainder())
         .map(|(x, y)| x * y)
-        .sum::<f32>()
-        .clamp(-1.0, 1.0)
+        .sum();
+    for (x, y) in ca.zip(cb) {
+        for i in 0..8 {
+            lanes[i] += x[i] * y[i];
+        }
+    }
+    (lanes.iter().sum::<f32>() + tail).clamp(-1.0, 1.0)
 }
 
 fn l2_normalize(mut v: Vec<f32>) -> Vec<f32> {
@@ -597,6 +609,9 @@ fn indexing_worker_count() -> usize {
 pub async fn index_storage_embeddings(app: Option<AppHandle>, storage: Arc<StorageManager>) {
     let my_gen = INDEX_JOB_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let settings = storage.get_settings();
+    if settings.rag_enabled {
+        prewarm_corpus_cache_async(storage.get_reference_docs_arc());
+    }
     if !settings.rag_enabled || !settings.rag_use_ai_embeddings {
         emit_rag_status(
             &app,
@@ -650,6 +665,10 @@ pub async fn index_storage_embeddings(app: Option<AppHandle>, storage: Arc<Stora
             }
         }
         if !chunk_idxs.is_empty() {
+            // Sort chunks by length so ONNX MiniLM batches minimize padding waste.
+            let mut pairs: Vec<(usize, String)> = chunk_idxs.into_iter().zip(texts).collect();
+            pairs.sort_by_key(|(_, t)| t.len());
+            let (chunk_idxs, texts): (Vec<usize>, Vec<String>) = pairs.into_iter().unzip();
             pending_tasks.push((
                 doc.summary.doc_id.clone(),
                 doc.summary.name.clone(),

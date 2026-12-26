@@ -120,7 +120,7 @@
     box-shadow: 0 0 8px var(--accent);
     flex-shrink: 0;
   }
-  .logo-dot.live { background: #38bdf8; box-shadow: 0 0 12px #38bdf8; animation: pulse 1.2s infinite; }
+  .logo-dot.live { background: #38bdf8; box-shadow: 0 0 12px #38bdf8; animation: pulse 2.2s steps(2, end) infinite; }
   @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.42; } }
   .brand-name { font-weight: 800; font-size: 13.5px; letter-spacing: 0.15px; }
   .top-actions { display: flex; align-items: center; gap: 6px; }
@@ -4291,7 +4291,7 @@ async function startCameraVisionLoop() {
         $('mockCamErrBox').textContent = '⚠ Vision analysis frame error: ' + frameErr;
       }
       mockFrameBusy = false;
-    }, 250);
+    }, 500);
 
     return { ok: true };
   } catch (camErr) {

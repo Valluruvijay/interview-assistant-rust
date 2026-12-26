@@ -33,7 +33,11 @@ fn sanitize_fts5_query(query: &str) -> Option<String> {
     for raw in query.split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '+' && c != '#') {
         let clean = raw.trim_matches(|c: char| c == '_' || c == '+' || c == '#');
         let lower = clean.to_lowercase();
-        if lower.len() >= 2 && seen.insert(lower.clone()) {
+        // Stop words match almost every chunk and only slow the FTS5 scan.
+        if lower.len() >= 2
+            && !crate::rag_engine::stop_words().contains(lower.as_str())
+            && seen.insert(lower.clone())
+        {
             terms.push(format!("\"{}\"", lower.replace('"', "")));
             if terms.len() >= 16 {
                 break;

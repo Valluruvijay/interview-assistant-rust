@@ -108,7 +108,7 @@
     box-shadow: 0 0 8px var(--accent2);
     flex-shrink: 0;
   }
-  .orb.thinking { background: #f59e0b; box-shadow: 0 0 10px #f59e0b; animation: pulse 1s infinite; }
+  .orb.thinking { background: #f59e0b; box-shadow: 0 0 10px #f59e0b; animation: pulse 2.2s steps(2, end) infinite; }
   .orb.listening { background: #38bdf8; box-shadow: 0 0 10px #38bdf8; }
   @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
 
@@ -596,7 +596,7 @@
   .webcam-dot.pending {
     border-color: #f59e0b;
     box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.45), 0 3px 12px rgba(0, 0, 0, 0.42);
-    animation: logoPulse 1.15s ease-in-out infinite;
+    animation: logoPulse 2.4s steps(2, end) infinite;
   }
   @keyframes logoPulse {
     0%, 100% { transform: scale(0.96); }

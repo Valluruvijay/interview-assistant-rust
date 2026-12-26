@@ -27,9 +27,41 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+pub struct PendingUpdateArtifact {
+    pub update: Update,
+    pub file_path: std::path::PathBuf,
+    pub expected_sha256: [u8; 32],
+    pub byte_len: u64,
+}
+
 pub struct PendingUpdateState {
-    pub pending: tokio::sync::Mutex<Option<(Update, Vec<u8>)>>,
+    pub pending: tokio::sync::Mutex<Option<PendingUpdateArtifact>>,
     pub checking: AtomicBool,
+}
+
+fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
+    let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
+    let mut out = [0u8; 32];
+    out.copy_from_slice(digest.as_ref());
+    out
+}
+
+fn updates_dir(data_dir: &std::path::Path) -> std::path::PathBuf {
+    let dir = data_dir.join("updates");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+fn cleanup_stale_update_files(data_dir: &std::path::Path) {
+    let dir = data_dir.join("updates");
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|s| s.to_str()) == Some("bin") {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
 }
 
 use ai_stream::{default_model_for, AiOrchestrator, AskQuestionRequest};
@@ -1304,6 +1336,7 @@ async fn check_desktop_auth_heartbeat(
 #[tauri::command]
 async fn check_and_download_update(
     app: AppHandle,
+    state: State<'_, AppState>,
     upd_state: State<'_, PendingUpdateState>,
 ) -> Result<Value, String> {
     if upd_state
@@ -1321,12 +1354,12 @@ async fn check_and_download_update(
     }
     let _reset = ResetFlag(&upd_state.checking);
 
-    if let Some((ref existing, _)) = *upd_state.pending.lock().await {
+    if let Some(ref existing) = *upd_state.pending.lock().await {
         return Ok(json!({
             "available": true,
             "ready": true,
-            "version": existing.version.clone(),
-            "notes": existing.body.clone().unwrap_or_default()
+            "version": existing.update.version.clone(),
+            "notes": existing.update.body.clone().unwrap_or_default()
         }));
     }
 
@@ -1409,7 +1442,28 @@ async fn check_and_download_update(
         }
     };
 
-    *upd_state.pending.lock().await = Some((update, bytes));
+    // Spill the downloaded installer to disk with a SHA-256 checksum so the app
+    // does not pin ~15 MB in RAM until the user clicks Restart to Update.
+    let safe_ver = version.replace(|c: char| !c.is_ascii_alphanumeric() && c != '.' && c != '-' && c != '_', "_");
+    let file_path = updates_dir(&state.storage.data_dir).join(format!("pending-{safe_ver}.bin"));
+    let expected_sha256 = sha256_bytes(&bytes);
+    let byte_len = bytes.len() as u64;
+    if let Err(e) = std::fs::write(&file_path, &bytes) {
+        let msg = format!("Failed to save update installer to disk: {e}");
+        let _ = app.emit(
+            "updater-status",
+            json!({ "phase": "error", "version": version, "notes": notes, "error": msg }),
+        );
+        return Ok(json!({ "available": true, "ready": false, "version": version, "notes": notes, "error": msg }));
+    }
+    drop(bytes);
+
+    *upd_state.pending.lock().await = Some(PendingUpdateArtifact {
+        update,
+        file_path,
+        expected_sha256,
+        byte_len,
+    });
     let _ = app.emit(
         "updater-status",
         json!({
@@ -1433,23 +1487,40 @@ async fn install_downloaded_update(
     app: AppHandle,
     upd_state: State<'_, PendingUpdateState>,
 ) -> Result<(), String> {
-    let pair = upd_state.pending.lock().await.take();
-    let Some((update, bytes)) = pair else {
+    let artifact = upd_state.pending.lock().await.take();
+    let Some(art) = artifact else {
         return Err("No downloaded update is ready to install.".to_string());
     };
-    let version = update.version.clone();
+    let version = art.update.version.clone();
+    let bytes = match std::fs::read(&art.file_path) {
+        Ok(b) => b,
+        Err(e) => {
+            let _ = app.emit(
+                "updater-status",
+                json!({ "phase": "error", "version": version, "error": e.to_string() }),
+            );
+            return Err(format!("Failed to read downloaded update from disk: {e}"));
+        }
+    };
+    if (bytes.len() as u64) != art.byte_len || sha256_bytes(&bytes) != art.expected_sha256 {
+        let _ = std::fs::remove_file(&art.file_path);
+        let msg = "Downloaded update failed integrity verification. Please retry.".to_string();
+        let _ = app.emit("updater-status", json!({ "phase": "error", "version": version, "error": msg }));
+        return Err(msg);
+    }
     let _ = app.emit(
         "updater-status",
         json!({ "phase": "installing", "version": version }),
     );
-    if let Err(e) = update.install(&bytes) {
-        *upd_state.pending.lock().await = Some((update, bytes));
+    if let Err(e) = art.update.install(&bytes) {
+        *upd_state.pending.lock().await = Some(art);
         let _ = app.emit(
             "updater-status",
             json!({ "phase": "ready", "version": version, "pct": 100, "error": e.to_string() }),
         );
         return Err(format!("Failed to install update: {e}"));
     }
+    let _ = std::fs::remove_file(&art.file_path);
     #[cfg(not(target_os = "windows"))]
     app.restart();
     Ok(())
@@ -1641,6 +1712,7 @@ fn build_mock_qa_item(
 async fn finish_interview_session(app: &AppHandle, state: &AppState) {
     // Stop frontend webcam capture immediately so LED turns off before any network/AI cleanup.
     let _ = app.emit("force-stop-practice-camera", json!({}));
+    set_keep_awake(false);
 
     // Flush exact elapsed interview seconds immediately so paid/free balance pauses accurately.
     let _ = flush_quota_usage(app, state, true).await;
@@ -1925,6 +1997,7 @@ async fn start_listening(app: AppHandle, state: State<'_, AppState>) -> Result<(
     state
         .audio
         .start_listening(app.clone(), Arc::clone(&state.storage), Arc::clone(&state.mobile))?;
+    set_keep_awake(true);
     state.refresh_session_start_if_empty();
     if !s.is_admin && !s.auth_session_token.trim().is_empty() {
         spawn_daily_quota_ticker(app.clone());
@@ -3465,7 +3538,8 @@ pub fn run() {
                 });
             }
 
-            set_keep_awake(true);
+            // Keep-awake only runs during active listening sessions so idle laptops can sleep.
+            cleanup_stale_update_files(&state.storage.data_dir);
             app.manage(state);
 
             {
