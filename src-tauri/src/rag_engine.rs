@@ -610,7 +610,7 @@ pub async fn index_storage_embeddings(app: Option<AppHandle>, storage: Arc<Stora
     let my_gen = INDEX_JOB_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let settings = storage.get_settings();
     if settings.rag_enabled {
-        prewarm_corpus_cache_async(storage.get_reference_docs_arc());
+        prewarm_corpus_cache_async(storage.get_all_rag_docs_arc());
     }
     if !settings.rag_enabled || !settings.rag_use_ai_embeddings {
         emit_rag_status(
@@ -629,7 +629,7 @@ pub async fn index_storage_embeddings(app: Option<AppHandle>, storage: Arc<Stora
     }
 
     let provider = LOCAL_EMBED_PROVIDER_ID.to_string();
-    let docs_snapshot = storage.get_reference_docs_arc();
+    let docs_snapshot = storage.get_all_rag_docs_arc();
     let mut pending_tasks: Vec<(String, String, usize, usize, Vec<usize>, Vec<String>)> =
         Vec::new();
     let mut total_chunks = 0usize;

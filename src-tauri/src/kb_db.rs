@@ -245,14 +245,35 @@ impl KbDatabase {
         tx.commit().map_err(|e| e.to_string())
     }
 
-    pub fn set_ref_doc_enabled(&self, doc_id: &str, enabled: bool) -> Result<(), String> {
+    pub fn set_doc_enabled(&self, kind: &str, doc_id: &str, enabled: bool) -> Result<(), String> {
         let guard = self.conn.lock().map_err(|e| e.to_string())?;
         guard
             .execute(
-                "UPDATE kb_docs SET enabled = ?1 WHERE kind = 'ref' AND doc_id = ?2",
-                params![if enabled { 1 } else { 0 }, doc_id],
+                "UPDATE kb_docs SET enabled = ?1 WHERE kind = ?2 AND doc_id = ?3",
+                params![if enabled { 1 } else { 0 }, kind, doc_id],
             )
             .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn set_ref_doc_enabled(&self, doc_id: &str, enabled: bool) -> Result<(), String> {
+        self.set_doc_enabled("ref", doc_id, enabled)
+    }
+
+    pub fn upsert_resume_doc(&self, order: usize, doc: &ParsedReferenceDoc) -> Result<(), String> {
+        let mut guard = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = guard.transaction().map_err(|e| e.to_string())?;
+        Self::delete_doc_in_tx(&tx, "resume", &doc.summary.doc_id)?;
+        Self::insert_doc_in_tx(&tx, "resume", order, doc)?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub fn delete_resume_doc(&self, doc_id: &str) -> Result<(), String> {
+        let mut guard = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = guard.transaction().map_err(|e| e.to_string())?;
+        Self::delete_doc_in_tx(&tx, "resume", doc_id)?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Self::reclaim_space_locked(&guard);
         Ok(())
     }
 
@@ -292,7 +313,7 @@ impl KbDatabase {
             let mut stmt = tx
                 .prepare_cached(
                     "UPDATE kb_chunks SET embedding = ?1
-                     WHERE kind = 'ref' AND doc_id = ?2 AND chunk_idx = ?3",
+                     WHERE kind IN ('ref', 'resume') AND doc_id = ?2 AND chunk_idx = ?3",
                 )
                 .map_err(|e| e.to_string())?;
             for (idx, vec) in vecs {
@@ -307,7 +328,7 @@ impl KbDatabase {
         }
         tx.execute(
             "UPDATE kb_docs SET embedded_chunks = ?1, embedding_provider = ?2
-             WHERE kind = 'ref' AND doc_id = ?3",
+             WHERE kind IN ('ref', 'resume') AND doc_id = ?3",
             params![embedded_total as i64, provider, doc_id],
         )
         .map_err(|e| e.to_string())?;
@@ -327,7 +348,7 @@ impl KbDatabase {
             "SELECT f.doc_id, f.chunk_idx, (-bm25(kb_chunks_fts, 1.2, 2.0, 1.0)) AS rank_score
              FROM kb_chunks_fts f
              JOIN kb_docs d ON d.kind = f.kind AND d.doc_id = f.doc_id
-             WHERE f.kind = 'ref' AND d.enabled = 1 AND kb_chunks_fts MATCH ?1
+             WHERE f.kind IN ('ref', 'resume') AND d.enabled = 1 AND kb_chunks_fts MATCH ?1
              ORDER BY rank_score DESC
              LIMIT ?2",
         ) else {

@@ -2180,47 +2180,88 @@ async fn pick_resume_file(app: AppHandle, state: State<'_, AppState>) -> Result<
         app_dlg
             .dialog()
             .file()
-            .set_title("Upload Candidate Resume")
+            .set_title("Upload Candidate Resume (Max 5 Resumes)")
             .add_filter("Documents", &["pdf", "docx", "txt", "md"])
-            .blocking_pick_file()
+            .blocking_pick_files()
     })
     .await
     .map_err(|e| e.to_string())?;
 
-    let Some(fp) = picked else {
+    let Some(files) = picked else {
         let (resumes, refs) = state.storage.get_doc_summaries();
         return Ok(json!({ "cancelled": true, "resumes": resumes, "refs": refs }));
     };
-    let path = match fp {
-        FilePath::Path(p) => p,
-        _ => return Err("Unsupported file path URI".to_string()),
-    };
-    let fname = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("Resume")
-        .to_string();
+    let mut paths = Vec::new();
+    let mut parsing_names = Vec::new();
+    for fp in files {
+        if let FilePath::Path(p) = fp {
+            let fname = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("Resume")
+                .to_string();
+            parsing_names.push(fname.clone());
+            paths.push((fname, p));
+        }
+    }
+    if paths.is_empty() {
+        return Err("Unsupported file path URI".to_string());
+    }
+    let first_name = parsing_names.first().cloned().unwrap_or_default();
     let _ = app.emit(
         "rag-index-status",
         json!({
             "parsing": true,
-            "parsingResume": fname.clone(),
-            "message": format!("⏳ Reading resume {fname}…")
+            "parsingResume": first_name,
+            "parsingNames": parsing_names,
+            "message": format!("⏳ Reading {} resume file(s)…", paths.len())
         }),
     );
     let storage = Arc::clone(&state.storage);
-    let fname_up = fname.clone();
-    let (resumes, raw_bytes) = tokio::task::spawn_blocking(move || {
-        let bytes = std::fs::read(&path).ok();
-        let parsed = parse_reference_file_path(&path)?;
-        Ok::<(Vec<ReferenceDocSummary>, Option<Vec<u8>>), String>((storage.set_resume_doc(Some(parsed)), bytes))
+    let (resumes, uploaded_raw, skipped_msg) = tokio::task::spawn_blocking(move || {
+        let mut uploaded: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut last_err: Option<String> = None;
+        for (fname, path) in paths {
+            let raw_bytes = std::fs::read(&path).ok();
+            let parsed = parse_reference_file_path(&path)?;
+            match storage.add_resume_doc(parsed) {
+                Ok(_) => {
+                    if let Some(bytes) = raw_bytes {
+                        storage.save_resume_file_bytes(&fname, &bytes);
+                        uploaded.push((fname, bytes));
+                    }
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                    break;
+                }
+            }
+        }
+        Ok::<(Vec<ReferenceDocSummary>, Vec<(String, Vec<u8>)>, Option<String>), String>((
+            storage.get_doc_summaries().0,
+            uploaded,
+            last_err,
+        ))
     })
     .await
     .map_err(|e| e.to_string())??;
-    if let Some(bytes) = raw_bytes {
-        crate::cloud_vault::spawn_vault_upload(app.clone(), Arc::clone(&state.storage), state.ai.http.clone(), fname_up, bytes);
+    for (fname_up, bytes) in uploaded_raw {
+        crate::cloud_vault::spawn_vault_upload(
+            app.clone(),
+            Arc::clone(&state.storage),
+            state.ai.http.clone(),
+            fname_up,
+            bytes,
+        );
     }
-    let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingResume": "" }));
+    let _ = app.emit(
+        "rag-index-status",
+        json!({ "parsing": false, "parsingResume": "", "parsingNames": Vec::<String>::new() }),
+    );
+    spawn_rag_indexing(app.clone(), Arc::clone(&state.storage));
+    if let Some(err) = skipped_msg {
+        return Ok(json!({ "cancelled": false, "resumes": resumes, "warning": err }));
+    }
     Ok(json!({ "cancelled": false, "resumes": resumes }))
 }
 
@@ -2244,13 +2285,44 @@ async fn upload_resume_base64(
     let (resumes, decoded_bytes) = tokio::task::spawn_blocking(move || {
         let bytes = decode_base64_payload(&base64_data)?;
         let parsed = parse_reference_bytes(&name, &bytes);
-        Ok::<(Vec<ReferenceDocSummary>, Vec<u8>), String>((storage.set_resume_doc(Some(parsed)), bytes))
+        let resumes = storage.add_resume_doc(parsed)?;
+        storage.save_resume_file_bytes(&name, &bytes);
+        Ok::<(Vec<ReferenceDocSummary>, Vec<u8>), String>((resumes, bytes))
     })
     .await
     .map_err(|e| e.to_string())??;
-    crate::cloud_vault::spawn_vault_upload(app.clone(), Arc::clone(&state.storage), state.ai.http.clone(), name_up, decoded_bytes);
+    crate::cloud_vault::spawn_vault_upload(
+        app.clone(),
+        Arc::clone(&state.storage),
+        state.ai.http.clone(),
+        name_up,
+        decoded_bytes,
+    );
     let _ = app.emit("rag-index-status", json!({ "parsing": false, "parsingResume": "" }));
+    spawn_rag_indexing(app.clone(), Arc::clone(&state.storage));
     Ok(json!({ "resumes": resumes }))
+}
+
+#[tauri::command]
+fn remove_resume_doc(app: AppHandle, state: State<AppState>, index: usize) -> Value {
+    let (resumes, removed_name) = state.storage.remove_resume_doc(index);
+    if let Some(name) = removed_name {
+        crate::cloud_vault::spawn_vault_delete_by_names(
+            app.clone(),
+            Arc::clone(&state.storage),
+            state.ai.http.clone(),
+            vec![name],
+        );
+    }
+    if state.storage.has_unindexed_rag_docs() {
+        spawn_rag_indexing(app, Arc::clone(&state.storage));
+    }
+    json!({ "resumes": resumes })
+}
+
+#[tauri::command]
+fn toggle_resume_doc(state: State<AppState>, index: usize, enabled: bool) -> Vec<ReferenceDocSummary> {
+    state.storage.toggle_resume_doc(index, enabled)
 }
 
 #[tauri::command]
@@ -2433,7 +2505,7 @@ async fn search_rag_knowledge_base(
     if let Some(k) = top_k {
         settings.rag_top_k = k.clamp(2, 10);
     }
-    let docs_arc = state.storage.get_reference_docs_arc();
+    let docs_arc = state.storage.get_all_rag_docs_arc();
     let docs: Vec<&crate::models::ParsedReferenceDoc> =
         docs_arc.iter().map(|d| d.as_ref()).collect();
     let fts5 = state.storage.search_fts5_scores(&query, 40);
@@ -3567,7 +3639,7 @@ pub fn run() {
 
             register_global_shortcuts(app.handle());
             spawn_mobile_action_pump(app.handle().clone(), action_rx);
-            // Persist-once policy: NEVER regenerate embeddings on app launch; SQLite already holds saved vectors.
+            // Persist-once policy: NEVER auto-run embedding generation on app launch; SQLite already holds saved vectors.
 
             Ok(())
         })
@@ -3625,6 +3697,8 @@ pub fn run() {
             get_doc_summaries,
             pick_resume_file,
             upload_resume_base64,
+            remove_resume_doc,
+            toggle_resume_doc,
             clear_resume,
             pick_reference_files,
             upload_reference_base64,

@@ -869,7 +869,7 @@ async fn gather_role_jd_rag_context(
             .ok()
             .map(|d| build_resume_context(&d, query_seed))
             .unwrap_or_default();
-        let refs = storage.get_reference_docs_arc();
+        let refs = storage.get_all_rag_docs_arc();
         let fts = if settings.rag_enabled && !refs.is_empty() {
             Some(storage.search_fts5_scores(query_seed, 25))
         } else {
@@ -1145,7 +1145,7 @@ pub async fn evaluate_qa_with_ai(
             .ok()
             .map(|d| build_resume_context(&d, question))
             .unwrap_or_default();
-        let refs = storage.get_reference_docs_arc();
+        let refs = storage.get_all_rag_docs_arc();
         let fts = if settings.rag_enabled && !refs.is_empty() {
             Some(storage.search_fts5_scores(question, 20))
         } else {

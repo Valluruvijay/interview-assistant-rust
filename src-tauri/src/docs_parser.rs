@@ -1012,11 +1012,27 @@ pub fn chunk_structured_sections(text: &str) -> Vec<(String, String)> {
 }
 
 pub fn build_resume_context(docs: &[ParsedReferenceDoc], query: &str) -> String {
-    let Some(doc) = docs.first() else {
+    let active: Vec<&ParsedReferenceDoc> = docs
+        .iter()
+        .filter(|d| d.summary.enabled && !d.chunks.is_empty())
+        .collect();
+    let Some(doc) = active.first().copied() else {
         return String::new();
     };
-    if doc.chunks.is_empty() {
-        return String::new();
+    if active.len() > 1 {
+        // Multi-resume mode (up to 5 resumes): preserve an opening core snippet from each enabled resume
+        // while RAG vector + FTS5 retrieval pulls deeper matching sections from any of them.
+        let per_budget = (RESUME_CONTEXT_MAX_CHARS / active.len()).max(600);
+        let mut combined = Vec::new();
+        for r in &active {
+            let text: String = r.chunks.join("\n\n").chars().take(per_budget).collect();
+            combined.push(format!("[RESUME: {}]\n{}", r.summary.name, text));
+        }
+        return combined
+            .join("\n\n")
+            .chars()
+            .take(RESUME_CONTEXT_MAX_CHARS)
+            .collect();
     }
 
     let total_chars: usize = doc.chunks.iter().map(|c| c.chars().count()).sum();

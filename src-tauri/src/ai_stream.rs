@@ -231,7 +231,7 @@ impl AiOrchestrator {
                 let rc = res_guard
                     .map(|d| build_resume_context(&d, &question_kb))
                     .unwrap_or_default();
-                let refs = storage_kb.get_reference_docs_arc();
+                let refs = storage_kb.get_all_rag_docs_arc();
                 let fts5 = if rag_enabled && !refs.is_empty() {
                     Some(storage_kb.search_fts5_scores(&question_kb, 40))
                 } else {

@@ -966,24 +966,29 @@
         <div class="card-title">
           <span>📁 Your Resume &amp; Study Files</span>
           <div class="row" style="gap:6px; flex-wrap:wrap;">
-            <span class="badge" id="ragStrategyBadge">0 / 10 active</span>
-            <button class="btn btn-sm" type="button" id="vaultSyncBtn" onclick="syncCloudVault(true)" title="Sync resumes and study files with your Web Dashboard">↻ Sync</button>
-            <button class="btn btn-sm" type="button" onclick="openWebDashboard()" title="Open your Web Dashboard (plan, quota & files)">Dashboard ↗</button>
+            <span class="badge" id="ragStrategyBadge">0 / 5 resumes · 0 / 10 files</span>
+            <button class="btn btn-sm" type="button" onclick="openWebDashboard()" title="Open your Web Dashboard (plan, quota &amp; files)">Dashboard ↗</button>
             <button class="btn btn-danger btn-sm" id="clearRefDocsBtn" style="display:none;" onclick="clearAllRefDocs()">Clear Files</button>
           </div>
         </div>
-        <div id="vaultStatusStrip" style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:6px 9px; font-size:11px; color:var(--text3);">
-          <span id="vaultStatusLabel">☁ Syncs both ways with Web Dashboard (max 10 files · 5 MB each)</span>
-          <button type="button" class="btn btn-sm" id="vaultReconnectBtn" style="display:none; padding:2px 8px; font-size:10.5px; border-color:rgba(245,158,11,0.55); color:#fcd34d;" onclick="reconnectStorageOAuth()">Reconnect Storage →</button>
+        <div id="vaultStatusStrip" style="display:none; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.4); border-radius:8px; padding:6px 9px; font-size:11px; color:#fcd34d;">
+          <span id="vaultStatusLabel">Cloud storage needs reconnection</span>
+          <button type="button" class="btn btn-sm" id="vaultReconnectBtn" style="display:inline-flex; padding:2px 8px; font-size:10.5px; border-color:rgba(245,158,11,0.55); color:#fcd34d;" onclick="reconnectStorageOAuth()">Reconnect →</button>
         </div>
         <div id="vaultStatusMsg" style="display:none; font-size:11px; padding:5px 8px; border-radius:7px;"></div>
 
         <div class="col">
-          <label class="lbl">Your Resume (PDF, Word DOCX, or Text)</label>
-          <div class="drop-zone" id="resumeDropZone" onclick="pickResumeFromOs()">
-            📄 Click to upload Resume or Drag &amp; Drop here
+          <div class="row" style="justify-content:space-between;">
+            <label class="lbl">📂 Resumes Folder (Max 5 Resumes · Indexed by RAG)</label>
+            <div class="row" style="gap:5px;">
+              <span class="badge" id="resumeCountBadge">0 / 5 resumes</span>
+              <button class="btn btn-danger btn-sm" id="clearResumesBtn" style="display:none;" onclick="clearResumeDoc()">Clear Resumes</button>
+            </div>
           </div>
-          <div id="resumeListBox"></div>
+          <div class="drop-zone" id="resumeDropZone" onclick="pickResumeFromOs()">
+            📄 Click to upload Resume(s) or Drag &amp; Drop here (max 5)
+          </div>
+          <div id="resumeListBox" class="col"></div>
         </div>
 
         <div class="col" style="padding-top:4px; border-top:1px solid var(--border);">
@@ -1054,7 +1059,7 @@
         </div>
 
         <div class="row">
-          <div class="col">
+          <div class="col" id="practiceProviderCol" style="display:none;">
             <label class="lbl">AI Provider</label>
             <select id="practiceProviderSelect" onchange="handlePracticeProviderChange(this.value)">
               <option value="chatgpt">OpenAI ChatGPT</option>
@@ -1067,8 +1072,9 @@
             </select>
           </div>
           <div class="col">
-            <label class="lbl">AI Model Name</label>
+            <label class="lbl">AI Model</label>
             <select id="practiceModelSelect" onchange="handlePracticeModelChange(this.value)"></select>
+            <div id="practiceModelLocksHint" style="display:none; flex-wrap:wrap; gap:5px; margin-top:4px;"></div>
           </div>
         </div>
 
@@ -2061,12 +2067,15 @@ function syncUiFromSettings(s) {
   const isAdmin = !!s.is_admin;
   $('tabBtnBrain').style.display = isAdmin ? 'inline-block' : 'none';
 
-  // Non-admin: hide provider dropdown, show only model names; hide STT engine selector
+  // Non-admin: hide provider dropdown in BOTH Interview and Practice tabs; show only admin-approved models
   const otherWrap = $('otherProviderWrap');
   const simpleWrap = $('simpleModelWrap');
+  const practiceProvCol = $('practiceProviderCol');
   if (otherWrap) otherWrap.style.display = isAdmin ? '' : 'none';
   if (simpleWrap) simpleWrap.style.display = 'flex';
+  if (practiceProvCol) practiceProvCol.style.display = isAdmin ? 'flex' : 'none';
   populateSimpleModelSelect();
+  syncPracticeProviderModels(settings.provider === 'zai' ? 'cerebras' : (settings.provider || 'chatgpt'));
 
   // STT engine select: admin can change, non-admin cannot
   const sttSelectEl = $('sttEngineSelect');
@@ -2763,14 +2772,66 @@ function renderProviderSection(prov) {
 function syncPracticeProviderModels(prov, selectedModel) {
   const pSel = $('practiceProviderSelect');
   const mSel = $('practiceModelSelect');
-  if (!pSel || !mSel) return;
-  pSel.value = prov;
-  const models = modelsForProviderView(prov, settings);
+  const hint = $('practiceModelLocksHint');
+  if (!mSel) return;
+  const isAdmin = !!(settings && settings.is_admin);
+  if (pSel) pSel.value = prov;
   mSel.innerHTML = '';
+
+  if (!isAdmin) {
+    // Inherit exact admin-approved catalog across providers (no provider exposed to non-admin users).
+    const entries = [...visibleUserModels(settings)].sort((a, b) => Number(isModelLockedForUser(a, settings)) - Number(isModelLockedForUser(b, settings)));
+    const lockedEntries = [];
+    entries.forEach(e => {
+      const locked = isModelLockedForUser(e, settings);
+      if (locked) lockedEntries.push(e);
+      const opt = document.createElement('option');
+      opt.value = e.id;
+      opt.dataset.provider = e.provider || '';
+      opt.disabled = locked;
+      opt.textContent = formatModelOptionText(e, settings);
+      if (locked) opt.title = 'Upgrade to a Paid / Plan account to unlock this model.';
+      mSel.appendChild(opt);
+    });
+    if (hint) {
+      hint.innerHTML = '';
+      if (lockedEntries.length > 0) {
+        hint.style.display = 'flex';
+        lockedEntries.forEach(e => {
+          const chip = document.createElement('span');
+          chip.style.cssText = 'font-size:10.5px; color:#fcd34d; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.38); padding:2px 7px; border-radius:999px; font-weight:600;';
+          chip.textContent = `🔒 ${e.label || e.id} — Paid / Plan users`;
+          hint.appendChild(chip);
+        });
+      } else {
+        hint.style.display = 'none';
+      }
+    }
+    const currentProv = settings.provider === 'zai' ? 'cerebras' : (settings.provider || 'chatgpt');
+    const savedModel = selectedModel || settings[currentProv + 'Model'] || '';
+    const allOpts = Array.from(mSel.options);
+    const savedExact = allOpts.find(o => o.value === savedModel && (!o.dataset.provider || o.dataset.provider === currentProv));
+    const enabledOpts = allOpts.filter(o => !o.disabled);
+    if (savedExact && savedExact.disabled) {
+      savedExact.selected = true;
+    } else if (savedExact) {
+      mSel.value = savedExact.value;
+    } else {
+      const idMatch = enabledOpts.find(o => o.value === savedModel);
+      if (idMatch) mSel.value = idMatch.value;
+      else if (enabledOpts.length > 0) mSel.value = enabledOpts[0].value;
+      else if (allOpts.length > 0) allOpts[0].selected = true;
+    }
+    return;
+  }
+
+  if (hint) { hint.innerHTML = ''; hint.style.display = 'none'; }
+  const models = modelsForProviderView(prov, settings);
   models.forEach(m => {
     const locked = isModelLockedForUser(m, settings);
     const opt = document.createElement('option');
     opt.value = m.id;
+    opt.dataset.provider = prov;
     opt.disabled = locked;
     opt.textContent = formatModelOptionText(m, settings);
     if (locked) opt.title = 'Upgrade to a Paid / Plan account to unlock this model.';
@@ -2789,7 +2850,14 @@ function handlePracticeProviderChange(prov) {
 }
 
 function handlePracticeModelChange(modelId) {
-  const prov = $('practiceProviderSelect').value || settings.provider || 'chatgpt';
+  const mSel = $('practiceModelSelect');
+  const opt = mSel?.selectedOptions?.[0];
+  if (opt && opt.disabled) {
+    setStatus('🔒 This model is for Paid / Plan users. Upgrade your plan to unlock it.');
+    syncPracticeProviderModels(settings.provider === 'zai' ? 'cerebras' : (settings.provider || 'chatgpt'));
+    return;
+  }
+  const prov = opt?.dataset?.provider || $('practiceProviderSelect')?.value || settings.provider || 'chatgpt';
   savePatch({ provider: prov, [prov + 'Model']: modelId });
 }
 
@@ -3034,7 +3102,13 @@ function renderDocSummariesData(data) {
   const resBox = $('resumeListBox');
   resBox.innerHTML = '';
   const resumes = lastDocData.resumes;
+  const refs = lastDocData.refs;
   hasResumeSaved = resumes.length > 0;
+  if ($('clearResumesBtn')) $('clearResumesBtn').style.display = resumes.length ? 'inline-block' : 'none';
+  let activeResumes = 0;
+  let totalChunks = 0;
+  let totalEmbedded = 0;
+
   if (ragProgressState.parsingResume) {
     const spinRow = document.createElement('div');
     spinRow.className = 'doc-item';
@@ -3045,18 +3119,53 @@ function renderDocSummariesData(data) {
     <span class="badge loading"><span class="mini-spin"></span> Reading…</span>`;
     resBox.appendChild(spinRow);
   }
-  resumes.forEach(r => {
+  resumes.forEach((r, idx) => {
     if (ragProgressState.parsingResume && r.name === ragProgressState.parsingResume) return;
+    const enabled = r.enabled !== false;
+    if (enabled) activeResumes += 1;
+    const cCount = Number(r.chunkCount || 0);
+    const isActivelyIndexing = ragProgressState.indexing && ragProgressState.activeDocId && ragProgressState.activeDocId === r.docId;
+    const liveEmbedded = isActivelyIndexing ? Number(ragProgressState.docEmbedded || 0) : Number(r.embeddedChunks || 0);
+    const liveTotal = isActivelyIndexing && ragProgressState.docTotal ? Number(ragProgressState.docTotal) : cCount;
+    totalChunks += cCount;
+    totalEmbedded += liveEmbedded;
+
+    let vecBadgeHtml;
+    if (isActivelyIndexing) {
+      const verb = ragProgressState.retrying ? 'Rate-limit pause' : 'Indexing';
+      vecBadgeHtml = `<span class="badge loading"><span class="mini-spin"></span> ${verb} ${liveEmbedded}/${liveTotal}</span>`;
+    } else if (ragProgressState.indexing && cCount > 0 && liveEmbedded < cCount) {
+      vecBadgeHtml = `<span class="badge warn"><span class="mini-spin"></span> Queued (${liveEmbedded}/${cCount})</span>`;
+    } else if (cCount > 0 && liveEmbedded >= cCount) {
+      vecBadgeHtml = `<span class="badge">⚡ Smart Ready (${cCount})</span>`;
+    } else if (liveEmbedded > 0) {
+      vecBadgeHtml = `<span class="badge">🔤 ${cCount} sections (⚡ ${liveEmbedded})</span>`;
+    } else {
+      vecBadgeHtml = `<span class="badge">🔤 ${cCount} sections</span>`;
+    }
+
     const el = document.createElement('div');
     el.className = 'doc-item';
-    el.innerHTML = `<span>📄 <strong>${esc(r.name)}</strong> <span class="badge">${r.chunkCount} sections</span>${r.warning ? ' · ⚠ ' + esc(r.warning) : ''}</span>
-      <button class="btn btn-danger btn-sm" onclick="clearResumeDoc()">✕</button>`;
+    el.style.opacity = enabled ? '1' : '0.52';
+    const needsIndexBtn = !isActivelyIndexing && !ragProgressState.indexing && cCount > 0 && liveEmbedded < cCount && (settings?.ragUseAiEmbeddings !== false);
+    el.innerHTML = `
+      <label style="display:flex; align-items:center; gap:7px; flex:1; min-width:0; cursor:pointer;">
+        <input type="checkbox" ${enabled ? 'checked' : ''} onchange="toggleResumeDocEnabled(${idx}, this.checked)">
+        ${isActivelyIndexing ? '<span class="mini-spin"></span>' : '<span>📄</span>'}
+        <strong style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(r.name)}</strong>
+        ${vecBadgeHtml}
+        ${r.warning ? '<span style="color:var(--warn);">⚠ ' + esc(r.warning) + '</span>' : ''}
+      </label>
+      <div class="row" style="gap:4px;">
+        ${needsIndexBtn ? '<button class="btn btn-sm" onclick="indexResumesNow()" title="Build offline RAG AI vectors for this resume">⚡ Index</button>' : ''}
+        <button class="btn btn-danger btn-sm" onclick="removeResumeDoc(${idx})" title="Remove resume">✕</button>
+      </div>`;
     resBox.appendChild(el);
   });
+  if ($('resumeCountBadge')) $('resumeCountBadge').textContent = `${activeResumes} / 5 resumes`;
   updateContextSummaryHeader(settings);
 
-  const refs = lastDocData.refs;
-  if (refs.length === 0) {
+  if (refs.length === 0 && resumes.length === 0) {
     ragProgressState.indexing = false;
     ragProgressState.activeDocId = '';
     ragProgressState.retrying = false;
@@ -3068,8 +3177,6 @@ function renderDocSummariesData(data) {
   const parsingSet = new Set(ragProgressState.parsingNames);
   const existingNames = new Set(refs.map(r => (r.name || '').toLowerCase()));
 
-  let totalChunks = 0;
-  let totalEmbedded = 0;
   let activeDocs = 0;
   refs.forEach((r, idx) => {
     const enabled = r.enabled !== false;
@@ -3132,12 +3239,13 @@ function renderDocSummariesData(data) {
     refBox.appendChild(row);
   });
 
-  $('ragStrategyBadge').textContent = `${activeDocs} / 10 active`;
+  const totalActive = activeResumes + activeDocs;
+  $('ragStrategyBadge').textContent = `${activeResumes}/5 Resumes · ${activeDocs}/10 Files`;
   const vectorsEnabled = settings?.ragUseAiEmbeddings !== false;
   if (ragProgressState.indexing || ragProgressState.parsingNames.length || ragProgressState.parsingResume) {
     // Keep live progress message emitted by rag-index-status untouched
   } else if (totalChunks > 0 && totalEmbedded >= totalChunks) {
-    $('ragIndexStatusText').textContent = `⚡ Local Offline AI & SQLite Search Ready across ${activeDocs} file(s) (${totalChunks} sections).`;
+    $('ragIndexStatusText').textContent = `⚡ Local Offline AI & SQLite Search Ready across ${totalActive} file(s) (${totalChunks} sections).`;
   } else if (totalChunks > 0 && totalEmbedded > 0) {
     $('ragIndexStatusText').textContent = `🔤 SQLite Keyword Ready (${totalChunks} sections · ${totalEmbedded} Local AI vectors saved).`;
   } else if (totalChunks > 0 && !vectorsEnabled) {
@@ -3157,12 +3265,30 @@ async function refreshDocSummaries() {
 }
 
 async function pickResumeFromOs() {
+  ragProgressState.justStarted = (settings?.ragUseAiEmbeddings !== false);
   try {
-    await invoke('pick_resume_file');
+    const res = await invoke('pick_resume_file');
+    if (res && res.warning) setStatus('⚠ ' + res.warning);
+  } catch (e) {
+    setStatus('⚠ ' + String(e));
   } finally {
     ragProgressState.parsingResume = '';
+    ragProgressState.parsingNames = [];
     refreshDocSummaries();
   }
+}
+async function removeResumeDoc(index) {
+  await invoke('remove_resume_doc', { index });
+  refreshDocSummaries();
+}
+async function indexResumesNow() {
+  ragProgressState.justStarted = true;
+  await invoke('reindex_rag_embeddings').catch(() => {});
+  refreshDocSummaries();
+}
+async function toggleResumeDocEnabled(index, enabled) {
+  await invoke('toggle_resume_doc', { index, enabled });
+  refreshDocSummaries();
 }
 async function clearResumeDoc() {
   await invoke('clear_resume');
@@ -3418,20 +3544,15 @@ function reconnectStorageOAuth() {
 function renderCloudVaultPayload(data) {
   if (!data) return;
   lastCloudVaultStorage = data.storage || lastCloudVaultStorage;
-  if (lastCloudVaultStorage) {
-    if ($('vaultStatusLabel')) {
-      const lbl = lastCloudVaultStorage.label || 'Cloud Vault';
-      $('vaultStatusLabel').textContent = `☁ ${lbl} · Max ${Number(data.maxFiles || 10)} files (two-way sync)`;
-    }
-    const rb = $('vaultReconnectBtn');
-    if (rb) {
-      if (lastCloudVaultStorage.needsReauth && (lastCloudVaultStorage.provider === 'google' || lastCloudVaultStorage.provider === 'github')) {
-        rb.style.display = 'inline-flex';
-        rb.textContent = `Reconnect ${lastCloudVaultStorage.provider === 'google' ? 'Google Drive' : 'GitHub'} →`;
-      } else {
-        rb.style.display = 'none';
-      }
-    }
+  const strip = $('vaultStatusStrip');
+  const lblEl = $('vaultStatusLabel');
+  const rb = $('vaultReconnectBtn');
+  const needsReauth = !!(lastCloudVaultStorage && lastCloudVaultStorage.needsReauth && (lastCloudVaultStorage.provider === 'google' || lastCloudVaultStorage.provider === 'github'));
+  if (strip) strip.style.display = needsReauth ? 'flex' : 'none';
+  if (needsReauth) {
+    const provName = lastCloudVaultStorage.provider === 'google' ? 'Google Drive' : 'GitHub';
+    if (lblEl) lblEl.textContent = `${provName} needs reconnection for background sync.`;
+    if (rb) { rb.style.display = 'inline-flex'; rb.textContent = `Reconnect ${provName} →`; }
   }
 }
 
@@ -3440,21 +3561,14 @@ async function syncCloudVault(manual = false) {
   const now = Date.now();
   if (!manual && now - lastVaultSyncAt < 30000) return;
   lastVaultSyncAt = now;
-  const btn = $('vaultSyncBtn');
-  if (btn && manual) { btn.disabled = true; btn.textContent = '⏳ Syncing…'; }
   try {
     const data = await invoke('sync_cloud_files_to_kb');
     renderCloudVaultPayload(data);
-    await refreshDocSummaries();
-    if (manual || (data && data.syncedCount > 0)) {
-      setVaultStatusMsg('ok', data.syncedCount > 0
-        ? `Synced ${data.syncedCount} new file(s) from your Web Dashboard.`
-        : 'All resume & study files are synced with your Web Dashboard.');
+    if (data && data.syncedCount > 0) {
+      await refreshDocSummaries();
     }
   } catch (e) {
-    if (manual) setVaultStatusMsg('warn', String(e));
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = '↻ Sync'; }
+    // Keep background sync silent unless user needs to reconnect storage
   }
 }
 
@@ -3846,7 +3960,10 @@ async function initControl() {
       if (lastAuthSignedIn) checkDesktopHeartbeat();
     }, 180000);
     setInterval(() => {
-      if (lastAuthSignedIn && !document.hidden) refreshCatalogThrottled(false);
+      if (lastAuthSignedIn && !document.hidden) {
+        refreshCatalogThrottled(false);
+        syncCloudVault(false);
+      }
     }, 60000);
   }
   refreshAudioDevices();
@@ -3858,6 +3975,7 @@ async function initControl() {
   window.addEventListener('online', () => {
     checkAndDownloadUpdate();
     refreshCatalogThrottled(true);
+    if (lastAuthSignedIn) syncCloudVault(false);
   });
   window.addEventListener('focus', () => {
     if (lastAuthSignedIn) {
@@ -3866,7 +3984,10 @@ async function initControl() {
     }
   });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && lastAuthSignedIn) refreshCatalogThrottled(false);
+    if (!document.hidden && lastAuthSignedIn) {
+      refreshCatalogThrottled(false);
+      syncCloudVault(false);
+    }
   });
   if (!autoUpdateTimer) {
     autoUpdateTimer = setInterval(() => checkAndDownloadUpdate(), 1800000);
@@ -4048,8 +4169,10 @@ async function startPracticeSession() {
     const comp = ($('practiceCompanyInput')?.value || '').trim();
     const role = ($('practiceRoleInput')?.value || '').trim();
     const jd = $('practiceJdInput')?.value || '';
-    const prov = $('practiceProviderSelect')?.value || settings.provider || 'chatgpt';
-    const mod = $('practiceModelSelect')?.value || '';
+    const mSel = $('practiceModelSelect');
+    const selectedOpt = mSel?.selectedOptions?.[0];
+    const prov = selectedOpt?.dataset?.provider || $('practiceProviderSelect')?.value || settings.provider || 'chatgpt';
+    const mod = mSel?.value || '';
     const patch = {
       setupCompany: comp,
       setupRole: role,

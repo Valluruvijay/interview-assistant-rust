@@ -12,12 +12,14 @@ use crate::models::{
 };
 
 const MAX_SAVED_SESSIONS: usize = 40;
+pub const MAX_RESUME_DOCS: usize = 5;
 const MAX_REFERENCE_DOCS: usize = 10;
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub struct StorageManager {
     app_data_root: PathBuf,
     pub data_dir: PathBuf,
+    pub resumes_dir: PathBuf,
     pub screenshots_dir: PathBuf,
     settings_file: PathBuf,
     /// Sessions are stored as ONE file per session id under `sessions_dir`;
@@ -39,8 +41,10 @@ pub struct StorageManager {
 impl StorageManager {
     pub fn new(app_data_root: &Path) -> Self {
         let data_dir = app_data_root.join("interview-assistant-rust");
+        let resumes_dir = data_dir.join("resumes");
         let screenshots_dir = data_dir.join("screenshots");
         let _ = std::fs::create_dir_all(&data_dir);
+        let _ = std::fs::create_dir_all(&resumes_dir);
         let _ = std::fs::create_dir_all(&screenshots_dir);
 
         let settings_file = data_dir.join("settings.json");
@@ -107,6 +111,7 @@ impl StorageManager {
         Self {
             app_data_root: app_data_root.to_path_buf(),
             data_dir,
+            resumes_dir,
             screenshots_dir,
             settings_file,
             sessions_dir,
@@ -300,25 +305,185 @@ impl StorageManager {
             .unwrap_or_default()
     }
 
-    pub fn set_resume_doc(&self, doc: Option<ParsedReferenceDoc>) -> Vec<ReferenceDocSummary> {
-        let (out, snapshot) = if let Ok(mut guard) = self.resume_docs.lock() {
-            guard.clear();
-            if let Some(mut d) = doc {
-                // Resident copy drops the lowercase duplicate: RAM never needs it
-                // (query-time bigram scan lowercases on the fly), and the DB write
-                // below re-derives `text_lower` per chunk via its own fallback.
-                d.chunks_lower = Vec::new();
-                guard.push(d);
+    pub fn get_all_rag_docs_arc(&self) -> Vec<Arc<ParsedReferenceDoc>> {
+        let mut out = Vec::new();
+        if let Ok(r) = self.resume_docs.lock() {
+            for doc in r.iter() {
+                out.push(Arc::new(doc.clone()));
             }
-            (
-                guard.iter().map(|d| d.summary.clone()).collect(),
-                guard.clone(),
-            )
-        } else {
-            (Vec::new(), Vec::new())
-        };
-        let _ = self.kb_db.replace_kind_docs("resume", &snapshot);
+        }
+        if let Ok(g) = self.reference_docs.lock() {
+            out.extend(g.iter().cloned());
+        }
         out
+    }
+
+    fn safe_resume_path(&self, filename: &str) -> PathBuf {
+        let base = Path::new(filename)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("resume.bin");
+        let clean: String = base
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let trimmed = clean.trim();
+        let final_name = if trimmed.is_empty() { "resume.bin" } else { trimmed };
+        self.resumes_dir.join(final_name)
+    }
+
+    pub fn save_resume_file_bytes(&self, filename: &str, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        let _ = std::fs::create_dir_all(&self.resumes_dir);
+        let _ = std::fs::write(self.safe_resume_path(filename), bytes);
+    }
+
+    fn remove_resume_file_bytes(&self, filename: &str) {
+        let _ = std::fs::remove_file(self.safe_resume_path(filename));
+    }
+
+    fn clear_resume_dir(&self) {
+        if let Ok(entries) = std::fs::read_dir(&self.resumes_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_file() {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+        }
+    }
+
+    pub fn add_resume_doc(&self, mut doc: ParsedReferenceDoc) -> Result<Vec<ReferenceDocSummary>, String> {
+        let mut deleted_id: Option<String> = None;
+        let upsert_item: Option<(usize, ParsedReferenceDoc)>;
+        let out = if let Ok(mut guard) = self.resume_docs.lock() {
+            let existing_pos = guard
+                .iter()
+                .position(|x| x.summary.name.eq_ignore_ascii_case(&doc.summary.name))
+                .or_else(|| guard.iter().position(|x| x.summary.doc_id == doc.summary.doc_id));
+            if let Some(pos) = existing_pos {
+                let existing = &guard[pos];
+                if existing.summary.embedding_provider == crate::rag_engine::LOCAL_EMBED_PROVIDER_ID
+                    && !existing.chunk_embeddings.is_empty()
+                {
+                    let mut hash_to_vec: HashMap<&str, &Vec<f32>> = HashMap::new();
+                    for (idx, h) in existing.chunk_hashes.iter().enumerate() {
+                        if let Some(vec) = existing.chunk_embeddings.get(idx) {
+                            if !vec.is_empty() && !h.is_empty() {
+                                hash_to_vec.insert(h.as_str(), vec);
+                            }
+                        }
+                    }
+                    if !hash_to_vec.is_empty() {
+                        let mut carried = vec![Vec::new(); doc.chunks.len()];
+                        let mut carried_count = 0usize;
+                        for (i, ch_hash) in doc.chunk_hashes.iter().enumerate() {
+                            if let Some(prev_vec) = hash_to_vec.get(ch_hash.as_str()) {
+                                carried[i] = (*prev_vec).clone();
+                                carried_count += 1;
+                            }
+                        }
+                        if carried_count > 0 {
+                            doc.chunk_embeddings = carried;
+                            doc.summary.embedded_chunks = carried_count;
+                            doc.summary.embedding_provider =
+                                crate::rag_engine::LOCAL_EMBED_PROVIDER_ID.to_string();
+                        }
+                    }
+                }
+                if existing.summary.doc_id != doc.summary.doc_id {
+                    deleted_id = Some(existing.summary.doc_id.clone());
+                }
+                let mut ram_copy = doc.clone();
+                ram_copy.chunks_lower = Vec::new();
+                guard[pos] = ram_copy;
+                upsert_item = Some((pos, doc));
+            } else {
+                if guard.len() >= MAX_RESUME_DOCS {
+                    return Err(format!(
+                        "Maximum {MAX_RESUME_DOCS} resumes allowed in the Resumes folder. Remove a resume to upload another."
+                    ));
+                }
+                let pos = guard.len();
+                let mut ram_copy = doc.clone();
+                ram_copy.chunks_lower = Vec::new();
+                guard.push(ram_copy);
+                upsert_item = Some((pos, doc));
+            }
+            guard.iter().map(|d| d.summary.clone()).collect()
+        } else {
+            return Err("Resume storage lock unavailable.".to_string());
+        };
+        if let Some(old_id) = deleted_id {
+            let _ = self.kb_db.delete_resume_doc(&old_id);
+        }
+        if let Some((pos, d)) = upsert_item {
+            let _ = self.kb_db.upsert_resume_doc(pos, &d);
+        }
+        Ok(out)
+    }
+
+    pub fn remove_resume_doc(&self, index: usize) -> (Vec<ReferenceDocSummary>, Option<String>) {
+        crate::rag_engine::cancel_active_indexing();
+        let mut removed_id = None;
+        let mut removed_name = None;
+        let out = if let Ok(mut guard) = self.resume_docs.lock() {
+            if index < guard.len() {
+                let removed = guard.remove(index);
+                removed_id = Some(removed.summary.doc_id.clone());
+                removed_name = Some(removed.summary.name.clone());
+            }
+            guard.iter().map(|d| d.summary.clone()).collect()
+        } else {
+            Vec::new()
+        };
+        if let Some(doc_id) = removed_id {
+            let _ = self.kb_db.delete_resume_doc(&doc_id);
+        }
+        if let Some(ref name) = removed_name {
+            self.remove_resume_file_bytes(name);
+        }
+        (out, removed_name)
+    }
+
+    pub fn toggle_resume_doc(&self, index: usize, enabled: bool) -> Vec<ReferenceDocSummary> {
+        let mut target_id = None;
+        let out = if let Ok(mut guard) = self.resume_docs.lock() {
+            if let Some(doc) = guard.get_mut(index) {
+                doc.summary.enabled = enabled;
+                target_id = Some(doc.summary.doc_id.clone());
+            }
+            guard.iter().map(|d| d.summary.clone()).collect()
+        } else {
+            Vec::new()
+        };
+        if let Some(doc_id) = target_id {
+            let _ = self.kb_db.set_doc_enabled("resume", &doc_id, enabled);
+        }
+        out
+    }
+
+    pub fn set_resume_doc(&self, doc: Option<ParsedReferenceDoc>) -> Vec<ReferenceDocSummary> {
+        match doc {
+            Some(d) => self.add_resume_doc(d).unwrap_or_else(|_| self.get_doc_summaries().0),
+            None => {
+                crate::rag_engine::cancel_active_indexing();
+                if let Ok(mut guard) = self.resume_docs.lock() {
+                    guard.clear();
+                }
+                self.clear_resume_dir();
+                let _ = self.kb_db.replace_kind_docs("resume", &[]);
+                Vec::new()
+            }
+        }
     }
 
     pub fn add_reference_docs(&self, docs: Vec<ParsedReferenceDoc>) -> Vec<ReferenceDocSummary> {
@@ -480,6 +645,7 @@ impl StorageManager {
 
     pub fn apply_doc_embeddings_mem(&self, doc_id: &str, provider: &str, vecs: &[(usize, Vec<f32>)]) -> usize {
         let mut total_embedded = 0usize;
+        let mut found = false;
         if let Ok(mut guard) = self.reference_docs.lock() {
             if let Some(doc_arc) = guard.iter_mut().find(|d| d.summary.doc_id == doc_id) {
                 let doc = Arc::make_mut(doc_arc);
@@ -498,6 +664,28 @@ impl StorageManager {
                     .count();
                 doc.summary.embedded_chunks = total_embedded;
                 doc.summary.embedding_provider = provider.to_string();
+                found = true;
+            }
+        }
+        if !found {
+            if let Ok(mut guard) = self.resume_docs.lock() {
+                if let Some(doc) = guard.iter_mut().find(|d| d.summary.doc_id == doc_id) {
+                    if doc.summary.embedding_provider != provider || doc.chunk_embeddings.len() != doc.chunks.len() {
+                        doc.chunk_embeddings = vec![Vec::new(); doc.chunks.len()];
+                    }
+                    for (idx, v) in vecs {
+                        if *idx < doc.chunk_embeddings.len() {
+                            doc.chunk_embeddings[*idx] = v.clone();
+                        }
+                    }
+                    total_embedded = doc
+                        .chunk_embeddings
+                        .iter()
+                        .filter(|v| !v.is_empty())
+                        .count();
+                    doc.summary.embedded_chunks = total_embedded;
+                    doc.summary.embedding_provider = provider.to_string();
+                }
             }
         }
         total_embedded
@@ -508,6 +696,26 @@ impl StorageManager {
         let _ = self
             .kb_db
             .save_chunk_embeddings(doc_id, provider, total_embedded, vecs);
+    }
+
+    pub fn has_unindexed_rag_docs(&self) -> bool {
+        let provider = crate::rag_engine::LOCAL_EMBED_PROVIDER_ID;
+        let check = |doc: &ParsedReferenceDoc| {
+            !doc.chunks.is_empty()
+                && (doc.summary.embedding_provider != provider
+                    || doc.summary.embedded_chunks < doc.chunks.len())
+        };
+        if let Ok(r) = self.resume_docs.lock() {
+            if r.iter().any(check) {
+                return true;
+            }
+        }
+        if let Ok(g) = self.reference_docs.lock() {
+            if g.iter().any(|d| check(d.as_ref())) {
+                return true;
+            }
+        }
+        false
     }
 
     pub fn get_doc_summaries(&self) -> (Vec<ReferenceDocSummary>, Vec<ReferenceDocSummary>) {
