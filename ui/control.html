@@ -951,6 +951,59 @@
     gap: 10px;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
   }
+
+  /* HuddleMate-style Assistants & Test AI Workspace */
+  .asst-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .asst-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .asst-title { font-size: 19px; font-weight: 800; letter-spacing: -0.02em; color: var(--text); }
+  .asst-count-pill { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text3); background: var(--bg); }
+  .asst-sub { font-size: 11.5px; color: var(--text3); }
+  .asst-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .asst-search-wrap { position: relative; flex: 1; min-width: 170px; }
+  .asst-search-icon { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--text3); pointer-events: none; }
+  .asst-search-wrap input { padding-left: 28px; }
+  .asst-table-wrap { border: 1px solid var(--border); border-radius: 10px; overflow-x: auto; background: var(--card); }
+  .asst-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .asst-table th { text-align: left; font-size: 10px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text3); padding: 9px 11px; background: var(--bg); border-bottom: 1px solid var(--border); }
+  .asst-table td { padding: 10px 11px; border-bottom: 1px solid var(--border); color: var(--text); vertical-align: middle; }
+  .asst-table tr:last-child td { border-bottom: none; }
+  .asst-table tr:hover td { background: var(--card2); }
+  .asst-name-link { background: transparent; border: none; padding: 0; color: var(--accent2); font-size: 12.5px; font-weight: 700; cursor: pointer; text-align: left; }
+  .asst-name-link:hover { text-decoration: underline; }
+  .asst-meta-line { font-size: 10.5px; color: var(--text3); margin-top: 2px; }
+  .asst-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 11px; border-top: 1px solid var(--border); background: var(--bg); font-size: 11px; color: var(--text3); flex-wrap: wrap; }
+  .asst-pager-btns { display: flex; gap: 4px; align-items: center; }
+  .asst-page-btn { min-width: 26px; height: 26px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--text2); font-size: 11px; font-weight: 700; cursor: pointer; }
+  .asst-page-btn.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .asst-page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .asst-section-lbl { font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text3); margin: 4px 0 2px; }
+  .asst-section-sep { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 4px; display: flex; flex-direction: column; gap: 10px; }
+  .asst-prompt-box { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--bg); }
+  .asst-prompt-box:focus-within { border-color: var(--accent); }
+  .asst-prompt-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-bottom: 1px solid var(--border); background: var(--card2); flex-wrap: wrap; }
+  .asst-fmt-group { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+  .asst-fmt-btn { border: 1px solid transparent; background: transparent; color: var(--text2); font-size: 11px; font-weight: 700; padding: 3px 6px; border-radius: 5px; cursor: pointer; }
+  .asst-fmt-btn:hover { background: var(--card); border-color: var(--border); color: var(--text); }
+  .asst-prompt-box textarea { border: none; border-radius: 0; background: transparent; min-height: 110px; }
+  .asst-prompt-meta { display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; border-top: 1px solid var(--border); font-size: 10.5px; color: var(--text3); background: var(--card); }
+  .asst-dashed-btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border: 1.5px dashed var(--border-strong); border-radius: 10px; background: var(--bg); color: var(--text); font-size: 12px; font-weight: 700; cursor: pointer; align-self: flex-start; transition: border-color 0.14s, background 0.14s; }
+  .asst-dashed-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .asst-chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .asst-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; background: var(--accent-soft); border: 1px solid var(--border); color: var(--accent2); font-size: 11px; font-weight: 700; }
+  .asst-chip button { border: none; background: transparent; color: inherit; cursor: pointer; font-weight: 800; padding: 0 2px; }
+  .asst-picker-box { border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; background: var(--bg); display: flex; flex-direction: column; gap: 7px; }
+  .asst-editor-foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+  .asst-quick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+  .asst-quick-card { border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; background: var(--bg); display: flex; flex-direction: column; gap: 6px; cursor: pointer; transition: border-color 0.14s, transform 0.14s; text-align: left; }
+  .asst-quick-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .asst-quick-card.active { border-color: #2563eb; background: var(--accent-soft); box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.25); }
+  .asst-quick-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .asst-quick-name { font-size: 12.5px; font-weight: 800; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .asst-quick-sub { font-size: 10.5px; color: var(--text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .asst-active-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 9px; background: var(--accent-soft); border: 1px solid var(--border); font-size: 11.5px; color: var(--text); }
+  .asst-type-pill { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--card2); border: 1px solid var(--border); color: var(--text2); white-space: nowrap; }
+  .btn-blue { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .btn-blue:hover { background: #1d4ed8; border-color: #1d4ed8; }
 </style>
 </head>
 <body>
@@ -1158,6 +1211,8 @@
   <div class="workspace-body">
     <aside class="tabs" aria-label="Main navigation">
       <button class="tab-btn active" id="tabBtnLive" onclick="switchTab('live', this)">▶ Interview</button>
+      <button class="tab-btn" id="tabBtnAssistants" onclick="switchTab('assistants', this)">⚡ Assistants</button>
+      <button class="tab-btn" id="tabBtnTestAi" onclick="switchTab('testai', this)">🧪 Test AI</button>
       <button class="tab-btn" id="tabBtnPractice" onclick="switchTab('practice', this)">🎯 Practice Studio</button>
       <button class="tab-btn" id="tabBtnBrain" onclick="switchTab('models', this)" style="display:none;">🤖 AI Models &amp; STT</button>
       <button class="tab-btn" id="tabBtnLook" onclick="switchTab('look', this)">📚 History</button>
@@ -1184,12 +1239,12 @@
       <div class="tab-pane active" id="tab-live">
         <!-- 3 Gradient Launch Now Quick-Action Cards -->
         <div class="launch-strip">
-          <button type="button" class="launch-hero blue" onclick="$('companyInput').focus()">
+          <button type="button" class="launch-hero blue" onclick="quickLaunchActiveOrFocus()">
             <div>
               <div class="launch-hero-title">Live Interview</div>
-              <div class="launch-hero-sub">Real-time listening &amp; resume answers</div>
+              <div class="launch-hero-sub">Start immediately with your active assistant</div>
             </div>
-            <span class="launch-hero-pill">Setup &amp; Start →</span>
+            <span class="launch-hero-pill">Start Now →</span>
             <svg class="launch-hero-wm" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><circle cx="12" cy="10" r="3"/></svg>
           </button>
           <button type="button" class="launch-hero plum" onclick="switchTab('practice', $('tabBtnPractice'))">
@@ -1209,73 +1264,82 @@
             <svg class="launch-hero-wm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
           </button>
         </div>
+
+      <!-- Saved Assistants Quick Launch (Start immediately without re-configuring) -->
+      <div class="card" id="liveAssistantsCard">
+        <div class="card-title">
+          <span>⚡ Your Assistants</span>
+          <div class="row" style="gap:6px; flex-wrap:wrap;">
+            <span class="asst-count-pill" id="liveAsstCountBadge">0 saved</span>
+            <button type="button" class="btn btn-sm" onclick="switchTab('assistants', $('tabBtnAssistants'))">Manage</button>
+            <button type="button" class="btn btn-sm btn-blue" onclick="openAssistantEditor(null, true)">+ New assistant</button>
+          </div>
+        </div>
+        <div id="liveAssistantsBody"></div>
+      </div>
+
       <div class="card">
         <div class="card-title">
-          <span>🎙️ Start Interview &amp; Test AI Models</span>
+          <span>🎙️ Start Interview</span>
           <span class="badge" id="sessionNamingPreview">Session Preview</span>
         </div>
 
-        <!-- Simplified model selector for non-admin users: model names only, no provider -->
-        <div id="simpleModelWrap" class="row">
-          <div class="col">
-            <label class="lbl">AI Model</label>
-            <select id="simpleModelSelect" onchange="saveSimpleModel()"></select>
-            <span style="font-size:10.5px; color:var(--text3); margin-top:2px; display:block;">Available models chosen by admin</span>
-            <div id="simpleModelLockAlert" style="display:none; margin-top:6px; padding:7px 9px; border-radius:8px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); color:#d97706; font-size:11px; line-height:1.4;"></div>
-          </div>
-        </div>
+        <div id="activeAssistantBanner" class="asst-active-banner" style="display:none;"></div>
 
-        <!-- 1. FIRST: COMPANY NAME, TARGET JOB ROLE, JOB DESCRIPTION -->
-        <div class="col" style="gap:8px;">
-          <div class="row">
-            <div class="col">
-              <label class="lbl">Company Name (Optional)</label>
-              <input type="text" id="companyInput" placeholder="e.g. Google, Stripe, Infosys…" oninput="debouncedSetupSave()">
+        <details id="liveSetupDetails" class="sub-drawer" open>
+          <summary id="liveSetupSummary">▸ Interview Setup (Model, Company, Role &amp; Mode)</summary>
+          <div class="drawer-body" style="gap:10px;">
+            <!-- Simplified model selector for non-admin users: model names only, no provider -->
+            <div id="simpleModelWrap" class="row">
+              <div class="col">
+                <label class="lbl">AI Model</label>
+                <select id="simpleModelSelect" onchange="saveSimpleModel()"></select>
+                <span style="font-size:10.5px; color:var(--text3); margin-top:2px; display:block;">Available models chosen by admin</span>
+                <div id="simpleModelLockAlert" style="display:none; margin-top:6px; padding:7px 9px; border-radius:8px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); color:#d97706; font-size:11px; line-height:1.4;"></div>
+              </div>
             </div>
-            <div class="col">
-              <label class="lbl">Target Job Role</label>
-              <input type="text" id="roleInput" placeholder="Enter any job role (e.g. Java Lead, Architect)…" oninput="debouncedSetupSave()">
+
+            <!-- 1. FIRST: COMPANY NAME, TARGET JOB ROLE, JOB DESCRIPTION -->
+            <div class="col" style="gap:8px;">
+              <div class="row">
+                <div class="col">
+                  <label class="lbl">Company Name (Optional)</label>
+                  <input type="text" id="companyInput" placeholder="e.g. Google, Stripe, Infosys…" oninput="debouncedSetupSave()">
+                </div>
+                <div class="col">
+                  <label class="lbl">Target Job Role</label>
+                  <input type="text" id="roleInput" placeholder="Enter any job role (e.g. Java Lead, Architect)…" oninput="debouncedSetupSave()">
+                </div>
+              </div>
+
+              <div class="col">
+                <label class="lbl">Job Description (Optional — Paste Role Requirements)</label>
+                <textarea id="jdInput" rows="2" placeholder="Paste job requirements so answers fit this role…" oninput="debouncedSetupSave()"></textarea>
+              </div>
+            </div>
+
+            <!-- 2. ANSWER TRIGGER MODE (Real-interview speaking delivery runs ON by default in background) -->
+            <div class="col" style="padding-top:6px; border-top:1px solid var(--border);">
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                <button type="button" class="choice-card active" id="modeAutoBtn" onclick="setAnswerTriggerMode(true)">
+                  <span class="choice-title">⚡ Answer Automatically</span>
+                  <span class="choice-sub">Starts answering right away</span>
+                </button>
+                <button type="button" class="choice-card" id="modeReviewBtn" onclick="setAnswerTriggerMode(false)">
+                  <span class="choice-title">✋ Let Me Review First</span>
+                  <span class="choice-sub">Edit or approve before sending</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:6px;">
+              <span style="font-size:10.5px; color:var(--text3);">System audio &amp; speaking delivery run automatically in the background.</span>
+              <button type="button" class="btn btn-sm" onclick="saveCurrentSetupAsAssistant()">⚡ Save as Assistant</button>
             </div>
           </div>
+        </details>
 
-          <div class="col">
-            <label class="lbl">Job Description (Optional — Paste Role Requirements)</label>
-            <textarea id="jdInput" rows="2" placeholder="Paste job requirements so answers fit this role…" oninput="debouncedSetupSave()"></textarea>
-          </div>
-        </div>
-
-        <!-- 2. SECOND: REAL INTERVIEW / TEST AI MODELS (MIC) + AUTO / REVIEW MODES -->
-        <div class="col" style="padding-top:6px; border-top:1px solid var(--border);">
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-            <button type="button" class="choice-card active" id="modeRealBtn" onclick="setPracticeModeChoice(false)">
-              <span class="choice-title">🎙️ Real Interview</span>
-              <span class="choice-sub">Live call &amp; system audio listening</span>
-            </button>
-            <button type="button" class="choice-card" id="modePracticeBtn" onclick="setPracticeModeChoice(true)">
-              <span class="choice-title">🧪 Test AI Models</span>
-              <span class="choice-sub">Uses your mic · Tests live Overlay AI</span>
-            </button>
-          </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-            <button type="button" class="choice-card active" id="modeAutoBtn" onclick="setAnswerTriggerMode(true)">
-              <span class="choice-title">⚡ Answer Automatically</span>
-              <span class="choice-sub">Starts answering right away</span>
-            </button>
-            <button type="button" class="choice-card" id="modeReviewBtn" onclick="setAnswerTriggerMode(false)">
-              <span class="choice-title">✋ Let Me Review First</span>
-              <span class="choice-sub">Edit or approve before sending</span>
-            </button>
-          </div>
-          <label class="toggle-row" id="realDeliveryTrackRow" style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:6px 10px; font-size:11.5px;">
-            <span>🎙️ Track My Speaking Delivery in Real Interview <span style="color:var(--text3); font-size:10.5px;">(WPM · Fillers · Pauses, Camera stays Off)</span></span>
-            <span class="switch">
-              <input type="checkbox" id="realDeliveryTrackToggle" onchange="toggleRealDeliveryTracking(this.checked)">
-              <span class="slider"></span>
-            </span>
-          </label>
-        </div>
-
-        <button class="btn btn-primary btn-hero" style="width:100%;" id="listenBtn" onclick="toggleListening()">▶ Start Interview</button>
+        <button class="btn btn-primary btn-hero" style="width:100%;" id="listenBtn" onclick="toggleListening(false)">▶ Start Interview</button>
 
         <div class="pending-inline" id="livePendingBox">
           <div style="font-size:11px; font-weight:700; color:#fcd34d;">✋ Ready to Answer — Edit or Click Send</div>
@@ -1355,6 +1419,240 @@
             </div>
           </div>
         </details>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <!-- TAB: ⚡ ASSISTANTS (HuddleMate-style reusable launch profiles)      -->
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <div class="tab-pane" id="tab-assistants">
+      <!-- List View -->
+      <div id="asstListView" class="col" style="gap:12px;">
+        <div class="asst-header">
+          <div>
+            <div class="asst-title-row">
+              <span class="asst-title">Assistants</span>
+              <span class="asst-count-pill" id="asstTotalBadge">0 total</span>
+            </div>
+            <div class="asst-sub">Manage and create reusable assistants so you can launch immediately every time.</div>
+          </div>
+          <button type="button" class="btn btn-blue" id="newAssistantBtn" onclick="openAssistantEditor(null)">+ New assistant</button>
+        </div>
+
+        <div class="card" style="padding:12px; gap:10px;">
+          <div class="asst-toolbar">
+            <div class="asst-search-wrap">
+              <span class="asst-search-icon">🔍</span>
+              <input type="text" id="asstSearchInput" placeholder="Search assistants..." oninput="asstPage=1; renderAssistantsList()">
+            </div>
+            <select id="asstFilterSelect" style="width:155px;" onchange="asstPage=1; renderAssistantsList()">
+              <option value="all">All co-pilots</option>
+              <option value="interview">Interview</option>
+              <option value="custom">Custom</option>
+              <option value="quiz">Trivia &amp; Quiz</option>
+            </select>
+          </div>
+
+          <div class="asst-table-wrap">
+            <table class="asst-table">
+              <thead>
+                <tr>
+                  <th style="width:48px;">NO</th>
+                  <th>NAME</th>
+                  <th style="width:165px;">MODEL</th>
+                  <th style="width:170px; text-align:right;">ACTIONS</th>
+                </tr>
+              </thead>
+              <tbody id="asstTableBody"></tbody>
+            </table>
+            <div class="asst-pager">
+              <span id="asstShowingText">Showing 0 assistants</span>
+              <div class="asst-pager-btns" id="asstPagerBtns"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Create / Edit Assistant View -->
+      <div id="asstEditorView" class="card" style="display:none; gap:12px;">
+        <div class="asst-header" style="padding-bottom:8px; border-bottom:1px solid var(--border);">
+          <div class="row" style="gap:8px;">
+            <button type="button" class="btn btn-sm" onclick="closeAssistantEditor()">← Back</button>
+            <strong id="asstEditorTitle" style="font-size:16px; color:var(--text);">Create Assistant</strong>
+          </div>
+          <span class="asst-type-pill" id="asstEditorModePill">Reusable Profile</span>
+        </div>
+
+        <div class="col" style="gap:10px;">
+          <div class="asst-section-lbl">Basics</div>
+          <div class="col">
+            <label class="lbl">Name <span style="color:#ef4444;">*</span></label>
+            <input type="text" id="asstNameInput" placeholder="e.g. Snowflake Coach, Interview Coach">
+            <span style="font-size:10.5px; color:var(--text3);">Give your assistant a descriptive name to launch it in one click next time.</span>
+          </div>
+          <div class="col">
+            <label class="lbl">Co-pilot</label>
+            <select id="asstCopilotSelect">
+              <option value="interview">Interview — Real-time interview co-pilot</option>
+              <option value="custom">Custom — Build Your Own</option>
+              <option value="quiz">Trivia &amp; Quiz — Rapid-fire Q&amp;A</option>
+            </select>
+            <span style="font-size:10.5px; color:var(--text3);">Choose a pre-built co-pilot for common meeting types, or select Custom to start from scratch.</span>
+          </div>
+        </div>
+
+        <div class="asst-section-sep">
+          <div class="asst-section-lbl">Configuration</div>
+          <div class="col">
+            <label class="lbl">Model</label>
+            <select id="asstModelSelect"></select>
+            <span style="font-size:10.5px; color:var(--text3);">AI model that will power the assistant's real-time responses (admin-approved models).</span>
+          </div>
+          <div class="row">
+            <div class="col">
+              <label class="lbl">Company Name (Optional)</label>
+              <input type="text" id="asstCompanyInput" placeholder="e.g. Google, Stripe, Snowflake…">
+            </div>
+            <div class="col">
+              <label class="lbl">Target Job Role</label>
+              <input type="text" id="asstRoleInput" placeholder="e.g. Snowflake Engineer, Tech Lead…">
+            </div>
+          </div>
+          <div class="col">
+            <label class="lbl">Job Description (Optional)</label>
+            <textarea id="asstJdInput" rows="2" placeholder="Paste job requirements so answers fit this role…"></textarea>
+          </div>
+          <div class="col">
+            <label class="lbl">System Prompt</label>
+            <div class="asst-prompt-box">
+              <div class="asst-prompt-bar">
+                <div class="asst-fmt-group">
+                  <button type="button" class="asst-fmt-btn" onclick="insertAsstPromptSnippet('Role & Goal: ')" title="Insert Role & Goal">Aa Role</button>
+                  <button type="button" class="asst-fmt-btn" onclick="insertAsstPromptSnippet('\n- ')" title="Insert bullet">• List</button>
+                  <button type="button" class="asst-fmt-btn" onclick="insertAsstPromptSnippet('\n1. ')" title="Insert numbered item">1. Steps</button>
+                  <button type="button" class="asst-fmt-btn" onclick="insertAsstPromptSnippet('`code`')" title="Insert code style">&lt;/&gt;</button>
+                  <button type="button" class="asst-fmt-btn" onclick="insertAsstPromptSnippet('\n> Keep answers concise and grounded in my resume.\n')" title="Insert quote">&ldquo;</button>
+                </div>
+                <div class="asst-fmt-group">
+                  <span style="font-size:10.5px; color:var(--text3); font-weight:700;">M↓ Markdown</span>
+                  <button type="button" class="asst-fmt-btn" onclick="$('asstPromptInput').value=''; updateAsstPromptStats();" title="Clear prompt">Clear</button>
+                </div>
+              </div>
+              <textarea id="asstPromptInput" rows="5" placeholder="Describe the assistant's behavior, tone, expertise, goals…" oninput="updateAsstPromptStats()"></textarea>
+              <div class="asst-prompt-meta">
+                <span id="asstPromptStats">0 characters · 0 words</span>
+                <span>Leave blank to use default spoken coaching rules</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="asst-section-sep">
+          <div class="asst-section-lbl">Additional Config</div>
+          <div class="col">
+            <label class="lbl">Materials <span style="font-weight:500; opacity:0.75;">(Optional)</span></label>
+            <div id="asstSelectedMaterials" class="asst-chip-row"></div>
+            <button type="button" class="asst-dashed-btn" onclick="toggleAsstMaterialPicker()">+ Add material</button>
+            <div id="asstMaterialPicker" class="asst-picker-box" style="display:none;">
+              <div class="row" style="justify-content:space-between; flex-wrap:wrap;">
+                <span style="font-size:11px; font-weight:700; color:var(--text2);">Select resumes or study files for this assistant</span>
+                <div class="row" style="gap:5px;">
+                  <button type="button" class="btn btn-sm" onclick="pickResumeFromOs()">+ Upload Resume</button>
+                  <button type="button" class="btn btn-sm" onclick="pickReferenceFromOs()">+ Upload File</button>
+                </div>
+              </div>
+              <div id="asstMaterialList" class="col" style="gap:4px;"></div>
+            </div>
+            <span style="font-size:10.5px; color:var(--text3);">Attach reference documents or resumes for this assistant. Leave empty to use all active vault files.</span>
+          </div>
+
+          <div class="col">
+            <label class="lbl">Response types <span style="font-weight:500; opacity:0.75;">(Optional)</span></label>
+            <div id="asstSelectedRespTypes" class="asst-chip-row"></div>
+            <button type="button" class="asst-dashed-btn" onclick="toggleAsstRespTypePicker()">+ Add response type</button>
+            <div id="asstRespTypePicker" class="asst-picker-box" style="display:none;">
+              <div class="asst-chip-row" id="asstRespPresetChips"></div>
+              <div class="row">
+                <input type="text" id="asstCustomRespTypeInput" placeholder="Custom format (e.g. Executive Summary, SQL + Explain)" onkeydown="if(event.key==='Enter'){event.preventDefault();addAsstRespTypeFromInput();}">
+                <button type="button" class="btn btn-sm btn-blue" onclick="addAsstRespTypeFromInput()">Add</button>
+              </div>
+            </div>
+            <span style="font-size:10.5px; color:var(--text3);">Custom response formats the assistant should prefer during live sessions.</span>
+          </div>
+
+          <div class="row" style="flex-wrap:wrap; align-items:flex-end;">
+            <div class="col" style="min-width:190px;">
+              <label class="lbl">Answer Mode</label>
+              <select id="asstAutoSendSelect">
+                <option value="true">⚡ Answer Automatically</option>
+                <option value="false">✋ Let Me Review First</option>
+              </select>
+            </div>
+            <div class="col" style="min-width:210px;">
+              <label class="lbl">Speaking Tone</label>
+              <select id="asstStyleSelect">
+                <option value="Professional Indian English (Default)">Natural &amp; Confident (Default)</option>
+                <option value="Concise Executive (Short & Direct)">Short &amp; Direct</option>
+                <option value="Deep Technical Architect">Deep Architect Level</option>
+                <option value="Conversational Collaborative">Friendly &amp; Collaborative</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="asst-editor-foot">
+          <button type="button" class="btn" onclick="closeAssistantEditor()">Cancel</button>
+          <button type="button" class="btn" id="asstSaveBtn" onclick="saveAssistantFromEditor(false)">Create</button>
+          <button type="button" class="btn btn-blue" id="asstSaveLaunchBtn" onclick="saveAssistantFromEditor(true)">↗ Create &amp; Launch</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <!-- TAB: 🧪 TEST AI (Moved above Practice Studio — Mic → Live Overlay) -->
+    <!-- ══════════════════════════════════════════════════════════════════ -->
+    <div class="tab-pane" id="tab-testai">
+      <div class="card">
+        <div class="card-title">
+          <span>🧪 Test AI Models</span>
+          <span class="badge">Mic Only · Live Overlay</span>
+        </div>
+        <div class="card-sub">
+          Speak any question into your microphone to test live AI responses in the Overlay window. System audio &amp; camera stay off.
+        </div>
+
+        <div class="row" style="flex-wrap:wrap;">
+          <div class="col" style="min-width:200px;">
+            <label class="lbl">Assistant Context (Optional)</label>
+            <select id="testAiAssistantSelect" onchange="handleTestAiAssistantChange(this.value)"></select>
+          </div>
+          <div class="col" style="min-width:220px;">
+            <label class="lbl">AI Model</label>
+            <select id="testAiModelSelect" onchange="handleTestAiModelChange(this.value)"></select>
+          </div>
+        </div>
+        <div id="testAiModelLockAlert" style="display:none; padding:7px 9px; border-radius:8px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.45); color:#d97706; font-size:11px; line-height:1.4;"></div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button type="button" class="choice-card active" id="testAiAutoBtn" onclick="setAnswerTriggerMode(true)">
+            <span class="choice-title">⚡ Answer Automatically</span>
+            <span class="choice-sub">Starts answering right away</span>
+          </button>
+          <button type="button" class="choice-card" id="testAiReviewBtn" onclick="setAnswerTriggerMode(false)">
+            <span class="choice-title">✋ Let Me Review First</span>
+            <span class="choice-sub">Edit or approve before sending</span>
+          </button>
+        </div>
+
+        <div class="vu-box" style="padding:6px 10px;">
+          <div class="vu-head">
+            <span>🎙️ Microphone Input Level</span>
+            <span id="testAiMicDbLbl">-- dB</span>
+          </div>
+          <div class="vu-track"><div class="vu-fill" id="testAiMicVuBar"></div></div>
+        </div>
+
+        <button class="btn btn-primary btn-hero" style="width:100%;" id="testAiListenBtn" onclick="toggleListening(true)">🧪 Start Test AI (Mic → Overlay)</button>
       </div>
     </div>
 
@@ -2148,7 +2446,15 @@ function switchTab(name, btn) {
   if (prevTab === 'practice' && name !== 'practice') {
     stopPracticeOnTabLeave();
   }
-  if (name === 'practice') {
+  if (name === 'assistants') {
+    renderAssistantsList();
+    if ($('asstEditorView') && $('asstEditorView').style.display !== 'none') {
+      populateAssistantModelSelect();
+      renderAsstMaterialPickerList();
+    }
+  } else if (name === 'testai') {
+    populateTestAiView();
+  } else if (name === 'practice') {
     updatePracticeStudioVisibility(settings);
   } else if (name === 'look') {
     loadSessions();
@@ -2236,7 +2542,6 @@ function updateContextSummaryHeader(s) {
 }
 
 function updatePracticeStudioVisibility(s) {
-  const isPractice = !!s.practiceMode;
   const role = ((s.setupRole === 'Custom' || s.setupRole === 'Other')
     ? (s.setupCustomRole || '')
     : (s.setupRole || '')).trim();
@@ -2251,21 +2556,18 @@ function updatePracticeStudioVisibility(s) {
     pill.textContent = bits.length ? bits.join(' · ') : 'Add Role & JD in Interview tab';
   }
   if (!isListening && !mockRecordingActive) {
-    $('listenBtn').textContent = isPractice
-      ? '🧪 Start Mic Test (Overlay AI)'
-      : '▶ Start Interview';
+    if ($('listenBtn')) $('listenBtn').textContent = '▶ Start Interview';
+    if ($('testAiListenBtn')) $('testAiListenBtn').textContent = '🧪 Start Test AI (Mic → Overlay)';
   }
 }
 
 function syncUiFromSettings(s) {
   settings = s || {};
   const isAuto = s.autoSend !== false;
-  const isPractice = !!s.practiceMode;
-  $('modeAutoBtn').classList.toggle('active', isAuto);
-  $('modeReviewBtn').classList.toggle('active', !isAuto);
-  $('modeRealBtn').classList.toggle('active', !isPractice);
-  $('modePracticeBtn').classList.toggle('active', isPractice);
-  $('realDeliveryTrackRow').style.display = isPractice ? 'none' : 'flex';
+  if ($('modeAutoBtn')) $('modeAutoBtn').classList.toggle('active', isAuto);
+  if ($('modeReviewBtn')) $('modeReviewBtn').classList.toggle('active', !isAuto);
+  if ($('testAiAutoBtn')) $('testAiAutoBtn').classList.toggle('active', isAuto);
+  if ($('testAiReviewBtn')) $('testAiReviewBtn').classList.toggle('active', !isAuto);
   updatePracticeStudioVisibility(settings);
   if (document.activeElement !== $('companyInput')) {
     $('companyInput').value = s.setupCompany || '';
@@ -2402,6 +2704,11 @@ function syncUiFromSettings(s) {
   if (practiceProvCol) practiceProvCol.style.display = isAdmin ? 'flex' : 'none';
   populateSimpleModelSelect();
   syncPracticeProviderModels(settings.provider === 'zai' ? 'cerebras' : (settings.provider || 'chatgpt'));
+  populateTestAiView();
+  renderLiveAssistantsSection();
+  if ($('tab-assistants') && $('tab-assistants').classList.contains('active')) {
+    renderAssistantsList();
+  }
 
   // STT engine select: admin can change, non-admin cannot
   const sttSelectEl = $('sttEngineSelect');
@@ -2983,7 +3290,22 @@ function syncStartInterviewLockUi(s) {
     if (lockMsg) {
       btn.textContent = '🔒 Model Locked — Select Unlocked Model';
     } else if (!mockRecordingActive) {
-      btn.textContent = (s || settings).practiceMode ? '🧪 Start Mic Test (Overlay AI)' : '▶ Start Interview';
+      btn.textContent = '▶ Start Interview';
+    }
+  }
+  const tAlert = $('testAiModelLockAlert');
+  if (tAlert) {
+    tAlert.style.display = lockMsg ? 'block' : 'none';
+    tAlert.textContent = lockMsg || '';
+  }
+  const tBtn = $('testAiListenBtn');
+  if (tBtn && !isListening) {
+    tBtn.disabled = !!lockMsg;
+    tBtn.title = lockMsg || '';
+    if (lockMsg) {
+      tBtn.textContent = '🔒 Model Locked — Select Unlocked Model';
+    } else if (!mockRecordingActive) {
+      tBtn.textContent = '🧪 Start Test AI (Mic → Overlay)';
     }
   }
   const pBtn = $('practiceDeckGenBtn');
@@ -3311,9 +3633,10 @@ async function refreshAudioDevices() {
   }
 }
 
-async function toggleListening() {
+async function toggleListening(forcePracticeMode) {
   try {
     if (!isListening) {
+      const targetPractice = typeof forcePracticeMode === 'boolean' ? forcePracticeMode : false;
       const lockMsg = selectedModelLockError(settings);
       if (lockMsg) {
         syncStartInterviewLockUi(settings);
@@ -3324,25 +3647,29 @@ async function toggleListening() {
       if (mockRecordingActive || mockMediaStream) {
         await stopPracticeSilently();
       }
-      $('listenBtn').disabled = true;
-      const trackDel = !settings.practiceMode && !!$('realDeliveryTrackToggle')?.checked;
-      await invoke('set_real_delivery_tracking', { enabled: trackDel }).catch(() => {});
+      if ($('listenBtn')) $('listenBtn').disabled = true;
+      if ($('testAiListenBtn')) $('testAiListenBtn').disabled = true;
+
+      if (!!settings.practiceMode !== targetPractice) {
+        settings = await invoke('update_settings', { patch: { practiceMode: targetPractice } });
+      }
+      // Speaking delivery runs ON by default in the background for real interviews.
+      await invoke('set_real_delivery_tracking', { enabled: !targetPractice }).catch(() => {});
 
       await invoke('start_listening');
-      setStatus(settings.practiceMode
+      setStatus(targetPractice
         ? '🧪 Testing AI Models via Microphone Only (Camera Off)'
-        : (trackDel
-          ? '🔊 Listening via System Audio + Speaking Delivery Active (Camera Off)'
-          : '🔊 Listening via System Audio Only (Camera Off)'));
+        : '🎙️ Live Interview Active (System Audio & Speaking Delivery ON)');
     } else {
       await invoke('stop_listening');
-      setStatus('Interview ended — Analytics updated.');
+      setStatus(settings.practiceMode ? 'Test AI stopped.' : 'Interview ended — Analytics updated.');
     }
   } catch (e) {
     setStatus('⚠ ' + e);
     alert(String(e));
   } finally {
-    $('listenBtn').disabled = false;
+    if ($('listenBtn')) $('listenBtn').disabled = false;
+    if ($('testAiListenBtn')) $('testAiListenBtn').disabled = false;
   }
 }
 
@@ -3545,6 +3872,10 @@ function renderDocSummariesData(data) {
     $('ragIndexStatusText').textContent = `🔤 SQLite Keyword Ready (${totalChunks} sections). Toggle Smart Meaning Search ON to build offline AI vectors once.`;
   } else {
     $('ragIndexStatusText').textContent = 'Drop PDFs, Word docs, PowerPoint slides, Excel sheets, or code. Persisted in local SQLite — processed once per file.';
+  }
+  if ($('asstEditorView') && $('asstEditorView').style.display !== 'none') {
+    renderAsstMaterialChips();
+    renderAsstMaterialPickerList();
   }
 }
 
@@ -4215,13 +4546,21 @@ function esc(s) {
   return String(s || '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
+function escJsAttr(s) {
+  return String(s || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 // ── Init & Event Subscriptions ──
 async function initControl() {
   buildTechChips();
-  const trackSaved = localStorage.getItem('ia_track_delivery_real') !== '0';
-  $('realDeliveryTrackToggle').checked = trackSaved;
-  invoke('set_real_delivery_tracking', { enabled: trackSaved }).catch(() => {});
+  // Speaking delivery tracking defaults ON in the background for real interviews.
+  invoke('set_real_delivery_tracking', { enabled: true }).catch(() => {});
 
   const s = await invoke('get_settings');
   syncUiFromSettings(s);
@@ -4306,14 +4645,20 @@ async function initControl() {
       return;
     }
     isListening = !!d.listening;
+    const activeTestAi = !!settings.practiceMode;
     $('hdrDot').classList.toggle('live', isListening && !d.paused);
-    $('listenBtn').textContent = isListening
-      ? (settings.practiceMode ? '⏹ End Mic AI Test' : '⏹ End Interview')
-      : (settings.practiceMode ? '🧪 Start Mic Test (Overlay AI)' : '▶ Start Interview');
-    $('listenBtn').classList.toggle('btn-danger', isListening);
-    $('listenBtn').classList.toggle('btn-primary', !isListening);
+    if ($('listenBtn')) {
+      $('listenBtn').textContent = (isListening && !activeTestAi) ? '⏹ End Interview' : '▶ Start Interview';
+      $('listenBtn').classList.toggle('btn-danger', isListening && !activeTestAi);
+      $('listenBtn').classList.toggle('btn-primary', !(isListening && !activeTestAi));
+    }
+    if ($('testAiListenBtn')) {
+      $('testAiListenBtn').textContent = (isListening && activeTestAi) ? '⏹ End Test AI' : '🧪 Start Test AI (Mic → Overlay)';
+      $('testAiListenBtn').classList.toggle('btn-danger', isListening && activeTestAi);
+      $('testAiListenBtn').classList.toggle('btn-primary', !(isListening && activeTestAi));
+    }
     if (d.error) setStatus('⚠ Audio check: ' + d.error);
-    else if (isListening) setStatus(settings.practiceMode
+    else if (isListening) setStatus(activeTestAi
       ? '🧪 Mic AI Test Active (Speak to Test Live Overlay AI)'
       : '🎙️ Live Interview Active');
     syncStartInterviewLockUi(settings);
@@ -4321,13 +4666,14 @@ async function initControl() {
 
   await listen('audio-level', (e) => {
     const d = e.payload || {};
+    const pct = Math.min(100, Math.round((d.micRms || 0) * 900));
+    const dbTxt = (d.micDb != null ? d.micDb.toFixed(0) : '-60') + ' dB';
     const bar = $('practiceMicVuBar');
     const lbl = $('practiceMicDbLbl');
-    if (bar && lbl) {
-      const pct = Math.min(100, Math.round((d.micRms || 0) * 900));
-      bar.style.width = pct + '%';
-      lbl.textContent = (d.micDb != null ? d.micDb.toFixed(0) : '-60') + ' dB';
-    }
+    if (bar && lbl) { bar.style.width = pct + '%'; lbl.textContent = dbTxt; }
+    const tBar = $('testAiMicVuBar');
+    const tLbl = $('testAiMicDbLbl');
+    if (tBar && tLbl) { tBar.style.width = pct + '%'; tLbl.textContent = dbTxt; }
   });
 
   await listen('mock-transcript', (e) => {
@@ -4448,7 +4794,7 @@ async function startPracticeSession() {
     return;
   }
   if (isListening) {
-    setStatus('⚠ End your active Live Interview / Mic Test on the ▶ Interview tab before starting Practice.');
+    setStatus('⚠ End your active Interview / Test AI session before starting Practice.');
     return;
   }
   const btn = $('practiceDeckGenBtn');
@@ -4610,13 +4956,7 @@ async function saveAndNextPracticeTurn() {
   }
 }
 
-function toggleRealDeliveryTracking(enabled) {
-  localStorage.setItem('ia_track_delivery_real', enabled ? '1' : '0');
-  invoke('set_real_delivery_tracking', { enabled: !!enabled }).catch(() => {});
-  setStatus(enabled
-    ? '🎙️ Real Interview Speaking Delivery tracking enabled (Mic analytics only, Camera Off)'
-    : 'Real Interview speaking delivery tracking off');
-}
+// Speaking delivery tracking always runs ON in the background for Real Interviews.
 
 async function refreshVisionModelsStatus() {
   try {
@@ -5108,8 +5448,538 @@ function updateStealthCompare(val) {
 }
 
 function scrollToVaultSection() {
+  if (activeStudioTab !== 'live') {
+    switchTab('live', $('tabBtnLive'));
+  }
   const el = $('resumeDropZone');
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// ── HuddleMate-style Assistants & Test AI Workspace ──
+const ASST_PAGE_SIZE = 8;
+const ASST_RESP_PRESETS = ['Concise Summary', 'STAR Story', 'Code & Trade-offs', 'Action Items', 'Bullet Points', 'Deep Dive'];
+let asstPage = 1;
+let editingAssistantId = null;
+let asstDraftDocIds = [];
+let asstDraftRespTypes = [];
+let lastAutoCollapseKey = null;
+
+function getAssistants() {
+  return Array.isArray(settings?.assistants) ? settings.assistants : [];
+}
+
+function copilotTypeLabel(t) {
+  if (t === 'custom') return 'Custom';
+  if (t === 'quiz') return 'Trivia & Quiz';
+  return 'Interview';
+}
+
+function findModelLabel(provider, modelId) {
+  if (!modelId) return 'Default Model';
+  const entries = visibleUserModels(settings);
+  const hit = entries.find(e => e.id === modelId && (!provider || e.provider === provider))
+    || entries.find(e => e.id === modelId);
+  return hit ? (hit.label || hit.id) : modelId;
+}
+
+function buildAssistantSystemPrompt(a) {
+  const base = String(a?.systemPrompt || '').trim();
+  const rt = Array.isArray(a?.responseTypes) ? a.responseTypes.filter(Boolean) : [];
+  if (!base && !rt.length) return '';
+  if (!rt.length) return base;
+  const suffix = `Preferred response formats: ${rt.join(', ')}.`;
+  return base ? `${base}\n\n${suffix}` : suffix;
+}
+
+function fillModelSelectOptions(sel, selectedProvider, selectedModel) {
+  if (!sel) return;
+  sel.innerHTML = '';
+  const entries = [...visibleUserModels(settings)].sort((a, b) => Number(isModelLockedForUser(a, settings)) - Number(isModelLockedForUser(b, settings)));
+  entries.forEach(e => {
+    const locked = isModelLockedForUser(e, settings);
+    const opt = document.createElement('option');
+    opt.value = e.id;
+    opt.dataset.provider = e.provider || '';
+    opt.disabled = locked;
+    opt.textContent = locked ? `🔒 ${e.label || e.id} (Paid / Plan users)` : (e.label || e.id);
+    if (locked) opt.title = 'Upgrade to a Paid / Plan account to unlock this model.';
+    sel.appendChild(opt);
+  });
+  const opts = Array.from(sel.options);
+  const exact = opts.find(o => o.value === selectedModel && (!selectedProvider || o.dataset.provider === selectedProvider));
+  const byId = exact || opts.find(o => o.value === selectedModel);
+  const firstOpen = opts.find(o => !o.disabled);
+  const pick = byId || firstOpen || opts[0];
+  if (pick) pick.selected = true;
+}
+
+function renderLiveAssistantsSection() {
+  const body = $('liveAssistantsBody');
+  const badge = $('liveAsstCountBadge');
+  const banner = $('activeAssistantBanner');
+  const details = $('liveSetupDetails');
+  const summary = $('liveSetupSummary');
+  if (!body) return;
+
+  const list = getAssistants();
+  const activeId = settings?.activeAssistantId || '';
+  const active = list.find(a => a.id === activeId) || null;
+  if (badge) badge.textContent = `${list.length} saved`;
+
+  if (active) {
+    const mLbl = findModelLabel(active.provider, active.model);
+    const meta = [copilotTypeLabel(active.copilotType), mLbl, active.role || active.company || 'General', active.autoSend === false ? 'Review First' : 'Auto Answer'];
+    if (banner) {
+      banner.style.display = 'flex';
+      banner.innerHTML = `<div style="min-width:0; flex:1;">
+        <div style="font-weight:800;">⚡ Active: ${esc(active.name)}</div>
+        <div style="font-size:10.5px; color:var(--text3); margin-top:2px;">${esc(meta.join(' · '))}</div>
+      </div>
+      <div class="row" style="gap:5px;">
+        <button type="button" class="btn btn-sm" onclick="openAssistantEditor('${escJsAttr(active.id)}', true)">Edit</button>
+        <button type="button" class="btn btn-sm" onclick="clearActiveAssistant()">Detach</button>
+      </div>`;
+    }
+    if (summary) summary.textContent = '▸ Customize / Override Setup';
+    const collapseKey = `active:${active.id}`;
+    if (details && lastAutoCollapseKey !== collapseKey) {
+      details.open = false;
+      lastAutoCollapseKey = collapseKey;
+    }
+  } else {
+    if (banner) { banner.style.display = 'none'; banner.innerHTML = ''; }
+    if (summary) summary.textContent = '▸ Interview Setup (Model, Company, Role & Mode)';
+    const collapseKey = `none:${list.length}`;
+    if (details && lastAutoCollapseKey !== collapseKey && list.length === 0) {
+      details.open = true;
+      lastAutoCollapseKey = collapseKey;
+    }
+  }
+
+  if (!list.length) {
+    body.innerHTML = `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:6px 2px;">
+      <span style="font-size:11.5px; color:var(--text3);">Save your role, model, prompt &amp; materials once — next time you open the app, launch in 1 click.</span>
+      <button type="button" class="btn btn-sm" onclick="saveCurrentSetupAsAssistant()">Save current setup</button>
+    </div>`;
+    return;
+  }
+
+  body.innerHTML = `<div class="asst-quick-grid">${list.slice(0, 6).map(a => {
+    const isAct = active && active.id === a.id;
+    const subBits = [copilotTypeLabel(a.copilotType), a.role || a.company || findModelLabel(a.provider, a.model)].filter(Boolean);
+    return `<div class="asst-quick-card ${isAct ? 'active' : ''}" onclick="selectAssistantOnly('${escJsAttr(a.id)}')">
+      <div class="asst-quick-top">
+        <span class="asst-quick-name">${esc(a.name)}</span>
+        <span class="asst-type-pill">${esc(copilotTypeLabel(a.copilotType))}</span>
+      </div>
+      <div class="asst-quick-sub">${esc(subBits.join(' · '))}</div>
+      <div class="row" style="gap:5px; margin-top:2px;">
+        <button type="button" class="btn btn-sm btn-primary" style="flex:1;" onclick="event.stopPropagation(); launchAssistantById('${escJsAttr(a.id)}')">▶ Start</button>
+        <button type="button" class="btn btn-sm" onclick="event.stopPropagation(); openAssistantEditor('${escJsAttr(a.id)}', true)">Edit</button>
+      </div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+async function applyAssistantToSettings(a) {
+  if (!a) return false;
+  const prov = a.provider || settings.provider || 'chatgpt';
+  const model = a.model || settings[prov + 'Model'] || '';
+  const patch = {
+    activeAssistantId: a.id,
+    setupCompany: a.company || '',
+    setupRole: a.role || '',
+    setupCustomRole: '',
+    setupJd: a.jd || '',
+    setupStyle: a.style || 'Professional Indian English (Default)',
+    autoSend: a.autoSend !== false,
+    chatgptPromptOverride: buildAssistantSystemPrompt(a),
+  };
+  if (model) {
+    patch.provider = prov;
+    patch[prov + 'Model'] = model;
+  }
+  await savePatch(patch);
+  if (Array.isArray(a.docIds) && a.docIds.length > 0) {
+    const want = new Set(a.docIds);
+    const resumes = Array.isArray(lastDocData.resumes) ? lastDocData.resumes : [];
+    const refs = Array.isArray(lastDocData.refs) ? lastDocData.refs : [];
+    for (let i = 0; i < resumes.length; i++) {
+      const r = resumes[i];
+      const shouldEnable = want.has(r.docId);
+      if ((r.enabled !== false) !== shouldEnable) {
+        await invoke('toggle_resume_doc', { index: i, enabled: shouldEnable }).catch(() => {});
+      }
+    }
+    for (let i = 0; i < refs.length; i++) {
+      const r = refs[i];
+      const shouldEnable = want.has(r.docId);
+      if ((r.enabled !== false) !== shouldEnable) {
+        await invoke('toggle_reference_doc', { index: i, enabled: shouldEnable }).catch(() => {});
+      }
+    }
+    await refreshDocSummaries().catch(() => {});
+  }
+  return true;
+}
+
+async function selectAssistantOnly(id) {
+  const a = getAssistants().find(x => x.id === id);
+  if (!a) return;
+  await applyAssistantToSettings(a);
+  setStatus(`⚡ Loaded assistant: ${a.name}`);
+}
+
+async function clearActiveAssistant() {
+  await savePatch({ activeAssistantId: '' });
+  setStatus('Detached active assistant.');
+}
+
+async function launchAssistantById(id) {
+  const a = getAssistants().find(x => x.id === id);
+  if (!a) return;
+  await applyAssistantToSettings(a);
+  switchTab('live', $('tabBtnLive'));
+  if (!isListening) {
+    await toggleListening(false);
+  }
+}
+
+async function quickLaunchActiveOrFocus() {
+  const active = getAssistants().find(a => a.id === settings?.activeAssistantId);
+  if (active && !isListening) {
+    await launchAssistantById(active.id);
+    return;
+  }
+  const details = $('liveSetupDetails');
+  if (details) details.open = true;
+  if ($('companyInput')) $('companyInput').focus();
+}
+
+function renderAssistantsList() {
+  const body = $('asstTableBody');
+  const totalBadge = $('asstTotalBadge');
+  const showingEl = $('asstShowingText');
+  const pagerEl = $('asstPagerBtns');
+  if (!body) return;
+
+  const all = getAssistants();
+  const q = ($('asstSearchInput')?.value || '').trim().toLowerCase();
+  const filt = $('asstFilterSelect')?.value || 'all';
+  const filtered = all.filter(a => {
+    if (filt !== 'all' && (a.copilotType || 'interview') !== filt) return false;
+    if (!q) return true;
+    return [a.name, a.role, a.company, a.model, copilotTypeLabel(a.copilotType)].some(v => String(v || '').toLowerCase().includes(q));
+  });
+
+  if (totalBadge) totalBadge.textContent = `${all.length} total`;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / ASST_PAGE_SIZE));
+  if (asstPage > totalPages) asstPage = totalPages;
+  const start = (asstPage - 1) * ASST_PAGE_SIZE;
+  const slice = filtered.slice(start, start + ASST_PAGE_SIZE);
+
+  if (!slice.length) {
+    body.innerHTML = `<tr><td colspan="4" style="text-align:center; padding:26px 14px; color:var(--text3);">
+      ${all.length ? 'No assistants match your search.' : 'No assistants yet. Click <strong>+ New assistant</strong> above to create one for instant launch.'}
+    </td></tr>`;
+  } else {
+    body.innerHTML = slice.map((a, i) => {
+      const no = start + i + 1;
+      const isAct = settings?.activeAssistantId === a.id;
+      const meta = [copilotTypeLabel(a.copilotType), a.company, a.role].filter(Boolean).join(' · ');
+      const mLbl = findModelLabel(a.provider, a.model);
+      return `<tr>
+        <td style="color:var(--text3); font-weight:700;">${no}</td>
+        <td>
+          <button type="button" class="asst-name-link" onclick="openAssistantEditor('${escJsAttr(a.id)}')">${esc(a.name)}</button>
+          ${isAct ? '<span class="badge" style="margin-left:6px;">Active</span>' : ''}
+          <div class="asst-meta-line">${esc(meta || 'General setup')}</div>
+        </td>
+        <td style="font-size:11px; color:var(--text2);">${esc(mLbl)}</td>
+        <td style="text-align:right; white-space:nowrap;">
+          <button type="button" class="btn btn-sm btn-primary" onclick="launchAssistantById('${escJsAttr(a.id)}')">▶ Launch</button>
+          <button type="button" class="btn btn-sm" onclick="openAssistantEditor('${escJsAttr(a.id)}')" title="Edit assistant">Edit</button>
+          <button type="button" class="btn btn-danger btn-sm" onclick="deleteAssistantById('${escJsAttr(a.id)}')" title="Delete assistant">✕</button>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+
+  if (showingEl) {
+    showingEl.textContent = filtered.length
+      ? `Showing ${start + 1}–${start + slice.length} of ${filtered.length} assistants`
+      : 'Showing 0 assistants';
+  }
+  if (pagerEl) {
+    const btns = [];
+    btns.push(`<button type="button" class="asst-page-btn" ${asstPage <= 1 ? 'disabled' : ''} onclick="asstPage=1;renderAssistantsList()">«</button>`);
+    btns.push(`<button type="button" class="asst-page-btn" ${asstPage <= 1 ? 'disabled' : ''} onclick="asstPage=Math.max(1,asstPage-1);renderAssistantsList()">‹</button>`);
+    for (let p = 1; p <= totalPages; p++) {
+      btns.push(`<button type="button" class="asst-page-btn ${p === asstPage ? 'active' : ''}" onclick="asstPage=${p};renderAssistantsList()">${p}</button>`);
+    }
+    btns.push(`<button type="button" class="asst-page-btn" ${asstPage >= totalPages ? 'disabled' : ''} onclick="asstPage=Math.min(${totalPages},asstPage+1);renderAssistantsList()">›</button>`);
+    btns.push(`<button type="button" class="asst-page-btn" ${asstPage >= totalPages ? 'disabled' : ''} onclick="asstPage=${totalPages};renderAssistantsList()">»</button>`);
+    pagerEl.innerHTML = btns.join('');
+  }
+}
+
+function populateAssistantModelSelect(prov, modelId) {
+  const curProv = prov || (settings.provider === 'zai' ? 'cerebras' : (settings.provider || 'chatgpt'));
+  const curModel = modelId || settings[curProv + 'Model'] || '';
+  fillModelSelectOptions($('asstModelSelect'), curProv, curModel);
+}
+
+function openAssistantEditor(id, switchToTab = false) {
+  if (switchToTab) {
+    switchTab('assistants', $('tabBtnAssistants'));
+  }
+  const existing = id ? getAssistants().find(a => a.id === id) : null;
+  editingAssistantId = existing ? existing.id : null;
+  $('asstListView').style.display = 'none';
+  $('asstEditorView').style.display = 'flex';
+  $('asstEditorTitle').textContent = existing ? 'Edit Assistant' : 'Create Assistant';
+  $('asstSaveBtn').textContent = existing ? 'Save' : 'Create';
+  $('asstSaveLaunchBtn').textContent = existing ? '↗ Save & Launch' : '↗ Create & Launch';
+
+  $('asstNameInput').value = existing ? (existing.name || '') : '';
+  $('asstCopilotSelect').value = existing ? (existing.copilotType || 'interview') : 'interview';
+  const curProv = existing ? existing.provider : (settings.provider === 'zai' ? 'cerebras' : (settings.provider || 'chatgpt'));
+  const curModel = existing ? existing.model : (settings[curProv + 'Model'] || '');
+  populateAssistantModelSelect(curProv, curModel);
+  $('asstCompanyInput').value = existing ? (existing.company || '') : (settings.setupCompany || '');
+  const fallbackRole = (settings.setupRole === 'Custom' || settings.setupRole === 'Other') ? (settings.setupCustomRole || '') : (settings.setupRole || '');
+  $('asstRoleInput').value = existing ? (existing.role || '') : fallbackRole;
+  $('asstJdInput').value = existing ? (existing.jd || '') : (settings.setupJd || '');
+  $('asstPromptInput').value = existing ? (existing.systemPrompt || '') : (settings.chatgptPromptOverride || '');
+  $('asstAutoSendSelect').value = (existing ? existing.autoSend !== false : settings.autoSend !== false) ? 'true' : 'false';
+  $('asstStyleSelect').value = existing ? (existing.style || 'Professional Indian English (Default)') : (settings.setupStyle || 'Professional Indian English (Default)');
+
+  asstDraftDocIds = existing && Array.isArray(existing.docIds) ? [...existing.docIds] : [];
+  asstDraftRespTypes = existing && Array.isArray(existing.responseTypes) ? [...existing.responseTypes] : [];
+  $('asstMaterialPicker').style.display = 'none';
+  $('asstRespTypePicker').style.display = 'none';
+  renderAsstMaterialChips();
+  renderAsstMaterialPickerList();
+  renderAsstRespTypeChips();
+  renderAsstRespPresetChips();
+  updateAsstPromptStats();
+  setTimeout(() => $('asstNameInput')?.focus(), 40);
+}
+
+function saveCurrentSetupAsAssistant() {
+  openAssistantEditor(null, true);
+  const role = ($('asstRoleInput').value || '').trim();
+  const co = ($('asstCompanyInput').value || '').trim();
+  if (!$('asstNameInput').value.trim()) {
+    $('asstNameInput').value = [co, role].filter(Boolean).join(' ') || 'My Interview Assistant';
+  }
+}
+
+function closeAssistantEditor() {
+  editingAssistantId = null;
+  $('asstEditorView').style.display = 'none';
+  $('asstListView').style.display = 'flex';
+  renderAssistantsList();
+}
+
+function updateAsstPromptStats() {
+  const txt = $('asstPromptInput')?.value || '';
+  const chars = txt.length;
+  const words = txt.trim() ? txt.trim().split(/\s+/).length : 0;
+  if ($('asstPromptStats')) $('asstPromptStats').textContent = `${chars} characters · ${words} words`;
+}
+
+function insertAsstPromptSnippet(snippet) {
+  const el = $('asstPromptInput');
+  if (!el) return;
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? el.value.length;
+  el.value = el.value.slice(0, start) + snippet + el.value.slice(end);
+  el.focus();
+  el.selectionStart = el.selectionEnd = start + snippet.length;
+  updateAsstPromptStats();
+}
+
+function toggleAsstMaterialPicker() {
+  const el = $('asstMaterialPicker');
+  if (!el) return;
+  const show = el.style.display === 'none';
+  el.style.display = show ? 'flex' : 'none';
+  if (show) renderAsstMaterialPickerList();
+}
+
+function renderAsstMaterialChips() {
+  const wrap = $('asstSelectedMaterials');
+  if (!wrap) return;
+  const allDocs = [...(lastDocData.resumes || []), ...(lastDocData.refs || [])];
+  const byId = new Map(allDocs.map(d => [d.docId, d.name]));
+  wrap.innerHTML = asstDraftDocIds.map(id => {
+    const label = byId.get(id) || id;
+    return `<span class="asst-chip">📄 ${esc(label)} <button type="button" onclick="toggleAsstDraftDoc('${escJsAttr(id)}', false)">×</button></span>`;
+  }).join('');
+}
+
+function renderAsstMaterialPickerList() {
+  const wrap = $('asstMaterialList');
+  if (!wrap) return;
+  const resumes = lastDocData.resumes || [];
+  const refs = lastDocData.refs || [];
+  if (!resumes.length && !refs.length) {
+    wrap.innerHTML = `<span style="font-size:11px; color:var(--text3);">No files uploaded yet. Upload a resume or study file above.</span>`;
+    return;
+  }
+  const rows = [
+    ...resumes.map(r => ({ id: r.docId, name: r.name, tag: 'Resume' })),
+    ...refs.map(r => ({ id: r.docId, name: r.name, tag: 'Study' }))
+  ];
+  const selected = new Set(asstDraftDocIds);
+  wrap.innerHTML = rows.map(d => `<label style="display:flex; align-items:center; gap:7px; font-size:11.5px; cursor:pointer; color:var(--text);">
+    <input type="checkbox" ${selected.has(d.id) ? 'checked' : ''} onchange="toggleAsstDraftDoc('${escJsAttr(d.id)}', this.checked)">
+    <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(d.name)}</span>
+    <span class="asst-type-pill">${esc(d.tag)}</span>
+  </label>`).join('');
+}
+
+function toggleAsstDraftDoc(docId, checked) {
+  const set = new Set(asstDraftDocIds);
+  if (checked) set.add(docId); else set.delete(docId);
+  asstDraftDocIds = Array.from(set);
+  renderAsstMaterialChips();
+  renderAsstMaterialPickerList();
+}
+
+function toggleAsstRespTypePicker() {
+  const el = $('asstRespTypePicker');
+  if (!el) return;
+  const show = el.style.display === 'none';
+  el.style.display = show ? 'flex' : 'none';
+  if (show) renderAsstRespPresetChips();
+}
+
+function renderAsstRespTypeChips() {
+  const wrap = $('asstSelectedRespTypes');
+  if (!wrap) return;
+  wrap.innerHTML = asstDraftRespTypes.map(t => `<span class="asst-chip">✦ ${esc(t)} <button type="button" onclick="removeAsstRespType('${escJsAttr(t)}')">×</button></span>`).join('');
+}
+
+function renderAsstRespPresetChips() {
+  const wrap = $('asstRespPresetChips');
+  if (!wrap) return;
+  const set = new Set(asstDraftRespTypes);
+  wrap.innerHTML = ASST_RESP_PRESETS.map(p => `<button type="button" class="btn btn-sm ${set.has(p) ? 'btn-blue' : ''}" onclick="toggleAsstRespPreset('${escJsAttr(p)}')">${set.has(p) ? '✓ ' : '+ '}${esc(p)}</button>`).join('');
+}
+
+function toggleAsstRespPreset(name) {
+  const set = new Set(asstDraftRespTypes);
+  if (set.has(name)) set.delete(name); else set.add(name);
+  asstDraftRespTypes = Array.from(set);
+  renderAsstRespTypeChips();
+  renderAsstRespPresetChips();
+}
+
+function removeAsstRespType(name) {
+  asstDraftRespTypes = asstDraftRespTypes.filter(x => x !== name);
+  renderAsstRespTypeChips();
+  renderAsstRespPresetChips();
+}
+
+function addAsstRespTypeFromInput() {
+  const inp = $('asstCustomRespTypeInput');
+  const val = (inp?.value || '').trim();
+  if (!val) return;
+  if (!asstDraftRespTypes.includes(val)) asstDraftRespTypes.push(val);
+  inp.value = '';
+  renderAsstRespTypeChips();
+  renderAsstRespPresetChips();
+}
+
+async function saveAssistantFromEditor(andLaunch) {
+  const name = ($('asstNameInput').value || '').trim();
+  if (!name) {
+    setStatus('⚠ Enter an assistant name first.');
+    $('asstNameInput').focus();
+    return;
+  }
+  const mSel = $('asstModelSelect');
+  const opt = mSel?.selectedOptions?.[0];
+  const prov = opt?.dataset?.provider || settings.provider || 'chatgpt';
+  const model = mSel?.value || settings[prov + 'Model'] || '';
+
+  const entry = {
+    id: editingAssistantId || (`asst_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
+    name,
+    copilotType: $('asstCopilotSelect').value || 'interview',
+    provider: prov,
+    model,
+    company: ($('asstCompanyInput').value || '').trim(),
+    role: ($('asstRoleInput').value || '').trim(),
+    jd: $('asstJdInput').value || '',
+    systemPrompt: $('asstPromptInput').value || '',
+    style: $('asstStyleSelect').value || 'Professional Indian English (Default)',
+    autoSend: $('asstAutoSendSelect').value !== 'false',
+    docIds: [...asstDraftDocIds],
+    responseTypes: [...asstDraftRespTypes],
+    updatedAt: new Date().toISOString(),
+  };
+
+  const list = [...getAssistants()];
+  const idx = list.findIndex(x => x.id === entry.id);
+  if (idx >= 0) list[idx] = entry; else list.unshift(entry);
+  await savePatch({ assistants: list, activeAssistantId: entry.id });
+  await applyAssistantToSettings(entry);
+  closeAssistantEditor();
+  setStatus(idx >= 0 ? `✅ Updated assistant "${entry.name}"` : `✅ Created assistant "${entry.name}"`);
+
+  if (andLaunch) {
+    switchTab('live', $('tabBtnLive'));
+    if (!isListening) await toggleListening(false);
+  }
+}
+
+async function deleteAssistantById(id) {
+  const target = getAssistants().find(x => x.id === id);
+  if (!target) return;
+  if (!confirm(`Delete assistant "${target.name}"?`)) return;
+  const nextList = getAssistants().filter(x => x.id !== id);
+  const nextActive = settings?.activeAssistantId === id ? (nextList[0]?.id || '') : (settings?.activeAssistantId || '');
+  await savePatch({ assistants: nextList, activeAssistantId: nextActive });
+  setStatus(`Deleted assistant "${target.name}"`);
+}
+
+function populateTestAiView() {
+  const aSel = $('testAiAssistantSelect');
+  if (aSel) {
+    const list = getAssistants();
+    aSel.innerHTML = `<option value="">Current setup (no assistant override)</option>` +
+      list.map(a => `<option value="${esc(a.id)}">${esc(a.name)} — ${esc(copilotTypeLabel(a.copilotType))}</option>`).join('');
+    aSel.value = settings?.activeAssistantId && list.some(a => a.id === settings.activeAssistantId) ? settings.activeAssistantId : '';
+  }
+  const curProv = settings.provider === 'zai' ? 'cerebras' : (settings.provider || 'chatgpt');
+  const curModel = settings[curProv + 'Model'] || '';
+  fillModelSelectOptions($('testAiModelSelect'), curProv, curModel);
+  syncStartInterviewLockUi(settings);
+}
+
+async function handleTestAiAssistantChange(id) {
+  if (!id) return;
+  const a = getAssistants().find(x => x.id === id);
+  if (!a) return;
+  await applyAssistantToSettings(a);
+  populateTestAiView();
+  setStatus(`Loaded "${a.name}" for Test AI.`);
+}
+
+function handleTestAiModelChange(modelId) {
+  const mSel = $('testAiModelSelect');
+  const opt = mSel?.selectedOptions?.[0];
+  if (opt && opt.disabled) {
+    setStatus('🔒 This model is for Paid / Plan users. Upgrade your plan to unlock it.');
+    populateTestAiView();
+    return;
+  }
+  const prov = opt?.dataset?.provider || settings.provider || 'chatgpt';
+  savePatch({ provider: prov, [prov + 'Model']: modelId });
+  setStatus(`Test AI model updated: ${opt?.textContent || modelId}`);
 }
 
 function updateAppStealthBtn(enabled) {

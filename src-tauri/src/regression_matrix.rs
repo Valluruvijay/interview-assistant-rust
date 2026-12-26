@@ -1679,7 +1679,7 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert!(ctrl_html.contains("id=\"tabBtnPractice\""));
     assert!(ctrl_html.contains("id=\"tab-practice\""));
     assert!(ctrl_html.contains("Test AI Models"));
-    assert!(ctrl_html.contains("Uses your mic"));
+    assert!(ctrl_html.contains("Mic Only · Live Overlay"));
     assert!(ctrl_html.contains("id=\"practiceCompanyInput\""));
     assert!(ctrl_html.contains("id=\"practiceRoleInput\""));
     assert!(ctrl_html.contains("id=\"practiceJdInput\""));
@@ -1877,9 +1877,22 @@ fn feature_window_auto_fit_and_practice_studio() {
     assert_eq!(dx2 + (dw2 as i32) / 2, 1920 + 1280);
     assert!(dy2 >= 6 && dy2 <= 16);
 
-    // Verify Company / Role / JD appear BEFORE Real Interview / Test AI Models on Tab 1
+    // Verify Speaking Delivery toggle is removed (default ON in background),
+    // Test AI moved out of Tab 1 into its own tab right above Practice Studio,
+    // and Assistants tab provides reusable 1-click launch profiles.
+    assert!(!ctrl_html.contains("id=\"realDeliveryTrackRow\""));
+    assert!(!ctrl_html.contains("id=\"modePracticeBtn\""));
+    assert!(ctrl_html.contains("id=\"tabBtnAssistants\""));
+    assert!(ctrl_html.contains("id=\"tab-assistants\""));
+    assert!(ctrl_html.contains("id=\"tabBtnTestAi\""));
+    assert!(ctrl_html.contains("id=\"tab-testai\""));
+    let idx_test_btn = ctrl_html.find("id=\"tabBtnTestAi\"").expect("tabBtnTestAi");
+    let idx_practice_btn = ctrl_html.find("id=\"tabBtnPractice\"").expect("tabBtnPractice");
+    assert!(idx_test_btn < idx_practice_btn, "Test AI tab must sit above Practice Studio");
     let idx_company = ctrl_html.find("id=\"companyInput\"").expect("companyInput");
     let idx_jd = ctrl_html.find("id=\"jdInput\"").expect("jdInput");
-    let idx_mode = ctrl_html.find("id=\"modeRealBtn\"").expect("modeRealBtn");
-    assert!(idx_company < idx_mode && idx_jd < idx_mode, "Company/Role/JD must precede mode switches");
+    let idx_mode = ctrl_html.find("id=\"modeAutoBtn\"").expect("modeAutoBtn");
+    assert!(idx_company < idx_mode && idx_jd < idx_mode, "Company/Role/JD must precede answer mode switches");
+    assert!(include_str!("models.rs").contains("pub struct AssistantProfile"));
+    assert!(include_str!("audio_stt.rs").contains("track_delivery_live: Arc::new(AtomicBool::new(true))"));
 }

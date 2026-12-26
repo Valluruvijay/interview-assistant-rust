@@ -121,6 +121,11 @@ pub struct AppSettings {
     pub cloud_relay_providers: Vec<String>,
     #[serde(default)]
     pub cloud_relay_stt: Vec<String>,
+    /// Saved HuddleMate-style interview assistants for 1-click launch.
+    #[serde(default)]
+    pub assistants: Vec<AssistantProfile>,
+    #[serde(default)]
+    pub active_assistant_id: String,
     #[serde(flatten)]
     pub extra: HashMap<String, Value>,
 }
@@ -200,9 +205,50 @@ impl Default for AppSettings {
             llm_auto_enable_new: true,
             cloud_relay_providers: Vec::new(),
             cloud_relay_stt: Vec::new(),
+            assistants: Vec::new(),
+            active_assistant_id: String::new(),
             extra: HashMap::new(),
         }
     }
+}
+
+fn default_copilot_type() -> String {
+    "interview".to_string()
+}
+
+/// Saved reusable assistant configuration (name, co-pilot type, model, role/JD,
+/// system prompt, materials, response types, and answer mode) for instant launch.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantProfile {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default = "default_copilot_type")]
+    pub copilot_type: String,
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub company: String,
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub jd: String,
+    #[serde(default)]
+    pub system_prompt: String,
+    #[serde(default = "default_style")]
+    pub style: String,
+    #[serde(default = "default_true")]
+    pub auto_send: bool,
+    #[serde(default)]
+    pub doc_ids: Vec<String>,
+    #[serde(default)]
+    pub response_types: Vec<String>,
+    #[serde(default)]
+    pub updated_at: String,
 }
 
 fn default_tier_all() -> String {

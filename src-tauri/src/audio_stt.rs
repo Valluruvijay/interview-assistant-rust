@@ -540,7 +540,7 @@ impl AudioSttEngine {
             interviewer_speaking: Arc::new(AtomicBool::new(false)),
             long_q_mode: AtomicBool::new(false),
             mock_mode: Arc::new(AtomicBool::new(false)),
-            track_delivery_live: Arc::new(AtomicBool::new(false)),
+            track_delivery_live: Arc::new(AtomicBool::new(true)),
             speech_tracker: Mutex::new(None),
             transcripts: Arc::new(Mutex::new(TranscriptBuffer::default())),
             stop_tx: Mutex::new(None),
